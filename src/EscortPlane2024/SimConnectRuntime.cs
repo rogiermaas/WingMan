@@ -17,9 +17,17 @@ internal static class SimConnectRuntime
 
     internal static IEnumerable<string> Candidates()
     {
-        if (UserPreferences.Get("SimConnectPath") is { Length: > 0 } saved) yield return saved;
+        if (UserPreferences.Get("SimConnectManualPath") is { Length: > 0 } manual) yield return manual;
+        var saved = UserPreferences.Get("SimConnectPath");
+        var sdkRoot = Environment.GetEnvironmentVariable("MSFS2024_SDK");
+        // Older versions remembered an automatically installed DLL in this setting.
+        // Keep explicit paths while allowing managed releases to supersede the fallback.
+        if (!string.IsNullOrEmpty(saved) && !new[] { InSdk(DefaultSdkRoot), InSdk(UserSdkRoot),
+            string.IsNullOrWhiteSpace(sdkRoot) ? "" : InSdk(sdkRoot) }.Contains(saved, StringComparer.OrdinalIgnoreCase))
+            yield return saved;
+        foreach (var managed in SimConnectUpdates.VerifiedPaths()) yield return managed;
         yield return Path.Combine(AppContext.BaseDirectory, "SimConnect.dll");
-        if (Environment.GetEnvironmentVariable("MSFS2024_SDK") is { Length: > 0 } root) yield return InSdk(root);
+        if (!string.IsNullOrWhiteSpace(sdkRoot)) yield return InSdk(sdkRoot);
         yield return InSdk(DefaultSdkRoot);
         yield return InSdk(UserSdkRoot);
         foreach (var drive in DriveInfo.GetDrives().Where(d => d.DriveType == DriveType.Fixed))

@@ -8,6 +8,6 @@ Third-party components retain their own licenses:
 - Gorilla WebSocket v1.5.3: Gorilla WebSocket authors, BSD 2-Clause. Its license is copied into the server bundle as `GORILLA-LICENSE.txt`.
 - Go runtime: Go Authors, BSD 3-Clause. Its license is copied into the server bundle as `GO-LICENSE.txt`.
 - WiX Toolset 4.0.6 builds the MSI; the generated installer is separate from the WiX toolset's own licensing. WiX is not installed on the pilot's PC.
-- Microsoft Flight Simulator / SimConnect SDK: Microsoft license terms. Its binaries are **not included** in the public WingMan MSI/source archive. If a compatible local runtime is missing, WingMan downloads the unmodified MSFS 2024 SDK 1.7.3 native DLL separately from its server. That DLL remains subject to Microsoft's SDK license, available beside the download as `MSFS SDK EULA.pdf`; it is not relicensed under the GPL.
+- Microsoft Flight Simulator / SimConnect SDK: Microsoft license terms. The public source archive excludes SDK binaries. A WingMan release built with a verified SimConnect bundle includes the unmodified native DLL and its SDK license. Without a bundled or compatible local copy, WingMan downloads the pinned SDK 1.7.3 fallback from its server. The Microsoft DLL retains its SDK license, available beside the download as `MSFS SDK EULA.pdf`.
 
 The source archive includes build scripts, the publisher verification public key, UI artwork masters and artwork prompts. Publisher private keys, personal settings, telemetry logs, simulator content and SDK binaries are excluded.

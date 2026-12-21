@@ -9,7 +9,7 @@
     <AssemblyName>WingMan</AssemblyName>
     <Product>WingMan</Product>
     <ApplicationIcon>../../assets/branding/WingMan.ico</ApplicationIcon>
-    <Version>1.1.7</Version>
+    <Version>1.1.8</Version>
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
   </PropertyGroup>
   <ItemGroup>
@@ -19,5 +19,10 @@
     <EmbeddedResource Include="../../tools/coherent-register-maps.js" LogicalName="coherent-register-maps.js" />
     <EmbeddedResource Include="../../tools/coherent-bridge-start.js" LogicalName="coherent-bridge-start.js" />
     <EmbeddedResource Include="../../tools/coherent-bridge-stop.js" LogicalName="coherent-bridge-stop.js" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(SimConnectBundleManifest)' != ''">
+    <EmbeddedResource Include="$(SimConnectBundleManifest)" LogicalName="simconnect-runtime.json" />
+    <EmbeddedResource Include="$(SimConnectBundleDll)" LogicalName="simconnect-runtime.dll" />
+    <EmbeddedResource Include="$(SimConnectBundleLicense)" LogicalName="simconnect-runtime-license.pdf" />
   </ItemGroup>
 </Project>

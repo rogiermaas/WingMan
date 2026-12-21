@@ -17,6 +17,11 @@ internal sealed record GuidanceSolution(string Mode, double AlongErrorNm, double
     string Limit, Position Slot)
 {
     public double? OrbitRadiusNm { get; init; }
+    public double IasCap { get; init; }
+    public double MachCap { get; init; }
+    public string CatchUpCap { get; init; } = "";
+    public double OpeningKnots { get; init; }
+    public double RangeOpeningKnots { get; init; }
 }
 
 internal static class FormationGeometry
@@ -110,7 +115,14 @@ internal sealed partial class GuidanceController
         var course = FormationGeometry.Normalize(track + intercept); var cr = course * Math.PI / 180;
         // Use the remaining distance to the formation slot, not distance to the lead.
         var ownAlongSpeed = own.GroundSpeedKnots * Math.Cos((own.TrueTrack - track) * Math.PI / 180);
-        var gs = Math.Max(40, speed + CatchUpCorrection(along, ownAlongSpeed - speed));
+        var opening = speed - ownAlongSpeed;
+        var (leadNorth, leadEast) = FormationGeometry.Displacement(ownPosition, targetPosition);
+        var separation = Math.Sqrt(leadNorth * leadNorth + leadEast * leadEast);
+        var rangeOpening = separation < .001 ? 0
+            : ((speed * Math.Cos(tr) - own.GroundSpeedKnots * Math.Cos(ownTrack)) * leadNorth
+                + (speed * Math.Sin(tr) - own.GroundSpeedKnots * Math.Sin(ownTrack)) * leadEast) / separation;
+        var correction = Math.Abs(along) < .04 && Math.Abs(opening) < 3 ? 0 : CatchUpCorrection(along, -opening);
+        var gs = Math.Max(40, speed + correction);
         var hr = flight.TrueHeading * Math.PI / 180;
         var windNorth = own.GroundSpeedKnots * Math.Cos(ownTrack) - flight.TrueAirspeed * Math.Cos(hr);
         var windEast = own.GroundSpeedKnots * Math.Sin(ownTrack) - flight.TrueAirspeed * Math.Sin(hr);
@@ -139,9 +151,11 @@ internal sealed partial class GuidanceController
         return new(mode, along, cross, vertical, gs, limitedIas, limitedMach,
             FormationGeometry.Normalize(headingTrue - magVariation), Math.Clamp(selectedAltitude, 0, 45000), vs,
             WithSpeedWarning(ias < lower - 0.1 ? $"Your minimum IAS {lower:F0} kt prevents further slowdown; you may overtake."
-                : ias > upper + 0.1 ? (machLimitIas < s.MaxIas
-                    ? $"Max Mach {s.MaxMach:F2} limits IAS to {upper:F0} kt; raise Max Mach to allow faster catch-up."
-                    : $"Max IAS {s.MaxIas:F0} kt limits catch-up speed; raise Max IAS to allow faster catch-up.") : "", limitedIas, flight), slot);
+                : "", limitedIas, flight), slot)
+        {
+            IasCap = upper, MachCap = MachFromCas(upper / calibration, flight.AmbientPressure), OpeningKnots = opening, RangeOpeningKnots = rangeOpening,
+            CatchUpCap = ias <= upper + .1 ? "" : machLimitIas < s.MaxIas ? $"Max Mach {s.MaxMach:F2}" : $"Max IAS {s.MaxIas:F0} kt"
+        };
     }
     internal static string WithSpeedWarning(string message, double ias, FlightTelemetry flight)
     {

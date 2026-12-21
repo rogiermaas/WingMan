@@ -5,6 +5,13 @@ internal sealed partial class MainForm
     private readonly Button searchMsfs = Button("Scan MSFS");
     private readonly Dictionary<string, NearbyAircraft> nearbyRows = [];
     private DateTimeOffset nextNearbyUi;
+    private readonly TrackBar multiplayerFilter = new()
+    {
+        Minimum = 0, Maximum = 2, Value = 2, TickFrequency = 1, LargeChange = 1,
+        AutoSize = false, Size = new(104, 29), AccessibleName = "MSFS multiplayer filter"
+    };
+    private readonly Label multiplayerFilterText = Label("All MSFS");
+    private readonly FormationPositionControl formationPosition = new() { Dock = DockStyle.Fill };
 
     private void SearchMsfsAircraft()
     {
@@ -29,6 +36,7 @@ internal sealed partial class MainForm
             rows = [new("demo:relay", "WingMan pilot (demo)", "Boeing 787-10", "4.00 NM", "WingMan · Live", true, true, null, null, "Offline interface preview"),
                 new("demo:local", "ID S421 (demo)", "Airbus A321", "2.30 NM", "MSFS · Live", false, true, null, null, "Offline interface preview"),
                 new("demo:label", "Visible pilot (demo)", "Airbus A320", "5.2 km", "MSFS · Name only", false, false, null, null, "Offline interface preview")];
+        rows = rows.Where(aircraft => aircraft.VisibleWithMsfsFilter(multiplayerFilter.Value)).ToArray();
         nearbyRows.Clear(); foreach (var row in rows) nearbyRows[row.Key] = row;
         pilots.BeginUpdate();
         try
@@ -49,6 +57,30 @@ internal sealed partial class MainForm
             pilots.SortIfNeeded();
         }
         finally { pilots.EndUpdate(); }
+    }
+
+    private void RefreshFormationPosition(DateTimeOffset now)
+    {
+        var selected = SelectedNearbyAircraft;
+        if (Program.DemoMode && selected != null)
+        {
+            var demoLead = new Position(50, 5, 8500);
+            var separation = selected.WingMan ? 4 : 2.3;
+            var demoOwn = FormationGeometry.Offset(demoLead, -.8 * separation, -.6 * separation, -500);
+            formationPosition.UpdatePosition(selected.Name, demoOwn, selected.CanFollow ? demoLead : null, selected.CanFollow ? 50 : null);
+            return;
+        }
+        var focus = sim.Focus;
+        var selectedIsFocus = selected == null || (selected.RelayId is { } id && id == relayLead)
+            || (selected.LocalId is { } localId && localId.TrackingId == focus.TargetId);
+        var freshFocus = selectedIsFocus && focus.Latest is { } sample && focus.LastIssue == null
+            && (now - sample.SourceTime).TotalSeconds is >= -1 and <= 2;
+        var lead = freshFocus ? focus.SmoothedPosition ?? new(focus.Latest!.Latitude, focus.Latest.Longitude, focus.Latest.RawAltitude / .3048)
+            : selected?.Position;
+        var course = freshFocus ? focus.GroundTrackDegrees ?? selected?.Track : selected?.Track;
+        var ownPosition = sim.Own is { } ownData && now - ownData.ReceivedAt <= TimeSpan.FromSeconds(2) ? ownData.Position : null;
+        formationPosition.UpdatePosition(selected?.Name ?? (focus.Latest != null || sim.Follower.WaitingForTelemetry ? focus.Name : ""),
+            ownPosition, lead, course);
     }
 
     private NearbyAircraft? SelectedNearbyAircraft => pilots.SelectedItems.Count == 1

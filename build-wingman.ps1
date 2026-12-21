@@ -1,6 +1,7 @@
 param(
-    [string]$Version = '1.1.7',
+    [string]$Version = '1.1.8',
     [string]$SigningKey = (Join-Path $env:LOCALAPPDATA 'WingManPublisher\update-private.pem'),
+    [string]$RuntimeBundle,
     [switch]$SkipPublish
 )
 $ErrorActionPreference = 'Stop'
@@ -11,8 +12,24 @@ try {
     $wixTool = Join-Path $PSScriptRoot 'artifacts\toolchain\wix\wix.exe'
     if (-not (Test-Path -LiteralPath $wixTool)) { throw 'Install WiX 4.0.6 using dotnet tool install wix --version 4.0.6 --tool-path artifacts/toolchain/wix, then add WixToolset.UI.wixext/4.0.6.' }
     if (-not $SkipPublish -and -not (Test-Path -LiteralPath $SigningKey)) { throw 'Publisher signing key is missing. Restore the existing key, or use -SkipPublish to build without publishing an update.' }
-    dotnet publish src/EscortPlane2024/EscortPlane2024.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:UseSharedCompilation=false "-p:Version=$Version" -o dist/WingMan --nologo
+    $runtimeProperties = @()
+    if ($RuntimeBundle) {
+        $manifestPath = (Resolve-Path -LiteralPath (Join-Path $RuntimeBundle 'wingman-runtime.json')).Path
+        $envelope = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json
+        $runtime = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($envelope.payload)) | ConvertFrom-Json
+        if ($runtime.version -notmatch '\A\d{1,5}\.\d{1,5}\.\d{1,5}\z') { throw 'Invalid SDK bundle version' }
+        $runtimeDir = Join-Path $RuntimeBundle "msfs2024-$($runtime.version)"
+        $runtimeDll = (Resolve-Path -LiteralPath (Join-Path $runtimeDir 'SimConnect.dll')).Path
+        $runtimeLicense = (Resolve-Path -LiteralPath (Join-Path $runtimeDir 'MSFS SDK EULA.pdf')).Path
+        $runtimeProperties = @("-p:SimConnectBundleManifest=$manifestPath",
+            "-p:SimConnectBundleDll=$runtimeDll", "-p:SimConnectBundleLicense=$runtimeLicense")
+    }
+    dotnet publish src/EscortPlane2024/EscortPlane2024.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:UseSharedCompilation=false "-p:Version=$Version" @runtimeProperties -o dist/WingMan --nologo
     if ($LASTEXITCODE -ne 0) { throw 'Windows publish failed' }
+    if ($RuntimeBundle) {
+        $check = Start-Process -FilePath 'dist/WingMan/WingMan.exe' -ArgumentList '--validate-runtime-bundle' -WindowStyle Hidden -Wait -PassThru
+        if ($check.ExitCode -ne 0) { throw 'Bundled SimConnect failed verification' }
+    }
     Copy-Item -LiteralPath 'docs\WINGMAN-USAGE.md' -Destination 'dist\WingMan\README.md'
     Copy-Item -LiteralPath 'LICENSE.txt' -Destination 'dist\WingMan\LICENSE.txt'
     & $wixTool build installer/WingMan.wxs -ext WixToolset.UI.wixext/4.0.6 -arch x64 -d "Version=$Version" -d 'PublishDir=dist\WingMan' -o dist/WingMan.msi
@@ -36,7 +53,7 @@ try {
         if ($LASTEXITCODE -ne 0) { throw 'Signed publication failed (use a new version if the archive already exists)' }
     }
     Copy-Item -LiteralPath 'dist\WingMan.msi','deploy\index.html' -Destination 'dist\wingman-server\web'
-    $webPage = Get-Content -LiteralPath 'dist\wingman-server\web\index.html' -Raw
+    $webPage = Get-Content -LiteralPath 'dist\wingman-server\web\index.html' -Raw -Encoding UTF8
     $webPage = $webPage -replace '(<strong id="current-version">)[^<]*(</strong>)', ('${1}' + $Version + '${2}')
     [System.IO.File]::WriteAllText((Join-Path $PSScriptRoot 'dist\wingman-server\web\index.html'), $webPage, [System.Text.UTF8Encoding]::new($false))
     Copy-Item -LiteralPath 'assets\branding\wingman-logo-concept.png','assets\branding\WingMan.ico' -Destination 'dist\wingman-server\web'

@@ -32,13 +32,28 @@ internal static class CatchUpTests
         session.Own = session.Own! with { Position = new(0, -100.0 / 60.04046, 10000), GroundSpeedKnots = 250, IndicatedSpeedKnots = 260 };
         session.Flight = session.Flight! with { AmbientPressure = 23800, AmbientTemperature = 230, Mach = .77, TrueAirspeed = 450, TrueHeading = 80, MagneticHeading = 70 };
         var limited = new GuidanceController().Calculate(session.Own, session.Flight, session.Focus, settings with { MaxMach = .78 }, now);
-        check(limited.Mach <= .7800001 && limited.Ias <= settings.MaxIas && limited.Limit.Contains("Max Mach 0.78"),
+        check(limited.Mach <= .7800001 && limited.Ias <= settings.MaxIas && limited.CatchUpCap == "Max Mach 0.78",
             "Long-range catch-up still obeys the pilot's Mach ceiling at altitude");
         var sound = Math.Sqrt(1.4 * 287.05287 * session.Flight.AmbientTemperature) / (1852.0 / 3600);
         var windNorth = -450 * Math.Cos(80 * Math.PI / 180);
         var commandedHeading = (limited.MagneticHeading + 10) * Math.PI / 180;
         check(Math.Abs(limited.Mach * sound * Math.Cos(commandedHeading) + windNorth) < .05,
             "Speed-limited catch-up corrects crosswind using the commanded airspeed");
+
+        session = new(now);
+        session.Own = session.Own! with { Position = new(0, -20.0 / 60, 10000), GroundSpeedKnots = 210, IndicatedSpeedKnots = 300 };
+        var follower = new FollowerController(session, log) { Settings = settings };
+        follower.Engage(now); follower.Tick(now);
+        check(follower.CatchUpWarning == "" && session.Outputs.Any(x => x == ("speed", 350)),
+            "Distant catch-up may select the speed ceiling immediately without warning before the aircraft reaches it");
+        session.Own = session.Own with { IndicatedSpeedKnots = 350 };
+        for (var i = 1; i <= 5; i++) { session.Refresh(now.AddSeconds(i), i); follower.Tick(now.AddSeconds(i)); }
+        check(follower.CatchUpWarning == "", "A brief opening gap at the cap does not raise an alert");
+        session.Refresh(now.AddSeconds(6), 6); follower.Tick(now.AddSeconds(6));
+        check(follower.CatchUpWarning.Contains("still pulling away"), "A sustained opening gap at the actual speed ceiling raises an alert");
+        session.Own = session.Own with { GroundSpeedKnots = 255 };
+        session.Refresh(now.AddSeconds(7), 7); follower.Tick(now.AddSeconds(7));
+        check(follower.CatchUpWarning == "", "The warning clears when ground closure returns");
 
         // Response model: 20-second speed lag, acceleration/deceleration limited
         // to 0.5 kt/s, and no speedbrake assistance. Exercise the evolving gap,

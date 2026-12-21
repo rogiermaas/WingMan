@@ -34,7 +34,18 @@ internal static class ApplicationUpdates
     internal sealed record Job(int ProcessId, long ProcessStartTicks, string Executable, string Server, SignedRelease Release, UpdateResume Resume);
     public static VerifiedRelease Verify(SignedRelease envelope, string? publicKey = null)
     {
-        if (envelope.Payload.Length > 16000 || envelope.Signature.Length > 2048) throw new InvalidDataException("Update metadata too large");
+        var payload = VerifyPayload(envelope, publicKey);
+        var manifest = JsonSerializer.Deserialize<ReleaseManifest>(payload, RelayClient.Json) ?? throw new InvalidDataException("Empty update manifest");
+        if (!System.Version.TryParse(manifest.Version, out var version) || version.Build < 0 || manifest.Protocol != 1
+            || !Regex.IsMatch(manifest.File, @"^WingMan-\d+\.\d+\.\d+(?:\.\d+)?-win-x64\.zip$")
+            || manifest.File != $"WingMan-{manifest.Version}-win-x64.zip" || !Regex.IsMatch(manifest.Sha256, "^[a-fA-F0-9]{64}$")
+            || manifest.Size is <= 0 or > 300 * 1024 * 1024) throw new InvalidDataException("Unsupported update manifest");
+        return new(manifest, envelope);
+    }
+    internal static byte[] VerifyPayload(SignedRelease envelope, string? publicKey = null)
+    {
+        if (envelope.Payload is not { Length: > 0 and <= 16000 } || envelope.Signature is not { Length: > 0 and <= 2048 })
+            throw new InvalidDataException("Invalid signed metadata size");
         var payload = Convert.FromBase64String(envelope.Payload); var signature = Convert.FromBase64String(envelope.Signature);
         if (publicKey == null)
         {
@@ -43,12 +54,7 @@ internal static class ApplicationUpdates
         }
         using var rsa = RSA.Create(); rsa.ImportFromPem(publicKey);
         if (!rsa.VerifyData(payload, signature, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1)) throw new InvalidDataException("Update signature does not match the publisher");
-        var manifest = JsonSerializer.Deserialize<ReleaseManifest>(payload, RelayClient.Json) ?? throw new InvalidDataException("Empty update manifest");
-        if (!System.Version.TryParse(manifest.Version, out var version) || version.Build < 0 || manifest.Protocol != 1
-            || !Regex.IsMatch(manifest.File, @"^WingMan-\d+\.\d+\.\d+(?:\.\d+)?-win-x64\.zip$")
-            || manifest.File != $"WingMan-{manifest.Version}-win-x64.zip" || !Regex.IsMatch(manifest.Sha256, "^[a-fA-F0-9]{64}$")
-            || manifest.Size is <= 0 or > 300 * 1024 * 1024) throw new InvalidDataException("Unsupported update manifest");
-        return new(manifest, envelope);
+        return payload;
     }
     public static async Task<VerifiedRelease?> CheckAsync(Uri server)
     {

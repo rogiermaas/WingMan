@@ -22,7 +22,7 @@ Telemetry runs at up to 10 Hz, guidance at up to 5 Hz, and lists refresh once pe
 
 Install the MSI, load a flight, enter your pilot name and click **OK**. Simulator and relay connections are automatic. Enable **Followable** to let others select you. Select a **Live** aircraft, choose offsets and outputs, then enable **Follow user**. Your aircraft must be airborne at least 500 ft above ground. You retain control of AP master, autothrottle and aircraft modes; see the pilot guide for automatic V/S prerequisites.
 
-The application locates a compatible Microsoft SimConnect runtime or downloads the unmodified SDK 1.7.3 DLL from the WingMan website and verifies its pinned hash. The DLL is not in this repository or MSI and retains Microsoft's SDK license.
+The application locates a compatible Microsoft SimConnect runtime or downloads the unmodified SDK 1.7.3 fallback from the WingMan website and verifies its pinned hash. Releases built with an approved runtime bundle carry the verified DLL inside the application executable for both MSI installs and automatic updates. WingMan installs it in a per-user versioned directory. The native DLL remains subject to Microsoft's SDK license.
 
 This is experimental simulator software, not software for real aircraft. Aircraft-specific autopilot compatibility and performance vary. There is no automatic takeoff, landing or terrain avoidance. A positive height offset is relative to the lead, not a guarantee of terrain clearance. Native MSFS discovery remains limited by the data the simulator exposes. MSFS 2020 compatibility has not been established.
 
@@ -42,7 +42,7 @@ if ($testRun.ExitCode -ne 0) { throw 'WingMan self-tests failed' }
 
 Outputs: `dist/WingMan/WingMan.exe`, `dist/WingMan.msi`, and `dist/WingMan-server-almalinux8-x64.tar.gz`. The self-contained executable needs no separate .NET installation. `-SkipPublish` does not require the production update-signing key. Forks must configure their own service and update trust key before distributing automatic updates.
 
-[GitHub Actions](https://github.com/rogiermaas/WingMan/actions) builds the Windows application/installer and Linux relay, runs the offline client and relay tests, and retains build artifacts. Production website releases are separate from CI artifacts. Version 1.1.7 adds pilot-controlled minimum speed, altitude circling and remembered lead guidance. See [release notes](docs/WINGMAN-1.1.7.md).
+[GitHub Actions](https://github.com/rogiermaas/WingMan/actions) builds the Windows application/installer and Linux relay, runs the offline client and relay tests, and retains build artifacts. Production website releases are separate from CI artifacts. Version 1.1.8 improves telemetry recovery, smooths selector changes and adds a relative-position display. See [release notes](docs/WINGMAN-1.1.8.md).
 
 ## Project and data
 

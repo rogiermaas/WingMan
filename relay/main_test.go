@@ -71,6 +71,8 @@ func TestFormationAndIsolation(t *testing.T) {
 	sample := testSample(1)
 	height := 800.0
 	sample.AboveGroundFeet = &height
+	throttle := 98.0
+	sample.ThrottlePercent = &throttle
 	a.WriteJSON(message{Type: "telemetry", Telemetry: sample})
 	forwarded := readType(t, c, "telemetry")
 	if forwarded["id"] != fmt.Sprintf("%032x", 1) {
@@ -78,6 +80,9 @@ func TestFormationAndIsolation(t *testing.T) {
 	}
 	if forwarded["telemetry"].(map[string]any)["aboveGroundFeet"] != height {
 		t.Fatal("Lead AGL lost while forwarding")
+	}
+	if forwarded["telemetry"].(map[string]any)["throttlePercent"] != throttle {
+		t.Fatal("Lead throttle position lost while forwarding")
 	}
 	other.WriteJSON(message{Type: "ping", Echo: 1})
 	for {

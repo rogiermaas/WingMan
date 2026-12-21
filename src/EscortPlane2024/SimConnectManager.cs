@@ -110,6 +110,9 @@ internal sealed class SimConnectManager(Diagnostics log) : IDisposable, IFollowe
                 ("AMBIENT TEMPERATURE", "kelvin"), ("AIRSPEED MACH", "mach"), ("SIM ON GROUND", "bool"),
                 ("PLANE ALT ABOVE GROUND", "feet"), ("FLAPS HANDLE INDEX", "number"), ("GEAR HANDLE POSITION", "bool"),
                 ("SIMULATION RATE", "number"), ("DESIGN SPEED VS1", "knots"), ("DESIGN SPEED VC", "knots") }) Add(7, name, unit);
+            Add(7, "NUMBER OF ENGINES", "number");
+            for (int engine = 1; engine <= 4; engine++) Add(7, $"GENERAL ENG THROTTLE LEVER POSITION:{engine}", "percent");
+            Add(7, "STALL WARNING", "bool");
             Check(SimConnect_RequestDataOnSimObject(handle, 7, 7, 0, 4, 0, 0, 0, 0), "Flight telemetry");
             Check(SimConnect_RequestDataOnSimObject(handle, 8, 2, 0, 4, 0, 0, 0, 0), "Own aircraft title");
             Pmdg.Initialize();
@@ -271,6 +274,19 @@ internal sealed class SimConnectManager(Diagnostics log) : IDisposable, IFollowe
         }
     }
     private static double F64(nint p, int offset) => BitConverter.Int64BitsToDouble(Marshal.ReadInt64(p, offset));
+    private static double? ReadThrottle(nint p)
+    {
+        var count = F64(p, 152);
+        if (!(count is >= 1 and <= 4) || count != Math.Truncate(count)) return null;
+        var lowest = 100.0;
+        for (int engine = 0; engine < count; engine++)
+        {
+            var lever = F64(p, 160 + engine * 8);
+            if (!(lever is >= -100 and <= 110)) return null;
+            lowest = Math.Min(lowest, Math.Max(0, lever));
+        }
+        return lowest;
+    }
     private static string Text(nint p, int offset, int length) => (Marshal.PtrToStringAnsi(p + offset, length) ?? "").Split('\0')[0];
     private void Dispatch(nint p, uint size)
     {
@@ -377,7 +393,8 @@ internal sealed class SimConnectManager(Diagnostics log) : IDisposable, IFollowe
                 {
                     Flight = new(F64(p, 40), F64(p, 48), F64(p, 56), F64(p, 64), F64(p, 72), F64(p, 80),
                         F64(p, 88), F64(p, 96), F64(p, 104), F64(p, 112), F64(p, 120), F64(p, 128), F64(p, 136), DateTimeOffset.UtcNow)
-                    { DesignCruiseSpeed = F64(p, 144) };
+                    { DesignCruiseSpeed = F64(p, 144), ThrottlePercent = size >= 192 ? ReadThrottle(p) : null,
+                        StallWarning = size >= 200 && F64(p, 192) is 1 or -1 };
                     log.Write("flight_telemetry", Flight);
                 }
                 else if (definition == 2 && request == 8 && size >= 296)

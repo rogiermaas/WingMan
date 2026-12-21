@@ -61,6 +61,6 @@ internal sealed partial class GuidanceController
         return new("CIRCLE", radialError, 0, vertical, gs, orbitIas, mach,
             FormationGeometry.Normalize(trueHeading - FormationGeometry.Angle(flight.TrueHeading - flight.MagneticHeading)),
             Math.Clamp(selectedAltitude, 0, 45000), Math.Clamp(vertical * 1.5, -s.MaxVs, s.MaxVs), limit, slot)
-            { OrbitRadiusNm = radius };
+            { OrbitRadiusNm = radius, IasCap = upper, MachCap = MachFromCas(upper / calibration, flight.AmbientPressure) };
     }
 }

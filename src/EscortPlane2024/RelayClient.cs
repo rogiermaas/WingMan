@@ -15,9 +15,11 @@ internal sealed record RelayTelemetry(long Sequence, long SampleTimeMs, double S
     string AircraftType = "", string AircraftModel = "", string Registration = "", string Livery = "")
 {
     public double? AboveGroundFeet { get; init; }
+    public double? ThrottlePercent { get; init; }
     public bool Valid => Sequence > 0 && SampleTimeMs > 0 && new[] { SampleAgeMs, Latitude, Longitude, AltitudeFeet,
         GroundSpeedKnots, GroundTrackDegrees, HeadingDegrees, VerticalSpeedFpm, SimRate }.All(double.IsFinite)
         && (AboveGroundFeet == null || double.IsFinite(AboveGroundFeet.Value) && AboveGroundFeet is >= -1000 and <= 100000)
+        && (ThrottlePercent == null || ThrottlePercent is >= 0 and <= 100)
         && SampleAgeMs is >= 0 and <= 2000 && Math.Abs(Latitude) <= 90 && Math.Abs(Longitude) <= 180
         && AltitudeFeet is >= -2000 and <= 100000 && GroundSpeedKnots is >= 0 and <= 1500
         && GroundTrackDegrees is >= 0 and < 360 && HeadingDegrees is >= 0 and < 360

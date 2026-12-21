@@ -95,7 +95,7 @@ internal static class FollowerTests
         solution = guide.Calculate(session.Own!, session.Flight! with { IndicatedAltitude = 10200 }, session.Focus, s with { AboveNm = 0.1 }, now);
         check(Math.Abs(solution.AltitudeFeet - 10807.61155) < 0.1, "Altitude selection includes signed vertical offset and own barometric correction");
         solution = guide.Calculate(session.Own!, session.Flight!, session.Focus, s with { MaxIas = 240 }, now);
-        check(solution.Ias <= 240 && solution.Limit.Length > 0, "Unreachable speed demand is bounded and reported");
+        check(solution.Ias <= 240 && solution.CatchUpCap == "Max IAS 240 kt", "Unreachable speed demand is bounded by the correct cap");
         check(FollowerController.Slew(359, 350, 2) == 357 && FollowerController.Slew(200, 300, 1) == 201, "Output changes are rate bounded");
         check(SimConnectManager.EncodeSelection("vs", -1800, false, true) == 8200 && unchecked((int)SimConnectManager.EncodeSelection("vs", -1800, false, false)) == -1800,
             "PMDG and standard descent commands use their distinct signed encodings");
@@ -108,6 +108,7 @@ internal static class FollowerTests
         check(pmdg is { Speed: 250, Heading: 80, Altitude: 10000, VerticalSpeed: -1800, Model: 5, Cmd: true, AtArmed: true, Powered: true }, "PMDG packet decodes native field offsets and flags");
         check(Pmdg737.Decode(new byte[100], now) == null && Pmdg737.Decode(new byte[916], now) == null, "Incomplete/uninitialized PMDG data cannot enable outputs");
         session = new Session(now);
+        session.StandardState = session.StandardState! with { Heading = 70 };
         var controller = new FollowerController(session, log) { Settings = s with { Speed = false, Altitude = false } };
         controller.Engage(now); controller.Tick(now);
         check(controller.Active && session.Outputs.Count == 1 && session.Outputs[0].Axis == "heading", "Independent output selection sends heading only");
@@ -204,28 +205,41 @@ internal static class FollowerTests
         session.Refresh(now.AddSeconds(1), 1, false); session.Focus.Observe(Session.Sample(now.AddSeconds(1), 0)); controller.Tick(now.AddSeconds(1));
         check(controller.Active && session.Outputs.Count == sent, "An isolated freeze sends no new MCP commands");
         session.Refresh(now.AddSeconds(2), 2); controller.Tick(now.AddSeconds(2));
-        check(controller.Active && session.Outputs.Count > sent, "Consistent motion resumes a brief hold without re-engaging the aircraft AP");
+        check(controller.Active && controller.Preview != null && !controller.Status.StartsWith("DATA HOLD"),
+            "Consistent motion resumes a brief hold without re-engaging the aircraft AP");
         session = new Session(now);
         session.StandardState = session.StandardState! with { Heading = 260, Altitude = 1000, Ias = 100 };
         controller = new(session, log) { Settings = s }; controller.Engage(now); controller.Tick(now);
-        check(session.Outputs.Single(x => x.Axis == "heading").Value is > 78 and < 82
+        check(Math.Abs(FormationGeometry.Angle(session.Outputs.Single(x => x.Axis == "heading").Value - 260)) == 5
             && session.Outputs.Single(x => x.Axis == "altitude").Value is >= 9800 and <= 10200
-            && Math.Abs(session.Outputs.Single(x => x.Axis == "speed").Value - controller.Preview!.Ias) <= 0.5,
-            "First output uses guidance for speed/heading and current flight altitude instead of stale selectors");
+            && session.Outputs.Single(x => x.Axis == "speed").Value == 103,
+            "First output slews speed and heading from their selectors, and uses current flight altitude");
         session = new Session(now);
         session.Own = session.Own! with { Position = new(0.03, -1.2 / 60, 10000), GroundSpeedKnots = 330, IndicatedSpeedKnots = 330 };
         session.Flight = session.Flight! with { TrueAirspeed = 330, Mach = session.Flight.Mach * 330 / 250 };
         controller = new(session, log) { Settings = s with { Altitude = false } };
         controller.Engage(now); controller.Tick(now);
-        check(controller.Active && session.Outputs.Single(x => x.Axis == "speed").Value < 250,
-            "Fast closure commands braking before reaching the slot, without a one-knot selector delay");
-        check(Math.Abs(session.Outputs.Single(x => x.Axis == "heading").Value - 80) > 10
-            && Math.Abs(FormationGeometry.Angle(session.Outputs.Single(x => x.Axis == "heading").Value - controller.Preview!.MagneticHeading)) <= 0.5,
-            "Heading selector reaches filtered intercept immediately instead of moving two degrees per second");
+        check(controller.Active && controller.Preview!.Ias < 250 && session.Outputs.Single(x => x.Axis == "speed").Value is >= 247 and < 250,
+            "Fast ground closure requests braking while the selector decelerates smoothly");
+        check(Math.Abs(session.Outputs.Single(x => x.Axis == "heading").Value - 80) == 5,
+            "A large intercept is limited to five degrees on the first write");
         session.Accept = false; session.StandardState = session.StandardState! with { Heading = 80, Ias = 330 };
         sent = session.Outputs.Count;
         session.Refresh(now.AddSeconds(1), 1); controller.Tick(now.AddSeconds(1));
         check(session.Outputs.Count == sent, "Faster selector response still waits for command confirmation");
+        session = new Session(now);
+        session.Focus.FastTelemetry = true;
+        session.Flight = session.Flight! with { MagneticHeading = 1 };
+        session.StandardState = session.StandardState! with { Heading = 358 };
+        controller = new(session, log) { Settings = s with { Speed = false, Altitude = false } };
+        controller.Engage(now); controller.Tick(now);
+        session.Flight = session.Flight with { MagneticHeading = 30 };
+        session.Refresh(now.AddMilliseconds(200), 0, false); controller.Tick(now.AddMilliseconds(200));
+        check(session.Outputs.SequenceEqual(new[] { ("heading", 1.0) }), "Heading crosses north and ignores sub-second target changes");
+        session.Refresh(now.AddSeconds(1), 0, false); controller.Tick(now.AddSeconds(1));
+        check(session.Outputs.Last() == ("heading", 6), "The next heading write is allowed after one second and limited to five degrees");
+        session.Own = session.Own! with { Position = new(.03, -1.2 / 60, 10000), GroundSpeedKnots = 330, IndicatedSpeedKnots = 330 };
+        session.Flight = session.Flight with { TrueAirspeed = 330, Mach = session.Flight.Mach * 330 / 250, MagneticHeading = 80 };
         solution = new GuidanceController().Calculate(session.Own!, session.Flight!, session.Focus, s with { MinIas = 280 }, now.AddSeconds(1));
         check(solution.Ias >= 280 && solution.Limit.Contains("may overtake"), "Minimum speed is preserved and explains why spacing cannot be maintained");
         motion = new("Turn test") { SampleLimit = 30 };
@@ -259,6 +273,7 @@ internal static class FollowerTests
         controller.ApplySettings(changed with { Speed = false, Heading = false, Altitude = false });
         check(!controller.Active, "Turning off every output ends control explicitly");
         session = new Session(now);
+        session.StandardState = session.StandardState! with { Heading = 70 };
         var nativeId = new ContactId(true, 123);
         session.Focus.LockIdentity(nativeId.TrackingId, true);
         for (int second = -5; second <= 0; second++)

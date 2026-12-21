@@ -1,5 +1,7 @@
 using System.Net;
 using System.Runtime.InteropServices;
+using System.Security.Cryptography;
+using System.Text.Json;
 
 namespace EscortPlane2024;
 
@@ -9,6 +11,19 @@ internal static class RuntimeTests
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token) =>
             Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(bytes) });
+    }
+    private sealed class RuntimeFeed(byte[] signed, byte[] binary) : HttpMessageHandler
+    {
+        public int BinaryRequests { get; private set; }
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
+        {
+            if (request.RequestUri!.AbsolutePath.EndsWith("/SimConnect.dll", StringComparison.Ordinal))
+            {
+                BinaryRequests++;
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(binary) });
+            }
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(signed) });
+        }
     }
     internal static void Run(Action<bool, string> check)
     {
@@ -21,6 +36,51 @@ internal static class RuntimeTests
             try { SimConnectRuntime.InstallAsync(client, [destination]).GetAwaiter().GetResult(); }
             catch (InvalidDataException) { rejected = true; }
             check(rejected && !Directory.Exists(root), size == 1 ? "Wrong-sized runtime never reaches disk" : "Tampered runtime never reaches disk");
+        }
+        using var key = RSA.Create(2048);
+        var publicKey = key.ExportSubjectPublicKeyInfoPem();
+        var uri = new Uri("https://test.invalid/runtime/");
+        byte[] binary = [1, 2, 3];
+        byte[] Sign(string version)
+        {
+            var manifest = new SimConnectRelease(version, "msfs2024", "win-x64", Convert.ToHexString(SHA256.HashData(binary)), binary.Length);
+            var data = JsonSerializer.SerializeToUtf8Bytes(manifest, RelayClient.Json);
+            var signature = key.SignData(data, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+            return JsonSerializer.SerializeToUtf8Bytes(new SignedRelease(Convert.ToBase64String(data), Convert.ToBase64String(signature)), RelayClient.Json);
+        }
+        string? CheckFeed(RuntimeFeed feed)
+        {
+            using var client = new HttpClient(feed);
+            return SimConnectUpdates.StageAsync(client, CancellationToken.None, uri, root, publicKey).GetAwaiter().GetResult();
+        }
+        try
+        {
+            var signed = Sign("1.8.3");
+            var feed = new RuntimeFeed(signed, binary);
+            check(CheckFeed(feed) == "1.8.3" && File.ReadAllBytes(Path.Combine(root, "1.8.3", "SimConnect.dll")).SequenceEqual(binary),
+                "A signed SimConnect download is installed in its own versioned folder");
+            var older = new RuntimeFeed(Sign("1.8.2"), binary);
+            check(CheckFeed(older) == null && older.BinaryRequests == 0, "Signed older runtime offers cannot downgrade the local cache");
+            foreach (var (badFeed, expected) in new[]
+            {
+                (new RuntimeFeed(Sign("1.8.4"), [3, 2, 1]), "Signed manifest with altered runtime bytes is rejected"),
+                (new RuntimeFeed(JsonSerializer.SerializeToUtf8Bytes(new SignedRelease(
+                    Convert.ToBase64String([1, 2, 3]), Convert.ToBase64String(new byte[256])), RelayClient.Json), binary),
+                    "Untrusted runtime metadata is rejected before use")
+            })
+            {
+                var rejected = false;
+                try { CheckFeed(badFeed); }
+                catch (InvalidDataException) { rejected = true; }
+                check(rejected && !Directory.Exists(Path.Combine(root, "1.8.4")), expected);
+            }
+        }
+        finally
+        {
+            foreach (var name in new[] { "SimConnect.dll", "wingman-runtime.json" })
+                File.Delete(Path.Combine(root, "1.8.3", name));
+            if (Directory.Exists(Path.Combine(root, "1.8.3"))) Directory.Delete(Path.Combine(root, "1.8.3"));
+            if (Directory.Exists(root)) Directory.Delete(root);
         }
     }
     internal static async Task<int> Integration(Diagnostics log)

@@ -39,6 +39,20 @@ internal static class ReacquisitionTests
             "Relay outage with no positions remains waiting without commands");
         Recover(); check(controller.Active, "Relay recovery reacquires identity after motion history was cleared");
 
+        Start(); session.Focus.FastTelemetry = session.Focus.TrustedGroundStatus = true;
+        session.Refresh(now.AddSeconds(1), 1); controller.Tick(now.AddSeconds(1));
+        controller.TelemetryLost("WingMan connection lost"); session.Focus.ResetMotion();
+        check(controller.WaitingForTelemetry && !controller.Active && !controller.UsingRememberedData,
+            "Auto-resume suspends commands instead of following remembered WingMan data");
+        for (var i = 0; i <= 5; i++)
+        {
+            var freshAt = now.AddSeconds(10).AddMilliseconds(i * 100);
+            session.Refresh(freshAt, 0, false);
+            session.Focus.Observe(FollowerTests.Session.Sample(freshAt, 10) with { Longitude = (10 + i * .1) * 250 / 3600 / 60.04046 });
+            controller.Tick(freshAt);
+        }
+        check(controller.Active && !controller.WaitingForTelemetry, "Fast WingMan telemetry resumes within half a second once the selected lead returns");
+
         Start(); controller.TelemetryLost("No data"); session.Focus.ResetMotion();
         controller.Stop("Pilot stop"); count = session.Outputs.Count; Recover();
         check(!controller.Active && !controller.WaitingForTelemetry && session.Outputs.Count == count,

@@ -149,21 +149,9 @@ func publish(args []string) error {
 	if _, e := parseVersion(*version); e != nil {
 		return e
 	}
-	keyBytes, e := os.ReadFile(*keyPath)
+	key, e := publisherKey(*keyPath)
 	if e != nil {
 		return e
-	}
-	block, _ := pem.Decode(keyBytes)
-	if block == nil {
-		return errors.New("Invalid PEM key")
-	}
-	parsed, e := x509.ParsePKCS8PrivateKey(block.Bytes)
-	if e != nil {
-		return e
-	}
-	key, ok := parsed.(*rsa.PrivateKey)
-	if !ok {
-		return errors.New("RSA key required")
 	}
 	exe := filepath.Join(*source, "WingMan.exe")
 	if _, e = os.Stat(exe); e != nil {
@@ -176,7 +164,40 @@ func publish(args []string) error {
 	if !releaseName.MatchString(name) {
 		return errors.New("Invalid version filename")
 	}
-	zipPath := filepath.Join(*dest, name)
+	return publishArchive(*version, *dest, name, exe, key)
+}
+
+func publisherKey(path string) (*rsa.PrivateKey, error) {
+	keyBytes, e := os.ReadFile(path)
+	if e != nil {
+		return nil, e
+	}
+	block, _ := pem.Decode(keyBytes)
+	if block == nil {
+		return nil, errors.New("Invalid PEM key")
+	}
+	parsed, e := x509.ParsePKCS8PrivateKey(block.Bytes)
+	if e != nil {
+		return nil, e
+	}
+	key, ok := parsed.(*rsa.PrivateKey)
+	if !ok {
+		return nil, errors.New("RSA key required")
+	}
+	return key, nil
+}
+
+func signReleasePayload(payload []byte, key *rsa.PrivateKey) ([]byte, error) {
+	digest := sha256.Sum256(payload)
+	signature, e := rsa.SignPKCS1v15(rand.Reader, key, crypto.SHA256, digest[:])
+	if e != nil {
+		return nil, e
+	}
+	return json.MarshalIndent(envelope{base64.StdEncoding.EncodeToString(payload), base64.StdEncoding.EncodeToString(signature)}, "", "  ")
+}
+
+func publishArchive(version, dest, name, exe string, key *rsa.PrivateKey) error {
+	zipPath := filepath.Join(dest, name)
 	output, e := os.OpenFile(zipPath, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0644)
 	if e != nil {
 		return e
@@ -211,24 +232,19 @@ func publish(args []string) error {
 		return e
 	}
 	hash := sha256.Sum256(archive)
-	payload, e := json.Marshal(release{*version, protocol, name, hex.EncodeToString(hash[:]), int64(len(archive)), time.Now().UTC().Format(time.RFC3339)})
+	payload, e := json.Marshal(release{version, protocol, name, hex.EncodeToString(hash[:]), int64(len(archive)), time.Now().UTC().Format(time.RFC3339)})
 	if e != nil {
 		return e
 	}
-	digest := sha256.Sum256(payload)
-	signature, e := rsa.SignPKCS1v15(rand.Reader, key, crypto.SHA256, digest[:])
+	data, e := signReleasePayload(payload, key)
 	if e != nil {
 		return e
 	}
-	data, e := json.MarshalIndent(envelope{base64.StdEncoding.EncodeToString(payload), base64.StdEncoding.EncodeToString(signature)}, "", "  ")
-	if e != nil {
-		return e
-	}
-	temp := filepath.Join(*dest, "latest.json.tmp")
+	temp := filepath.Join(dest, "latest.json.tmp")
 	if e = os.WriteFile(temp, data, 0644); e != nil {
 		return e
 	}
-	if e = os.Rename(temp, filepath.Join(*dest, "latest.json")); e != nil {
+	if e = os.Rename(temp, filepath.Join(dest, "latest.json")); e != nil {
 		return e
 	}
 	fmt.Println("Signed release created:", zipPath)

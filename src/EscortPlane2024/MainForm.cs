@@ -39,9 +39,10 @@ internal sealed partial class MainForm : Form
     private bool bridgeBusy, maintaining, closing, settingsLoading, wantTraffic = true;
     private DateTimeOffset nextSimConnect;
     private string? lastConnectError;
-    private bool installingRuntime;
+    private bool installingRuntime, checkingRuntimeUpdate;
     private readonly CancellationTokenSource runtimeCancellation = new();
     private DateTimeOffset nextRuntimeAttempt;
+    private DateTimeOffset nextRuntimeUpdate;
     private DateTimeOffset nextScan, nextUi, nextBridgeRetry, nextTrafficUi;
     private string limitsAircraft = "", savedAircraft = "", savedAdapter = "";
     private int speedLimitsVersion;
@@ -142,6 +143,16 @@ internal sealed partial class MainForm : Form
         buttonHelp.SetToolTip(stop, "Stop changing autopilot settings and return to the nearby aircraft list to choose another aircraft. Shortcut: Escape.");
         buttonHelp.SetToolTip(minimumAltitude, "Show contacts at or above this altitude above sea level. Zero shows all heights. IDs with no position remain in All IDs. This display filter does not change an active follow target.");
         LoadSettings();
+        if (DateTimeOffset.TryParse(UserPreferences.Get("SimConnectNextCheck"),
+            System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.RoundtripKind, out var savedCheck))
+            nextRuntimeUpdate = savedCheck;
+        void SetTrafficFilterText()
+        {
+            multiplayerFilterText.Text = multiplayerFilter.Value switch { 0 => "WingMan only", 1 => "Followable MSFS", _ => "All MSFS" };
+            multiplayerFilter.AccessibleDescription = multiplayerFilterText.Text;
+        }
+        SetTrafficFilterText();
+        multiplayerFilter.ValueChanged += (_, _) => { SetTrafficFilterText(); nextNearbyUi = default; RefreshUi(); SaveSettings(); };
         sim.Follower.ResumeWhenTelemetryReturns = resumeTelemetry.Checked;
         resumeTelemetry.CheckedChanged += (_, _) => { sim.Follower.ResumeWhenTelemetryReturns = resumeTelemetry.Checked; SaveSettings(); RefreshUi(); };
         WindowPinning.Apply(this, keepOnTop.Checked);
@@ -195,7 +206,7 @@ internal sealed partial class MainForm : Form
             {
                 maintaining = true;
                 try { await bridge.MaintainAsync(); }
-                catch (Exception ex) { bridgeError = ex.Message; if (relayLead.Length == 0) { followSelectedAt = null; sim.Follower.Stop("Traffic connection failed"); } bridge.Dispose(); nextBridgeRetry = DateTimeOffset.UtcNow.AddSeconds(5); log.Write("bridge_maintenance_error", new { ex.Message }); }
+                catch (Exception ex) { bridgeError = ex.Message; bridge.Dispose(); nextBridgeRetry = DateTimeOffset.UtcNow.AddSeconds(5); log.Write("bridge_maintenance_error", new { ex.Message }); }
                 finally { maintaining = false; }
             }
         };
@@ -215,7 +226,10 @@ internal sealed partial class MainForm : Form
                         using var bitmap = new Bitmap(Width, Height); DrawToBitmap(bitmap, new(0, 0, Width, Height));
                         bitmap.Save(Path.Combine(Path.GetDirectoryName(screenshotPath) ?? ".", Path.GetFileNameWithoutExtension(screenshotPath) + suffix + ".png"));
                     }
+                    if (Program.DemoMode && pilots.Items.Count > 0) pilots.Items[0].Selected = true;
                     Snapshot("");
+                    if (Controls.Find("collapseNearby", true).FirstOrDefault() is Button hideList)
+                    { hideList.PerformClick(); Snapshot("-list-hidden"); hideList.PerformClick(); }
                     if (Controls.Find("extraSettings", true).FirstOrDefault() is Button more) { more.PerformClick(); Snapshot("-settings"); more.PerformClick(); }
                     collapseWindow.PerformClick(); Snapshot("-compact");
                     capture.Dispose(); Close();
@@ -229,11 +243,15 @@ internal sealed partial class MainForm : Form
             CaptureUpdateHandoff();
             sim.Follower.Stop("Application closing");
             e.Cancel = true; closing = true; timer.Stop(); runtimeCancellation.Cancel();
-            while (bridgeBusy || maintaining || readingNameplates || installingRuntime) await Task.Delay(50);
+            while (bridgeBusy || maintaining || readingNameplates || installingRuntime || checkingRuntimeUpdate) await Task.Delay(50);
             try { await bridge.StopAsync(); } catch (Exception ex) { log.Write("bridge_close_error", new { ex.Message }); }
             await relay.StopAsync(); SaveNetworkSettings(); SaveSettings(); Close();
         };
-        FormClosed += (_, _) => { timer.Stop(); runtimeCancellation.Dispose(); relay.Dispose(); bridge.Dispose(); nameplates.Dispose(); sim.Dispose(); timer.Dispose(); buttonHelp.Dispose(); };
+        FormClosed += (_, _) =>
+        {
+            timer.Stop(); runtimeCancellation.Dispose(); relay.Dispose(); bridge.Dispose(); nameplates.Dispose(); sim.Dispose(); timer.Dispose(); buttonHelp.Dispose();
+            if (messageWindow != null) messageWindow.Dispose(); else messageHistory.Dispose();
+        };
         sim.Follower.Settings = Settings(); RefreshUi();
     }
     private FormationSettings Settings() => new((double)behind.Value, (double)lateral.Value, (double)vertical.Value,
@@ -307,7 +325,7 @@ internal sealed partial class MainForm : Form
             if (bridge.Running) { followSelectedAt = null; sim.Follower.Stop("Aircraft updates paused; following stopped"); await bridge.StopAsync(); }
             else { await bridge.StartAsync(); bridgeError = null; sim.PmdgViewDetected = bridge.PmdgInstrumentDetected; sim.WorkingTitle787Detected = bridge.WorkingTitle787Detected; log.Write("coherent_bridge_started", new { bridge.ViewName, bridge.PmdgInstrumentDetected, bridge.WorkingTitle787Detected, renewableLeaseSeconds = 30 }); }
         }
-        catch (Exception ex) { bridgeError = ex.Message; if (relayLead.Length == 0) { followSelectedAt = null; sim.Follower.Stop(ex.Message); } nextBridgeRetry = DateTimeOffset.UtcNow.AddSeconds(5); log.Write("bridge_error", new { ex.Message }); }
+        catch (Exception ex) { bridgeError = ex.Message; nextBridgeRetry = DateTimeOffset.UtcNow.AddSeconds(5); log.Write("bridge_error", new { ex.Message }); }
         finally { bridgeBusy = false; RefreshUi(); }
     }
     private void Run(Action action)
@@ -339,7 +357,6 @@ internal sealed partial class MainForm : Form
         {
             using var client = new HttpClient();
             var path = await SimConnectRuntime.InstallAsync(client, cancellation: runtimeCancellation.Token);
-            UserPreferences.Put("SimConnectPath", path);
             if (closing) return;
             SetText(runtimeStatus, "SimConnect installed.");
             log.Write("runtime_installed", new { path, sdk = "1.7.3", sha256 = SimConnectRuntime.Sha256 });
@@ -353,8 +370,32 @@ internal sealed partial class MainForm : Form
         }
         finally { installingRuntime = false; }
     }
+    private async Task CheckRuntimeUpdate(DateTimeOffset now)
+    {
+        checkingRuntimeUpdate = true;
+        nextRuntimeUpdate = now.AddHours(1);
+        try
+        {
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(runtimeCancellation.Token);
+            timeout.CancelAfter(TimeSpan.FromSeconds(45));
+            using var client = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false });
+            var version = await SimConnectUpdates.StageAsync(client, timeout.Token);
+            nextRuntimeUpdate = now.AddDays(7);
+            UserPreferences.Put("SimConnectNextCheck", nextRuntimeUpdate.ToString("O", System.Globalization.CultureInfo.InvariantCulture));
+            if (version != null)
+                Notice("SimConnect", $"SimConnect {version} downloaded and verified. It is available the next time WingMan starts.");
+        }
+        catch (OperationCanceledException) when (closing) { }
+        catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException or IOException or UnauthorizedAccessException
+            or InvalidDataException or System.Text.Json.JsonException or FormatException or System.Security.Cryptography.CryptographicException)
+        { log.Write("simconnect_update_check_failed", new { ex.Message }); }
+        finally { checkingRuntimeUpdate = false; }
+    }
     private void Tick()
     {
+        var wasFollowing = sim.Follower.Active;
+        var wasWaiting = sim.Follower.WaitingForTelemetry;
+        var wasPreparing = followSelectedAt != null;
         DrainRelay();
         sim.Pump(); var now = DateTimeOffset.UtcNow;
         if (now >= nextPinCheck)
@@ -366,6 +407,7 @@ internal sealed partial class MainForm : Form
             lastForeground = foreground;
         }
         TryConnectSimulator(now);
+        if (automaticUpdates.Checked && !checkingRuntimeUpdate && now >= nextRuntimeUpdate) _ = CheckRuntimeUpdate(now);
         TickRelay(now);
         if (sim.Connected && bridge.Running) sim.WorkingTitle787Detected = bridge.WorkingTitle787Detected;
         ResolveWatchedName(now);
@@ -380,7 +422,8 @@ internal sealed partial class MainForm : Form
         { nextBridgeRetry = now.AddSeconds(5); _ = ToggleBridge(); }
         sim.ScanPositions = wantTraffic;
         if (sim.Connected && wantTraffic && now >= nextScan) { sim.Scan((double)radius.Value); nextScan = now.AddSeconds(5); }
-        if (now >= nextUi) { RefreshUi(); nextUi = now.AddSeconds(1); }
+        if (now >= nextUi || wasFollowing != sim.Follower.Active || wasWaiting != sim.Follower.WaitingForTelemetry
+            || wasPreparing != (followSelectedAt != null)) { RefreshUi(); nextUi = now.AddSeconds(1); }
     }
     private async Task ReadNameplates()
     {
@@ -427,11 +470,16 @@ internal sealed partial class MainForm : Form
         engage.Enabled = wantTraffic && !controller.Active && block == null && followSelectedAt == null; stop.Enabled = sim.Connected;
         engage.BackColor = engage.Enabled ? Color.Honeydew : SystemColors.Control;
         select.Enabled = sim.Connected && wantTraffic && contactCatalog.FirstOrDefault(c => c.Id == selectedContact)?.Fresh(now) == true;
-        state.Text = settingsError ?? (followSelectedAt != null ? $"Preparing to follow {f.Name}: {block ?? "ready"}"
-            : controller.Active ? $"{(controller.Preview?.Mode == "CIRCLE" ? "Circling" : "Following")} {f.Name} · {controller.Status}"
-            : controller.WaitingForTelemetry ? controller.Status : block ?? controller.Status);
-        state.MaximumSize = new(610, 62); state.ForeColor = controller.Active && !string.IsNullOrEmpty(controller.Preview?.Limit) ? Color.DarkOrange : controller.Active ? Color.DarkGreen : Color.DarkSlateGray;
-        buttonHelp.SetToolTip(state, state.Text);
+        state.Text = compactStatus.Text;
+        state.ForeColor = controller.Active ? Color.DarkGreen : Color.DarkSlateGray;
+        Notice("Following", settingsError ?? (followSelectedAt != null ? block : controller.Active
+            ? controller.Preview == null ? controller.Status : $"{controller.Preview.Mode} · {controller.Adapter}"
+            : controller.WaitingForTelemetry ? controller.Status : controller.Status.StartsWith("Preview only") ? block : controller.Status));
+        Notice("Speed limit", controller.CatchUpWarning);
+        Notice("Guidance", controller.Active && !controller.UsingRememberedData ? solution?.Limit : null);
+        Notice("Lead data", controller.UsingRememberedData ? "Continuing from the last known lead data." : null);
+        Notice("Relay", relayError);
+        Notice("MSFS traffic", bridgeError);
         var ap = controller.Readback;
         actual.Text = ap == null ? "Selected-value readback unavailable." : $"Aircraft selectors: {(ap.MachMode ? $"M{ap.Mach:F2}" : $"{ap.Ias:F0} kt")} · HDG {ap.Heading:F0}° · ALT {ap.Altitude:F0} ft · V/S {ap.Vs:F0} ft/min"
             + "\n" + ap.AutothrottleStatus;
@@ -535,10 +583,10 @@ internal sealed partial class MainForm : Form
             : $"{mapStatus}\n{detail}";
         buttonHelp.SetToolTip(aircraftStatus, bridgeError ?? "T IDs come from map traffic; S IDs are SimConnect aircraft objects. They are separate ID systems. Unnamed traffic can include vehicles. IDs without positions cannot be placed on the map or followed.");
     }
-    private sealed record Saved(string Target, string Aircraft, FormationSettings Formation, string Adapter = "", bool KeepOnTop = false, bool TargetById = false, decimal MinimumAltitudeFeet = 1000, decimal RangeNm = 20, int SpeedLimitsVersion = 0, bool ResumeWhenTelemetryReturns = false);
+    private sealed record Saved(string Target, string Aircraft, FormationSettings Formation, string Adapter = "", bool KeepOnTop = false, bool TargetById = false, decimal MinimumAltitudeFeet = 1000, decimal RangeNm = 20, int SpeedLimitsVersion = 0, bool ResumeWhenTelemetryReturns = false, int MultiplayerFilter = 2);
     private void SaveSettings()
     {
-        try { UserPreferences.Put("Formation", System.Text.Json.JsonSerializer.Serialize(new Saved(sim.Focus.Name, sim.OwnTitle, Settings().Valid ? Settings() : sim.Follower.Settings, sim.Follower.Adapter, keepOnTop.Checked, sim.Focus.MatchById, minimumAltitude.Value, radius.Value, speedLimitsVersion, resumeTelemetry.Checked))); }
+        try { UserPreferences.Put("Formation", System.Text.Json.JsonSerializer.Serialize(new Saved(sim.Focus.Name, sim.OwnTitle, Settings().Valid ? Settings() : sim.Follower.Settings, sim.Follower.Adapter, keepOnTop.Checked, sim.Focus.MatchById, minimumAltitude.Value, radius.Value, speedLimitsVersion, resumeTelemetry.Checked, multiplayerFilter.Value))); }
         catch (IOException ex) { log.Write("settings_save_error", new { ex.Message }); }
     }
     private void LoadSettings()
@@ -554,6 +602,7 @@ internal sealed partial class MainForm : Form
             speedLimitsVersion = saved.SpeedLimitsVersion;
             keepOnTop.Checked = saved.KeepOnTop;
             resumeTelemetry.Checked = saved.ResumeWhenTelemetryReturns;
+            multiplayerFilter.Value = Math.Clamp(saved.MultiplayerFilter, multiplayerFilter.Minimum, multiplayerFilter.Maximum);
             minimumAltitude.Value = Math.Clamp(saved.MinimumAltitudeFeet, minimumAltitude.Minimum, minimumAltitude.Maximum);
             radius.Value = Math.Clamp(saved.RangeNm, radius.Minimum, radius.Maximum);
             behind.Value = (decimal)s.BehindNm; lateral.Value = (decimal)s.RightNm; vertical.Value = (decimal)s.AboveNm;

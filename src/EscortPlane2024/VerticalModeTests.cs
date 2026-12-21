@@ -55,7 +55,56 @@ internal static class VerticalModeTests
         var guide = new GuidanceController();
         var lower = guide.Calculate(session.Own, session.Flight, session.Focus, s with { MaxMach = 0.78 }, now);
         var higher = guide.Calculate(session.Own, session.Flight, session.Focus, s with { MaxMach = 0.84 }, now);
-        check(lower.Limit.Contains("Max Mach 0.78") && higher.Ias > lower.Ias + 10,
+        check(lower.CatchUpCap == "Max Mach 0.78" && higher.Ias > lower.Ias + 10,
             "Raising Max Mach allows a higher IAS ceiling at altitude while retaining spacing guidance");
+
+        session = new(now);
+        session.Own = session.Own! with { IndicatedSpeedKnots = 158, VerticalSpeedFpm = 1200 };
+        session.Flight = session.Flight! with { ThrottlePercent = 99 };
+        session.StandardState = session.StandardState! with { Vs = 1200 };
+        controller = new(session, log) { Settings = s with { MinIas = 150, AboveNm = .2 } };
+        controller.Engage(now); controller.Tick(now);
+        check(controller.Active && controller.Preview?.VerticalSpeedFpm == 1000 && session.Outputs.Contains(("vs", 1000)),
+            "A slow climb at full throttle first reduces V/S from 1200 to 1000 instead of leveling off");
+        session.Own = session.Own with { IndicatedSpeedKnots = 156 };
+        session.Refresh(now.AddSeconds(2), 2); controller.Tick(now.AddSeconds(2));
+        check(controller.Active && session.Outputs.Last(o => o.Axis == "vs").Value == 800,
+            "Continued loss in the following airspeed interval steps the climb rate down again");
+        session.Own = session.Own with { IndicatedSpeedKnots = 160 };
+        session.Refresh(now.AddSeconds(4), 4); controller.Tick(now.AddSeconds(4));
+        check(session.StandardState!.Vs == 800, "A recovering but still low airspeed holds the reduced climb rate");
+        for (int i = 6; i <= 10; i += 2)
+        {
+            session.Own = session.Own with { IndicatedSpeedKnots = 249 };
+            session.Refresh(now.AddSeconds(i), i); controller.Tick(now.AddSeconds(i));
+        }
+        check(session.StandardState!.Vs == 900, "Sustained speed recovery near the selected speed gradually restores climb rate");
+
+        session = new(now);
+        session.Own = session.Own! with { VerticalSpeedFpm = 1200 };
+        session.StandardState = session.StandardState! with { Vs = 1200 };
+        controller = new(session, log) { Settings = s with { AboveNm = .4 } };
+        controller.Engage(now); controller.Tick(now);
+        session.Refresh(now.AddMilliseconds(100), 0, false);
+        session.Flight = session.Flight! with { StallWarning = true };
+        controller.Tick(now.AddMilliseconds(100));
+        check(session.Outputs.Last(o => o.Axis == "vs").Value == 0,
+            "A stall warning overrides a pending climb command without waiting for the normal guidance interval");
+        session.StandardState = session.StandardState! with { Vs = 300 };
+        session.Refresh(now.AddSeconds(3), 0, false);
+        controller.Tick(now.AddSeconds(3));
+        check(controller.Status.Contains("stall warning") && session.Outputs.Last(o => o.Axis == "vs").Value == 0,
+            "A live stall warning keeps climb protection active in a lead telemetry hold");
+
+        session = new(now);
+        session.Own = session.Own! with { IndicatedSpeedKnots = 158, VerticalSpeedFpm = 1200 };
+        session.StandardState = session.StandardState! with { Vs = 1200 };
+        session.Focus.TrustedGroundStatus = true;
+        session.Focus.Observe(FollowerTests.Session.Sample(now.AddSeconds(1), 1) with { ThrottlePercent = 100 });
+        session.Refresh(now.AddSeconds(1), 1, false);
+        controller = new(session, log) { Settings = s with { MinIas = 150, AboveNm = .2 } };
+        controller.Engage(now.AddSeconds(1)); controller.Tick(now.AddSeconds(1));
+        check(controller.Active && session.Outputs.Contains(("vs", 1000)),
+            "A slow WingMan lead reporting full throttle also restrains the follower's climb when it is low on speed");
     }
 }

@@ -47,10 +47,14 @@ type telemetry struct {
 	Registration       string   `json:"registration,omitempty"`
 	Livery             string   `json:"livery,omitempty"`
 	AboveGroundFeet    *float64 `json:"aboveGroundFeet,omitempty"`
+	ThrottlePercent    *float64 `json:"throttlePercent,omitempty"`
 }
 
 func (t telemetry) valid() bool {
 	if t.AboveGroundFeet != nil && (math.IsNaN(*t.AboveGroundFeet) || math.IsInf(*t.AboveGroundFeet, 0) || *t.AboveGroundFeet < -1000 || *t.AboveGroundFeet > 100000) {
+		return false
+	}
+	if t.ThrottlePercent != nil && !(0 <= *t.ThrottlePercent && *t.ThrottlePercent <= 100) {
 		return false
 	}
 	for _, s := range []string{t.Model, t.AircraftType, t.AircraftModel, t.Registration, t.Livery} {
@@ -521,6 +525,12 @@ func main() {
 	}
 	if len(os.Args) > 1 && os.Args[1] == "publish" {
 		if err := publish(os.Args[2:]); err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
+	if len(os.Args) > 1 && os.Args[1] == "publish-runtime" {
+		if err := publishRuntime(os.Args[2:]); err != nil {
 			log.Fatal(err)
 		}
 		return

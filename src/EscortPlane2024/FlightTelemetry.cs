@@ -6,6 +6,8 @@ internal sealed record FlightTelemetry(double TrueAirspeed, double TrueHeading, 
     double StallSpeed, DateTimeOffset ReceivedAt)
 {
     public double DesignCruiseSpeed { get; init; }
+    public double? ThrottlePercent { get; init; }
+    public bool StallWarning { get; init; }
     public bool Valid => ValidationIssue == null;
     public string? ValidationIssue
     {

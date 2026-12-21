@@ -66,5 +66,20 @@ The app polls `/v1/update` every five minutes and also supports manual checking.
 - Version 1.1.1 downloads the native SimConnect runtime only when a compatible installed copy is absent. Serve `web/runtime/msfs2024-1.7.3/` unchanged; the client pins the DLL SHA-256. Runtime redistribution proceeds on the project owner's reported confirmation from Asobo. The Microsoft SDK license accompanies the DLL on the server. Stage these files before publishing an application manifest. `tools/prepare-runtime.ps1 -SdkRoot <SDK folder>` prepares and verifies them.
 - Publisher update signatures are separate from Windows Authenticode. No code-signing certificate was provided, so this MSI/EXE is not Authenticode-signed.
 
+## Ship a SimConnect runtime with a WingMan release
+
+The VPS timer `wingman-simconnect-catalog.timer` checks the official MSFS 2020 and 2024 SDK Core catalogs weekly. The oneshot service writes the latest package URLs, versions and HTTP validators to `/home/rogier/wingman-sdk-monitor/state/catalog.json` and logs changes in the journal. Finding a newer SDK identifies a candidate for binary comparison. It does not establish that the native DLL changed or that it works with both simulator versions.
+
+Verify the exact unmodified x64 DLL with both simulators and retain its redistribution notice before preparing a public bundle. The existing SDK 1.7.3 fallback stays available to earlier clients. Run the publisher offline with the same publisher key used by the app updater.
+
+```powershell
+& ./artifacts/wingman-relay.exe publish-runtime -version <SDK-version> -source <SimConnect.dll> -license <MSFS-SDK-EULA.pdf> -out <new-staging-folder> -key <publisher-key> -verified-2020-and-2024
+./build-wingman.ps1 -Version <WingMan-version> -RuntimeBundle <new-staging-folder>
+```
+
+Name the input license `MSFS SDK EULA.pdf` for the bundle build. The build verifies the embedded signed manifest and DLL using the published application before packaging the MSI or update archive. The archive retains its single `WingMan.exe` entry for compatibility with installed clients. The bundled DLL is written to a versioned per-user directory during startup.
+
+To offer the same runtime independently of an app release, upload the `msfs2024-<SDK-version>` directory and its license to the application's public `runtime/` directory, then switch the signed `wingman-runtime.json` atomically. WingMan checks this URL weekly when automatic updates are enabled. It downloads into a versioned directory, validates the publisher signature and the DLL hash, and uses the newer copy at the next WingMan start. The private publisher key stays on the development machine. Existing SDK files and a manually selected runtime are preserved. Removing the public manifest stops new independent downloads. An app restart is required to change its loaded client DLL. MSFS can stay open.
+
 Apache reference: https://httpd.apache.org/docs/2.4/mod/mod_proxy_wstunnel.html
 SDK gamertag limitation: https://devsupport.flightsimulator.com/t/is-there-a-way-to-obtain-xbox-gamertag-via-simconnect-wasm/11860

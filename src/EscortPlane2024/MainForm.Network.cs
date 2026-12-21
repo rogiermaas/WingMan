@@ -19,10 +19,10 @@ internal sealed partial class MainForm
     private readonly CheckBox automaticUpdates = Check("Install updates automatically", true);
     private readonly ToggleSwitch resumeTelemetry = new() { AccessibleName = "Resume when telemetry returns" };
     private DateTimeOffset nextLeadReacquire;
-    private readonly Label followersLabel = Label(), relayStatus = Label(), followingLabel = Label("Choose a nearby pilot (100 NM)."), updateStatus = Label();
+    private readonly Label followersLabel = Label(), relayStatus = Label(), updateStatus = Label();
     private readonly StableTrafficListView pilots = new() { View = View.Details, Dock = DockStyle.Fill, FullRowSelect = true, MultiSelect = false, HideSelection = false, ShowItemToolTips = true };
     private string relayLead = "", confirmedLead = "";
-    private bool confirmedShare, sendingUnavailable, relayWasActive;
+    private bool confirmedShare, sendingUnavailable;
     private long sequence;
     private DateTimeOffset nextPublish, lastPublished, nextUpdateCheck;
     private bool networkLoaded, updateBusy, updateLaunched;
@@ -58,7 +58,7 @@ internal sealed partial class MainForm
         followable.CheckedChanged += (_, _) => { if (relay.Connected) relay.Send(new { type = "configure", share = followable.Checked, lead = confirmedLead }); SaveNetworkSettings(); RefreshVisualState(); };
         automaticUpdates.CheckedChanged += (_, _) => SaveNetworkSettings();
         followPilot.Click += (_, _) => ToggleFollow();
-        pilots.SelectedIndexChanged += (_, _) => RefreshVisualState();
+        pilots.SelectedIndexChanged += (_, _) => { RefreshVisualState(); RefreshFormationPosition(DateTimeOffset.UtcNow); };
         applyName.Enabled = false; networkLoaded = true; SaveNetworkSettings();
     }
     private bool applyingPilotName;
@@ -146,13 +146,24 @@ internal sealed partial class MainForm
                 case "telemetry":
                     var id = message.GetProperty("id").GetString()!; if (id == networkOptions.Id || !relay.ClockReady) break;
                     var t = message.GetProperty("telemetry").Deserialize<RelayTelemetry>(RelayClient.Json); if (t == null) break;
-                    if (t.Paused || t.SimRate != 1) { relayTracks.Remove(id); if (id == relayLead) { sim.Follower.Stop("Lead is paused or not at 1x simulation speed"); sim.Focus.Reset(); followSelectedAt = null; } break; }
+                    if (t.Paused || t.SimRate != 1)
+                    {
+                        relayTracks.Remove(id);
+                        if (id == relayLead && sim.Focus.Latest != null)
+                        {
+                            if (sim.Follower.ResumeWhenTelemetryReturns) sim.Follower.TelemetryLost("Lead is paused or not at 1x simulation speed");
+                            else sim.Follower.Stop("Lead is paused or not at 1x simulation speed");
+                            sim.Focus.ResetMotion();
+                        }
+                        break;
+                    }
                     var at = DateTimeOffset.FromUnixTimeMilliseconds((long)(message.GetProperty("serverTimeMs").GetInt64() - relay.ServerOffsetMs));
                     if (!relayTracks.Accept(id, message.GetProperty("name").GetString()!, t, at, DateTimeOffset.UtcNow)) break;
                     if (id == relayLead && confirmedLead == id)
                     {
                         if (sim.Focus.TargetId != RelayTracks.Contact(id).TrackingId) { sim.SelectTarget(members.GetValueOrDefault(id)?.Name ?? id, RelayTracks.Contact(id).TrackingId, true); sim.Focus.FastTelemetry = true; sim.Focus.TrustedGroundStatus = true; }
-                        sim.Focus.Observe(new(RelayTracks.Contact(id).TrackingId, sim.Focus.Name, t.Model, t.Latitude, t.Longitude, t.AltitudeFeet * .3048, t.HeadingDegrees, t.OnGround, at, received) { AboveGroundFeet = t.AboveGroundFeet });
+                        sim.Focus.Observe(new(RelayTracks.Contact(id).TrackingId, sim.Focus.Name, t.Model, t.Latitude, t.Longitude, t.AltitudeFeet * .3048, t.HeadingDegrees, t.OnGround, at, received)
+                            { AboveGroundFeet = t.AboveGroundFeet, ThrottlePercent = t.ThrottlePercent });
                     }
                     break;
                 case "unavailable":
@@ -165,7 +176,9 @@ internal sealed partial class MainForm
                     break;
                 case "error":
                     var error = message.GetProperty("message").GetString()!; log.Write("relay_error", new { error });
-                    relayError = error; if (followSelectedAt != null || sim.Follower.WaitingForTelemetry) { followSelectedAt = null; sim.Follower.Stop(error); confirmedLead = ""; }
+                    relayError = error;
+                    if ((followSelectedAt != null || sim.Follower.WaitingForTelemetry) && error != "Selected lead is not sharing")
+                    { followSelectedAt = null; sim.Follower.Stop(error); confirmedLead = ""; }
                     break;
             }
         });
@@ -187,21 +200,20 @@ internal sealed partial class MainForm
                         FormationGeometry.Normalize(ownData.TrueTrack), FormationGeometry.Normalize(flight.TrueHeading), ownData.VerticalSpeedFpm,
                         LimitUtf8(sim.OwnTitle, 160), false, flight.OnGround != 0, flight.SimRate,
                         LimitUtf8(sim.OwnDetails[0] ?? "", 160), LimitUtf8(sim.OwnDetails[1] ?? "", 160), LimitUtf8(sim.OwnDetails[2] ?? "", 160), LimitUtf8(sim.OwnDetails[3] ?? "", 160))
-                        { AboveGroundFeet = double.IsFinite(flight.AboveGround) ? flight.AboveGround : null };
+                        { AboveGroundFeet = double.IsFinite(flight.AboveGround) ? flight.AboveGround : null, ThrottlePercent = flight.ThrottlePercent };
                     if (telemetry.Valid) { relay.Send(new { type = confirmedShare ? "telemetry" : "observer", telemetry }); lastPublished = ownData.ReceivedAt; }
                 }
             }
             else if (!sendingUnavailable) { relay.Send(new { type = "unavailable" }); sendingUnavailable = true; }
         }
-        if ((sim.Follower.WaitingForTelemetry || sim.Follower.UsingRememberedData) && relay.Connected && confirmedLead != relayLead && relayLead.Length > 0
+        if ((sim.Follower.Active || sim.Follower.WaitingForTelemetry || followSelectedAt != null) && relay.Connected && confirmedLead != relayLead && relayLead.Length > 0
             && members.TryGetValue(relayLead, out var returningLead) && returningLead.Online && returningLead.Share && now >= nextLeadReacquire)
         {
-            nextLeadReacquire = now.AddSeconds(2);
+            nextLeadReacquire = now.AddSeconds(1);
             relay.Send(new { type = "configure", share = followable.Checked, lead = relayLead });
         }
         if (!sim.Follower.Active && !sim.Follower.WaitingForTelemetry && confirmedLead.Length > 0 && followSelectedAt == null)
         { confirmedLead = ""; relay.Send(new { type = "configure", share = followable.Checked, lead = "" }); }
-        relayWasActive = sim.Follower.Active && relayLead.Length > 0;
         if (resumeAfterUpdate is { } resume && now < resume.Expires && relay.Connected && sim.Connected && sim.OwnTitle == resume.Aircraft
             && networkOptions.Server == resume.Server && relay.Room == resume.Room && members.TryGetValue(resume.Lead, out var lead) && lead.Online && lead.Share
             && relayTracks.Get(resume.Lead) is { } freshLead && now - freshLead.At < TimeSpan.FromSeconds(2)
@@ -227,7 +239,8 @@ internal sealed partial class MainForm
         vertical.Enabled = !(circling && circleBelow.Checked);
         SetText(compactStatus, sim.Follower.Active ? (circling ? "Circling " : "Following ") + leadName
             + (sim.Follower.UsingRememberedData ? $" · last data {sim.Follower.RememberedAgeSeconds(now):F0}s ago" : "")
-            : followSelectedAt != null ? "Preparing to follow " + leadName : sim.Follower.Status);
+            : followSelectedAt != null ? "Preparing to follow " + leadName
+            : sim.Follower.WaitingForTelemetry ? "Waiting to resume " + leadName : "Following off");
         SetText(compactSpacing, circling
             ? $"Radius {sim.Follower.Preview?.OrbitRadiusNm ?? (double)behind.Value:0.0} · " + (circleBelow.Checked ? $"{circleHeight.Value:F0} ft above lead ground" : $"Above {vertical.Value:0.0} NM")
             : $"Behind {behind.Value:0.0} · Right {lateral.Value:0.0} · Above {vertical.Value:0.0} NM");
@@ -241,10 +254,9 @@ internal sealed partial class MainForm
         SetText(relayStatus, relayError ?? (relay.Connected ? $"Connected · relay RTT {relay.RoundTripMs:F0} ms" : relay.Status));
         relayServer.Enabled = relayRoom.Enabled = !relay.Running;
         var followers = followable.Checked ? members.Values.Where(m => m.Online && m.Lead == networkOptions.Id).Select(m => m.Name).Order().ToArray() : [];
-        followersLabel.Visible = followers.Length > 0;
         SetText(followersLabel, followers.Length > 0 ? "Following you: " + string.Join(", ", followers) : "");
-        SetText(followingLabel, "Green: WingMan · Grey: MSFS");
         RefreshNearbyAircraft(now); RefreshVisualState();
+        RefreshFormationPosition(now);
     }
     private async Task CheckForUpdates(bool manual)
     {

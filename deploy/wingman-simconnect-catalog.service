@@ -1,0 +1,17 @@
+[Unit]
+Description=Check the official Microsoft Flight Simulator SDK catalogs for WingMan
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=rogier
+WorkingDirectory=/home/rogier/wingman-sdk-monitor
+ExecStart=/usr/bin/python3 /home/rogier/wingman-sdk-monitor/simconnect-catalog-check.py /home/rogier/wingman-sdk-monitor/state/catalog.json
+TimeoutStartSec=90
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths=/home/rogier/wingman-sdk-monitor/state

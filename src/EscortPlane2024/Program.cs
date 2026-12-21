@@ -23,6 +23,7 @@ internal static class Program
         try
         {
             if (args.Contains("--self-test")) return SelfTests.Run(log);
+            if (args.Contains("--validate-runtime-bundle")) return SimConnectUpdates.ValidateBundle() ? 0 : 2;
             if (args.Contains("--runtime-test")) return RuntimeTests.Integration(log).GetAwaiter().GetResult();
             var relayTest = Array.IndexOf(args, "--relay-test");
             if (relayTest >= 0) return NetworkTests.Integration(args[relayTest + 1], log, args.Contains("--public-discovery")).GetAwaiter().GetResult();
@@ -46,10 +47,30 @@ internal static class Program
                 return 0;
             }
             var screenshotIndex = Array.IndexOf(args, "--screenshot");
+            if (!DemoMode)
+            {
+                try
+                {
+                    if (SimConnectUpdates.StageBundleAsync().GetAwaiter().GetResult() is { } sdk)
+                        log.Write("simconnect_bundle_installed", new { sdk });
+                }
+                catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException
+                    or System.Text.Json.JsonException or FormatException or System.Security.Cryptography.CryptographicException)
+                { log.Write("simconnect_bundle_install_failed", new { ex.Message }); }
+            }
             var resumeIndex = Array.IndexOf(args, "--resume-update");
             UpdateResume.StartupNonce = resumeIndex >= 0 && resumeIndex + 1 < args.Length ? args[resumeIndex + 1] : null;
             var readyIndex = Array.IndexOf(args, "--update-ready");
             using var form = new MainForm(log, screenshotIndex >= 0 && screenshotIndex + 1 < args.Length ? args[screenshotIndex + 1] : null, args.Contains("--coherent-bridge"));
+            if (DemoMode && Environment.GetEnvironmentVariable("WINGMAN_TEST_MONITOR") is { } monitor)
+            {
+                var screen = Screen.AllScreens.FirstOrDefault(s => s.DeviceName.EndsWith($"\\DISPLAY{monitor}", StringComparison.OrdinalIgnoreCase));
+                if (screen == null) throw new InvalidOperationException($"Test monitor {monitor} is unavailable");
+                form.StartPosition = FormStartPosition.Manual;
+                var area = screen.WorkingArea;
+                form.Location = new(area.Left + (area.Width - form.Width) / 2, area.Top + (area.Height - form.Height) / 2);
+                form.Shown += (_, _) => log.Write("preview_monitor", new { Screen.FromControl(form).DeviceName });
+            }
             form.Shown += (_, _) => ApplicationUpdates.Ready(readyIndex >= 0 && readyIndex + 1 < args.Length ? args[readyIndex + 1] : null);
             var updateTest = Array.IndexOf(args, "--update-test");
             if (updateTest >= 0 && DemoMode)
@@ -68,7 +89,8 @@ internal static class Program
         catch (Exception ex)
         {
             log.Write("fatal_error", new { ex.Message, ex.StackTrace });
-            if (!args.Contains("--probe") && !args.Contains("--self-test") && !args.Contains("--replay-focus")) MessageBox.Show(ex.Message, "WingMan", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            if (!args.Contains("--probe") && !args.Contains("--self-test") && !args.Contains("--replay-focus")
+                && !args.Contains("--validate-runtime-bundle")) MessageBox.Show(ex.Message, "WingMan", MessageBoxButtons.OK, MessageBoxIcon.Error);
             return 1;
         }
     }

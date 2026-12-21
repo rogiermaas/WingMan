@@ -18,6 +18,11 @@ internal static class NearbyAircraftTests
         var rows = NearbyAircraft.Build(members, tracks, [native, map], labels, own, now, self, lead, true, true);
         check(rows.Count == 4 && rows.Count(r => r.WingMan) == 1 && !rows.Any(r => r.RelayId == self),
             "Combined nearby list includes relay, native, map and unmatched label while excluding own relay identity");
+        check(rows.Count(r => r.VisibleWithMsfsFilter(0)) == 1 && rows.Count(r => r.VisibleWithMsfsFilter(1)) == 3
+            && rows.All(r => r.VisibleWithMsfsFilter(2)), "The three filter positions always keep WingMan and selectively include MSFS contacts");
+        var (ahead, right) = FormationPositionControl.RelativeToLead(native.Position!, own, 90);
+        check(Math.Abs(ahead) < .001 && Math.Abs(right + 4) < .001 && rows.Single(r => r.WingMan).Track == 90,
+            "The formation display places a northerly follower to the left of an eastbound lead");
         check(rows.Select(r => r.Key).Distinct().Count() == rows.Count && rows.Count(r => r.Name == "Same pilot") == 2,
             "Matching names and numeric IDs across sources cannot merge aircraft identities");
         check(rows.Single(r => r.RelayId == lead).RowColor == Color.FromArgb(230, 245, 234)
@@ -30,7 +35,7 @@ internal static class NearbyAircraftTests
             "HUD labels remain display-only even when they contain a distance or altitude");
         var stale = NearbyAircraft.Build(members, tracks, [native], labels, own, now.AddSeconds(3), self, lead, true, true);
         check(stale.Where(r => r.RelayId != null || r.LocalId != null).All(r => !r.CanFollow)
-            && stale.Single(r => r.RelayId == lead).WingMan,
+            && stale.Single(r => r.RelayId == lead).WingMan && stale.All(r => r.Position == null),
             "Stale positions disable following without changing source classification");
         var noFix = native with { Position = null, PositionAt = null };
         var before = NearbyAircraft.Build([], tracks, [noFix], [], own, now, self, "", false, true).Single();

@@ -4,6 +4,9 @@ internal sealed record NearbyAircraft(string Key, string Name, string Model, str
     bool WingMan, bool CanFollow, string? RelayId, ContactId? LocalId, string Detail)
 {
     public Color RowColor => WingMan ? Color.FromArgb(230, 245, 234) : Color.FromArgb(239, 241, 244);
+    public Position? Position { get; init; }
+    public double? Track { get; init; }
+    public bool VisibleWithMsfsFilter(int filter) => WingMan || filter == 2 || filter == 1 && CanFollow;
 
     public static IReadOnlyList<NearbyAircraft> Build(IEnumerable<RelayMember> members, RelayTracks tracks,
         IEnumerable<TrafficContact> local, IEnumerable<NameplateContact> nameplates, Position? own,
@@ -20,14 +23,16 @@ internal sealed record NearbyAircraft(string Key, string Name, string Model, str
             var fresh = relayConnected && track != null && (now - track.At).TotalSeconds is >= -.25 and <= 2;
             rows.Add(new("relay:" + member.Id, member.Name, track?.Telemetry.Model ?? "", Distance(position),
                 fresh ? "WingMan · Live" : "WingMan · Waiting", true, fresh && simConnected, member.Id, null,
-                "WingMan telemetry" + (track == null ? "" : $"\nType/model: {track.Telemetry.AircraftType} {track.Telemetry.AircraftModel}\nRegistration: {track.Telemetry.Registration}\nLivery: {track.Telemetry.Livery}")));
+                "WingMan telemetry" + (track == null ? "" : $"\nType/model: {track.Telemetry.AircraftType} {track.Telemetry.AircraftModel}\nRegistration: {track.Telemetry.Registration}\nLivery: {track.Telemetry.Livery}"))
+                { Position = fresh ? position : null, Track = fresh && track!.Telemetry.GroundSpeedKnots > 3 ? track.Telemetry.GroundTrackDegrees : null });
         }
         foreach (var contact in local.Where(c => !c.Id.Relay && InRange(c.Position)))
         {
             var fresh = simConnected && contact.Fresh(now);
             rows.Add(new("local:" + contact.Id, string.IsNullOrWhiteSpace(contact.Name) ? "ID " + contact.Id : contact.Name,
                 contact.Model, Distance(contact.Position), fresh ? "MSFS · Live" : contact.Position == null ? "MSFS · No position" : "MSFS · Stale",
-                false, fresh, null, contact.Id, $"MSFS ID: {contact.Id}\n{contact.Detail}\nMSFS does not reliably identify multiplayer versus AI traffic."));
+                false, fresh, null, contact.Id, $"MSFS ID: {contact.Id}\n{contact.Detail}\nMSFS does not reliably identify multiplayer versus AI traffic.")
+                { Position = fresh ? contact.Position : null });
         }
         // Labels supply names and displayed distances, never a followable position.
         // Suppressing a duplicate label does not merge IDs or assign a WingMan identity.
