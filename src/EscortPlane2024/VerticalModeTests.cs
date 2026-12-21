@@ -34,6 +34,17 @@ internal static class VerticalModeTests
         check(!controller.Active && !controller.WaitingForTelemetry && session.ModeRequests == 2,
             "Disconnecting stock AP master stops automatic height matching without reengaging it");
 
+        session = new(now);
+        session.Own = session.Own! with { Position = session.Own.Position with { AltitudeFeet = 9850 } };
+        session.Flight = session.Flight! with { IndicatedAltitude = 9850 };
+        session.StandardState = session.StandardState! with { Altitude = 9850, VsMode = false, AltitudeHold = true };
+        controller = new(session, log) { Settings = s };
+        controller.Engage(now);
+        for (var i = 0; i <= 4; i++) { session.Refresh(now.AddSeconds(i), i); controller.Tick(now.AddSeconds(i)); }
+        check(controller.Active && session.ModeRequests == 1 && session.StandardState.Altitude == 10000
+            && session.Outputs.Any(o => o.Axis == "vs" && o.Value > 0),
+            "A stock aircraft held 150 ft below a zero-offset lead starts climbing towards the correct altitude");
+
         session = new(now) { Accept = false };
         session.StandardState = session.StandardState! with { VsMode = false, AltitudeHold = true, Altitude = 11200 };
         controller = new(session, log) { Settings = s with { AboveNm = 0.2 }, ResumeWhenTelemetryReturns = true };
@@ -79,6 +90,25 @@ internal static class VerticalModeTests
             session.Refresh(now.AddSeconds(i), i); controller.Tick(now.AddSeconds(i));
         }
         check(session.StandardState!.Vs == 900, "Sustained speed recovery near the selected speed gradually restores climb rate");
+        session.Flight = session.Flight! with { ThrottlePercent = 57 };
+        session.Own = session.Own with { IndicatedSpeedKnots = 260 };
+        session.Refresh(now.AddSeconds(12), 12); controller.Tick(now.AddSeconds(12));
+        check(controller.Preview is { VerticalSpeedFpm: > 900 } && !controller.Preview.Limit.Contains("while airspeed recovers"),
+            "A previous power-related climb restriction clears when throttle returns to 57 percent");
+
+        foreach (var throttle in new[] { 57.0, 49.0 })
+        {
+            session = new(now);
+            session.Own = session.Own! with { IndicatedSpeedKnots = 260, VerticalSpeedFpm = 600 };
+            session.Flight = session.Flight! with { ThrottlePercent = throttle };
+            session.StandardState = session.StandardState! with { Ias = 285, Vs = 600 };
+            controller = new(session, log) { Settings = s with { Speed = false, AboveNm = .2 } };
+            controller.Engage(now); controller.Tick(now);
+            session.Own = session.Own with { IndicatedSpeedKnots = 250 };
+            session.Refresh(now.AddSeconds(2), 2); controller.Tick(now.AddSeconds(2));
+            check(controller.Active && controller.Preview is { VerticalSpeedFpm: > 0 } && !controller.Preview.Limit.Contains("while airspeed recovers"),
+                $"Flying 250 to 260 kt at {throttle:F0} percent throttle does not pause a climb for power recovery");
+        }
 
         session = new(now);
         session.Own = session.Own! with { VerticalSpeedFpm = 1200 };
@@ -100,6 +130,7 @@ internal static class VerticalModeTests
         session.Own = session.Own! with { IndicatedSpeedKnots = 158, VerticalSpeedFpm = 1200 };
         session.StandardState = session.StandardState! with { Vs = 1200 };
         session.Focus.TrustedGroundStatus = true;
+        session.Flight = session.Flight! with { ThrottlePercent = 92 };
         session.Focus.Observe(FollowerTests.Session.Sample(now.AddSeconds(1), 1) with { ThrottlePercent = 100 });
         session.Refresh(now.AddSeconds(1), 1, false);
         controller = new(session, log) { Settings = s with { MinIas = 150, AboveNm = .2 } };

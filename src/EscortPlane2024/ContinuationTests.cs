@@ -15,17 +15,17 @@ internal static class ContinuationTests
             "Zero Behind NM creates a true abeam slot with the requested lateral offset");
         var flight = session.Flight! with { StallSpeed = 175 };
         var solution = new GuidanceController().Calculate(session.Own!, flight, session.Focus, settings, now);
-        check(solution.Ias <= 200 && solution.Limit.Contains("design-speed reference"), "User speed caps below the design reference remain usable with an advisory warning");
+        check(solution.Ias <= 200 && !solution.Limit.Contains("design-speed reference"), "A selector target below the design reference does not itself raise an IAS warning");
         var ahead = session.Own! with { Position = FormationGeometry.Offset(session.Own.Position, 0, 5) };
         solution = new GuidanceController().Calculate(ahead, flight, session.Focus, settings with { MinIas = 180, MaxIas = 350 }, now);
-        check(solution.Ias < 227 && solution.Ias >= 180 && solution.Limit.Contains("Your limits apply"), "Following may slow below the clean design estimate without silently raising the pilot minimum");
+        check(solution.Ias < 227 && solution.Ias >= 180, "Following may slow below the clean design estimate without silently raising the pilot minimum");
         session.Focus.ResetMotion();
         session.Focus.Observe(FollowerTests.Session.Sample(now, 0) with { IsOnGround = true });
         solution = new GuidanceController().Calculate(session.Own!, flight, session.Focus, settings with { AboveNm = .1 }, now);
-        check(solution.Ias == 150 && solution.Limit.Contains("design-speed reference"), "Circling also respects the pilot's lower minimum with flaps");
+        check(solution.Ias == 150, "Circling also respects the pilot's lower minimum with flaps");
         solution = new GuidanceController().Calculate(session.Own!, flight, session.Focus,
             settings with { AboveNm = .1, MinIas = 210, MaxIas = 350, CircleIas = 140 }, now);
-        check(solution.Ias == 140 && solution.Limit.Contains("design-speed reference"), "Explicit circle speed can be lower than the following minimum without a hidden stall-speed override");
+        check(solution.Ias == 140, "Explicit circle speed can be lower than the following minimum without a hidden stall-speed override");
         var fasterCircle = solution;
         var slowerFlight = flight with { TrueAirspeed = 140, Mach = flight.Mach * 140 / flight.TrueAirspeed };
         solution = new GuidanceController().Calculate(session.Own! with { IndicatedSpeedKnots = 140, GroundSpeedKnots = 140 }, slowerFlight, session.Focus,

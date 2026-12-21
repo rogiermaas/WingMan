@@ -18,4 +18,15 @@ internal static class AircraftSpeedLimits
         double.IsFinite(flight.StallSpeed) && flight.StallSpeed > 0
         && Math.Abs(settings.MaxIas - settings.MinIas - 1) < 0.0001
         && Math.Abs(settings.MinIas - Math.Clamp(flight.StallSpeed * 1.3, 40, 598)) < 0.0001;
+
+    public static (double Ias, string Label, bool FromSimulator) Ceiling(FormationSettings settings, FlightTelemetry flight, double calibration)
+    {
+        var fromSimulator = !settings.OverrideMaxSpeed && (flight.BarberPoleIas.HasValue || flight.BarberPoleMach.HasValue);
+        // Keep the speed target just inside the reported redline.
+        var ias = fromSimulator ? (flight.BarberPoleIas ?? double.PositiveInfinity) - 3 : settings.MaxIas;
+        var mach = fromSimulator ? (flight.BarberPoleMach ?? double.PositiveInfinity) - .01 : settings.MaxMach;
+        var machAsIas = GuidanceController.Cas(mach, flight.AmbientPressure) * calibration;
+        var label = fromSimulator ? "MSFS speed limit" : machAsIas < ias ? $"Max Mach {mach:F2}" : $"Max IAS {ias:F0} kt";
+        return (Math.Min(ias, machAsIas), label, fromSimulator);
+    }
 }

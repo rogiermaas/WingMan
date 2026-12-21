@@ -69,7 +69,7 @@ internal sealed class TargetEstimator(string targetName)
         Latest = sample; AcceptedSamples++;
         history.Add(sample);
         history.RemoveAll(p => sample.SourceTime - p.SourceTime > TimeSpan.FromSeconds(35));
-        while (history.Count > Math.Clamp(SampleLimit, 5, 30)) history.RemoveAt(0);
+        while (history.Count > Math.Clamp(SampleLimit, 3, 30)) history.RemoveAt(0);
         ShortenWindowDuringTurn();
         Estimate();
         UpdateGroundOrbitTarget(sample);
@@ -130,7 +130,10 @@ internal sealed class TargetEstimator(string targetName)
     }
     private void Estimate()
     {
-        if (history.Count < 4 || (history[^1].SourceTime - history[0].SourceTime).TotalSeconds < (FastTelemetry ? 0.25 : 3))
+        var shortWindow = SampleLimit == 3;
+        var minimumSamples = shortWindow ? 3 : 4;
+        var minimumSpan = FastTelemetry ? (shortWindow ? 0.15 : 0.25) : (shortWindow ? 0.35 : 3);
+        if (history.Count < minimumSamples || (history[^1].SourceTime - history[0].SourceTime).TotalSeconds < minimumSpan)
         { GroundSpeedKnots = null; GroundTrackDegrees = null; VerticalSpeedFpm = null; SmoothedPosition = null; return; }
         var origin = history[0];
         var values = history.Select(p =>
@@ -202,7 +205,8 @@ internal sealed class TargetEstimator(string targetName)
                 (GroundSpeedKnots ?? 0) * seconds / 3600 * Math.Sin(radians));
         }
         // Retain the last altitude rather than inventing an ongoing descent to the ground.
-        copy.Latest = last with { Latitude = position.Latitude, Longitude = position.Longitude, RawAltitude = position.AltitudeFeet * .3048, SourceTime = now };
+        copy.Latest = last with { Latitude = position.Latitude, Longitude = position.Longitude, RawAltitude = position.AltitudeFeet * .3048, SourceTime = now,
+            ReportedGroundSpeedKnots = null };
         copy.SmoothedPosition = position; copy.VerticalSpeedFpm = 0;
         return copy;
     }

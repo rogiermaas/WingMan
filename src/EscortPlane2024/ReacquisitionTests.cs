@@ -40,18 +40,37 @@ internal static class ReacquisitionTests
         Recover(); check(controller.Active, "Relay recovery reacquires identity after motion history was cleared");
 
         Start(); session.Focus.FastTelemetry = session.Focus.TrustedGroundStatus = true;
+        controller.ApplySettings(settings with { SmoothingSamples = 3 });
         session.Refresh(now.AddSeconds(1), 1); controller.Tick(now.AddSeconds(1));
-        controller.TelemetryLost("WingMan connection lost"); session.Focus.ResetMotion();
+        controller.TelemetryLost("Lead stopped sharing"); session.Focus.ResetMotion();
         check(controller.WaitingForTelemetry && !controller.Active && !controller.UsingRememberedData,
             "Auto-resume suspends commands instead of following remembered WingMan data");
-        for (var i = 0; i <= 5; i++)
+        for (var i = 0; i <= 4; i++)
         {
             var freshAt = now.AddSeconds(10).AddMilliseconds(i * 100);
             session.Refresh(freshAt, 0, false);
             session.Focus.Observe(FollowerTests.Session.Sample(freshAt, 10) with { Longitude = (10 + i * .1) * 250 / 3600 / 60.04046 });
             controller.Tick(freshAt);
         }
-        check(controller.Active && !controller.WaitingForTelemetry, "Fast WingMan telemetry resumes within half a second once the selected lead returns");
+        check(controller.Active && !controller.WaitingForTelemetry, "A lead that shares again can resume within half a second with three smoothing samples");
+
+        Start();
+        session.Focus.FastTelemetry = true;
+        session.Focus.LockIdentity(new ContactId(true, 123).TrackingId, true);
+        controller.Stop("Fixture selects native aircraft");
+        for (var i = -4; i <= 0; i++)
+            session.Focus.Observe(FollowerTests.Session.Sample(now.AddSeconds(i), i) with { TrafficId = session.Focus.TargetId!.Value });
+        controller.Engage(now);
+        controller.TelemetryLost("Selected MSFS aircraft temporarily unavailable"); session.Focus.ResetMotion();
+        var nativeId = session.Focus.TargetId!.Value;
+        for (var i = 5; i < 9; i++)
+        {
+            var freshAt = now.AddSeconds(i);
+            session.Refresh(freshAt, i, false);
+            session.Focus.Observe(FollowerTests.Session.Sample(freshAt, i) with { TrafficId = nativeId });
+            controller.Tick(freshAt);
+        }
+        check(controller.Active && session.Focus.TargetId == nativeId, "A temporarily removed native aircraft can resume with its locked object ID");
 
         Start(); controller.TelemetryLost("No data"); session.Focus.ResetMotion();
         controller.Stop("Pilot stop"); count = session.Outputs.Count; Recover();

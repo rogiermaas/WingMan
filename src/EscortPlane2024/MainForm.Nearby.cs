@@ -32,6 +32,14 @@ internal sealed partial class MainForm
         var labels = wantTraffic && nameplates.ReadAt is { } readAt && now - readAt < TimeSpan.FromSeconds(5) ? nameplates.Contacts : [];
         var rows = NearbyAircraft.Build(members.Values, relayTracks, local, labels, sim.Own?.Position,
             now, networkOptions.Id, relayLead, relay.Connected, sim.Connected);
+        if (relayLead.Length > 0 && (sim.Follower.WaitingForTelemetry || sim.Follower.UsingRememberedData || followSelectedAt != null)
+            && !rows.Any(row => row.RelayId == relayLead))
+        {
+            var key = "relay:" + relayLead;
+            var previous = nearbyRows.GetValueOrDefault(key);
+            rows = [.. rows, new(key, sim.Focus.Name, previous?.Model ?? "", "—", "WingMan · Waiting", true, false,
+                relayLead, null, "Waiting for telemetry from the same WingMan pilot")];
+        }
         if (Program.DemoMode && rows.Count == 0)
             rows = [new("demo:relay", "WingMan pilot (demo)", "Boeing 787-10", "4.00 NM", "WingMan · Live", true, true, null, null, "Offline interface preview"),
                 new("demo:local", "ID S421 (demo)", "Airbus A321", "2.30 NM", "MSFS · Live", false, true, null, null, "Offline interface preview"),

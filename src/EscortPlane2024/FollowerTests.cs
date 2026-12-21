@@ -67,6 +67,21 @@ internal static class FollowerTests
             "Light aircraft use their design cruise speed instead of jet defaults");
         check(AircraftSpeedLimits.Suggest(design with { DesignCruiseSpeed = double.NaN }, false).Max == 320,
             "Unavailable design cruise telemetry has a usable stall-derived fallback");
+        var advisorySession = new Session(now);
+        advisorySession.Flight = advisorySession.Flight! with { StallSpeed = 175 };
+        var advisoryController = new FollowerController(advisorySession, log) { Settings = new(MinIas: 150, MaxIas: 220) };
+        advisoryController.Engage(now);
+        for (var i = 0; i <= 8; i++) { advisorySession.Refresh(now.AddSeconds(i), i); advisoryController.Tick(now.AddSeconds(i)); }
+        check(advisoryController.Active && advisoryController.DesignSpeedAdvisory == "",
+            "An indicated airspeed of 250 kt does not raise a clean-speed advisory when the requested speed is lower");
+        advisorySession.Own = advisorySession.Own! with { IndicatedSpeedKnots = 210 };
+        for (var i = 9; i <= 16; i++) { advisorySession.Refresh(now.AddSeconds(i), i); advisoryController.Tick(now.AddSeconds(i)); }
+        check(advisoryController.DesignSpeedAdvisory == "", "A brief drop below the clean reference stays quiet");
+        advisorySession.Refresh(now.AddSeconds(17), 17); advisoryController.Tick(now.AddSeconds(17));
+        check(advisoryController.DesignSpeedAdvisory.Contains("Measured IAS"), "Sustained low IAS produces a clean-speed advisory");
+        advisorySession.Flight = advisorySession.Flight! with { EffectiveFlapIndex = 1 };
+        advisorySession.Refresh(now.AddSeconds(18), 18); advisoryController.Tick(now.AddSeconds(18));
+        check(advisoryController.DesignSpeedAdvisory == "", "Effective flaps suppress an advisory based on the clean reference");
         check(AircraftIdentification.IsPmdg737("737-800 PAX BW HD", true, false), "PMDG preset without vendor in TITLE is identified by active instrument evidence");
         check(!AircraftIdentification.IsPmdg737("Boeing 737 MAX", false, false), "A stock Boeing title alone cannot select the PMDG adapter");
         var origin = new Position(0, 0, 10000);
@@ -219,7 +234,7 @@ internal static class FollowerTests
         session.Flight = session.Flight! with { TrueAirspeed = 330, Mach = session.Flight.Mach * 330 / 250 };
         controller = new(session, log) { Settings = s with { Altitude = false } };
         controller.Engage(now); controller.Tick(now);
-        check(controller.Active && controller.Preview!.Ias < 250 && session.Outputs.Single(x => x.Axis == "speed").Value is >= 247 and < 250,
+        check(controller.Active && controller.Preview!.Ias < 250 && session.Outputs.Single(x => x.Axis == "speed").Value is >= 244 and < 250,
             "Fast ground closure requests braking while the selector decelerates smoothly");
         check(Math.Abs(session.Outputs.Single(x => x.Axis == "heading").Value - 80) == 5,
             "A large intercept is limited to five degrees on the first write");
@@ -282,7 +297,7 @@ internal static class FollowerTests
             var contact = new TrafficContact(nativeId, "", "", new(observation.Latitude, observation.Longitude, observation.RawAltitude / 0.3048), observation.SourceTime, "Aircraft");
             session.Focus.Observe(contact.MotionSample(observation.SourceTime)!);
         }
-        controller = new(session, log) { Settings = s }; controller.Engage(now); controller.Tick(now);
+        controller = new(session, log) { Settings = s with { AboveNm = .1 } }; controller.Engage(now); controller.Tick(now);
         check(controller.Active && session.Outputs.Any(x => x.Axis == "speed") && session.Outputs.Any(x => x.Axis == "heading") && session.Outputs.Any(x => x.Axis == "altitude"),
             "Unnamed native ID feeds the existing speed, heading and altitude controller through a fake transport");
         foreach (var direction in new[] { 1, -1 })

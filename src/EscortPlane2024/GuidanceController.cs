@@ -3,11 +3,11 @@ namespace EscortPlane2024;
 internal sealed record FormationSettings(double BehindNm = 1, double RightNm = 0, double AboveNm = 0,
     double MinIas = 210, double MaxIas = 320, double MaxMach = 0.78, double MaxVs = 1500,
     bool Speed = true, bool Heading = true, bool Altitude = true, bool VerticalSpeed = false, int SmoothingSamples = 10,
-    int CircleBelowFeet = 0, double CircleIas = 0)
+    int CircleBelowFeet = 0, double CircleIas = 0, bool OverrideMaxSpeed = false)
 {
     public bool Valid => new[] { BehindNm, RightNm, AboveNm, MinIas, MaxIas, MaxMach, MaxVs }.All(double.IsFinite)
         && BehindNm is >= 0 and <= 100 && Math.Abs(RightNm) <= 20 && Math.Abs(AboveNm) <= 5
-        && MinIas >= 40 && MaxIas <= 600 && MinIas < MaxIas && MaxMach is >= 0.2 and <= 0.95 && MaxVs is >= 100 and <= 6000 && SmoothingSamples is >= 5 and <= 30
+        && MinIas >= 40 && MaxIas <= 600 && MinIas < MaxIas && MaxMach is >= 0.2 and <= 0.95 && MaxVs is >= 100 and <= 6000 && SmoothingSamples is >= 3 and <= 30
         && (CircleBelowFeet == 0 || CircleBelowFeet is >= 500 and <= 20000 && CircleBelowFeet % 100 == 0)
         && (CircleIas == 0 || double.IsFinite(CircleIas) && CircleIas is >= 40 and <= 600);
 }
@@ -58,8 +58,9 @@ internal sealed partial class GuidanceController
 {
     private string mode = "CAPTURE";
     private DateTimeOffset? settledSince;
+    private double? overtakenTrack;
     private bool altitudeOrbit;
-    public void Reset() { mode = "CAPTURE"; settledSince = null; altitudeOrbit = false; }
+    public void Reset() { mode = "CAPTURE"; settledSince = null; overtakenTrack = null; altitudeOrbit = false; }
     public GuidanceSolution Calculate(OwnTelemetry own, FlightTelemetry flight, TargetEstimator target, FormationSettings s, DateTimeOffset now)
     {
         if (s.CircleBelowFeet > 0 && target.Latest is { } lead && target.TrustedGroundStatus)
@@ -70,7 +71,7 @@ internal sealed partial class GuidanceController
             else if (agl > s.CircleBelowFeet + 100 && target.GroundSpeedKnots is > 40 && target.GroundTrackDegrees != null) altitudeOrbit = false;
             if (altitudeOrbit)
             {
-                mode = "CAPTURE"; settledSince = null;
+                mode = "CAPTURE"; settledSince = null; overtakenTrack = null;
                 // Lead MSL minus AGL gives the terrain elevation beneath the lead.
                 var groundReference = lead with { RawAltitude = lead.RawAltitude - Math.Max(0, agl.Value) * .3048 };
                 return CalculateOrbit(own, flight, groundReference, s, now, s.CircleBelowFeet);
@@ -79,13 +80,19 @@ internal sealed partial class GuidanceController
         else altitudeOrbit = false;
         if (target.GroundOrbitTarget is { } ground)
         {
-            mode = "CAPTURE"; settledSince = null;
+            mode = "CAPTURE"; settledSince = null; overtakenTrack = null;
             return CalculateOrbit(own, flight, ground, s, now, s.CircleBelowFeet > 0 ? s.CircleBelowFeet : null);
         }
         if (!s.Valid || !flight.Valid || target.Latest == null || target.GroundTrackDegrees == null || target.GroundSpeedKnots == null)
             throw new InvalidOperationException("Guidance inputs unavailable");
         var t = target.Latest;
-        var track = target.GroundTrackDegrees.Value; var speed = target.GroundSpeedKnots.Value;
+        var track = target.GroundTrackDegrees.Value;
+        var measuredSpeed = target.GroundSpeedKnots.Value;
+        // WingMan peers report their own groundspeed directly. Fresh coordinate
+        // motion is still required before trusting that faster speed signal.
+        var speed = target.TrustedGroundStatus && t.ReportedGroundSpeedKnots is > 40 and <= 1500
+            && Math.Abs(t.ReportedGroundSpeedKnots.Value - measuredSpeed) < 70
+            ? measuredSpeed * .3 + t.ReportedGroundSpeedKnots.Value * .7 : measuredSpeed;
         var tr = track * Math.PI / 180;
         var targetAge = Math.Clamp((now - t.SourceTime).TotalSeconds, 0, 2);
         var targetPosition = FormationGeometry.Offset(target.SmoothedPosition ?? new(t.Latitude, t.Longitude, t.RawAltitude / 0.3048),
@@ -98,7 +105,22 @@ internal sealed partial class GuidanceController
         var along = north * Math.Cos(tr) + east * Math.Sin(tr);
         var cross = -north * Math.Sin(tr) + east * Math.Cos(tr);
         var vertical = slot.AltitudeFeet - ownPosition.AltitudeFeet;
-        if (along < -0.2) { mode = "AHEAD HOLD"; settledSince = null; }
+        var (leadNorth, leadEast) = FormationGeometry.Displacement(ownPosition, targetPosition);
+        var separation = Math.Sqrt(leadNorth * leadNorth + leadEast * leadEast);
+        var leadAlong = leadNorth * Math.Cos(tr) + leadEast * Math.Sin(tr);
+        var trackDifference = Math.Abs(FormationGeometry.Angle(track - own.TrueTrack));
+        if (overtakenTrack == null && (leadAlong < -.03 && trackDifference <= 75 || separation <= .6 && trackDifference > 60))
+            overtakenTrack = own.TrueTrack;
+        if (overtakenTrack is double heldTrack)
+        {
+            var heldRadians = heldTrack * Math.PI / 180;
+            var leadAheadOnHeldTrack = leadNorth * Math.Cos(heldRadians) + leadEast * Math.Sin(heldRadians);
+            var rejoinMargin = Math.Clamp(s.BehindNm / 2, .035, .12);
+            if (leadAlong >= rejoinMargin && leadAheadOnHeldTrack >= rejoinMargin
+                && Math.Abs(FormationGeometry.Angle(track - heldTrack)) <= 45)
+                overtakenTrack = null;
+        }
+        if (overtakenTrack != null || along < -0.2) { mode = "AHEAD HOLD"; settledSince = null; }
         else if (mode == "AHEAD HOLD" && along > -0.05) mode = "CAPTURE";
         if (mode != "AHEAD HOLD")
         {
@@ -112,17 +134,20 @@ internal sealed partial class GuidanceController
         // Heading always follows the target's forward direction: a slot behind cannot command a U-turn.
         var maxIntercept = mode == "AHEAD HOLD" ? 10 : 25;
         var intercept = Math.Clamp(Math.Atan2(cross, Math.Max(0.7, speed * 30 / 3600)) * 180 / Math.PI, -maxIntercept, maxIntercept);
-        var course = FormationGeometry.Normalize(track + intercept); var cr = course * Math.PI / 180;
+        var course = overtakenTrack ?? FormationGeometry.Normalize(track + intercept); var cr = course * Math.PI / 180;
         // Use the remaining distance to the formation slot, not distance to the lead.
         var ownAlongSpeed = own.GroundSpeedKnots * Math.Cos((own.TrueTrack - track) * Math.PI / 180);
         var opening = speed - ownAlongSpeed;
-        var (leadNorth, leadEast) = FormationGeometry.Displacement(ownPosition, targetPosition);
-        var separation = Math.Sqrt(leadNorth * leadNorth + leadEast * leadEast);
         var rangeOpening = separation < .001 ? 0
             : ((speed * Math.Cos(tr) - own.GroundSpeedKnots * Math.Cos(ownTrack)) * leadNorth
                 + (speed * Math.Sin(tr) - own.GroundSpeedKnots * Math.Sin(ownTrack)) * leadEast) / separation;
-        var correction = Math.Abs(along) < .04 && Math.Abs(opening) < 3 ? 0 : CatchUpCorrection(along, -opening);
-        var gs = Math.Max(40, speed + correction);
+        var tight = s.BehindNm <= .3;
+        var positionGain = tight ? 25 + 40 * Math.Clamp((.5 - Math.Abs(along)) / .3, 0, 1) : 25;
+        var correction = !tight && Math.Abs(along) < .04 && Math.Abs(opening) < 3
+            ? 0 : CatchUpCorrection(along, -opening, positionGain);
+        var diverging = overtakenTrack is double previousTrack && Math.Abs(FormationGeometry.Angle(track - previousTrack)) > 45;
+        var gs = Math.Max(40, overtakenTrack == null ? speed + correction
+            : Math.Min(own.GroundSpeedKnots, diverging ? own.GroundSpeedKnots - 10 : speed + Math.Min(-3, correction)));
         var hr = flight.TrueHeading * Math.PI / 180;
         var windNorth = own.GroundSpeedKnots * Math.Cos(ownTrack) - flight.TrueAirspeed * Math.Cos(hr);
         var windEast = own.GroundSpeedKnots * Math.Sin(ownTrack) - flight.TrueAirspeed * Math.Sin(hr);
@@ -136,9 +161,8 @@ internal sealed partial class GuidanceController
         var calibration = Math.Clamp(own.IndicatedSpeedKnots / Cas(flight.Mach, flight.AmbientPressure), 0.8, 1.2);
         ias *= calibration;
         var lower = s.MinIas;
-        var machLimitIas = Cas(s.MaxMach, flight.AmbientPressure) * calibration;
-        var upper = Math.Min(s.MaxIas, machLimitIas);
-        if (lower >= upper) throw new InvalidOperationException("No usable speed range at this altitude; revise limits");
+        var (upper, limitLabel, _) = AircraftSpeedLimits.Ceiling(s, flight, calibration);
+        if (lower >= upper) throw new InvalidOperationException($"Minimum IAS is at or above the current maximum ({upper:F0} kt)");
         var limitedIas = Math.Clamp(ias, lower, upper);
         var limitedMach = MachFromCas(limitedIas / calibration, flight.AmbientPressure);
         // Far-away catch-up can request more speed than the aircraft's configured
@@ -146,25 +170,25 @@ internal sealed partial class GuidanceController
         // rather than the larger, unreachable catch-up demand.
         var crosswind = -windNorth * Math.Sin(cr) + windEast * Math.Cos(cr);
         var headingTrue = FormationGeometry.Normalize(course + Math.Asin(Math.Clamp(-crosswind / (limitedMach * soundKnots), -1, 1)) * 180 / Math.PI);
-        var selectedAltitude = slot.AltitudeFeet + flight.IndicatedAltitude - own.Position.AltitudeFeet;
-        var vs = Math.Clamp((target.VerticalSpeedFpm ?? 0) + vertical * 1.5, -s.MaxVs, s.MaxVs);
+        var indicatedNow = flight.IndicatedAltitude + own.VerticalSpeedFpm * Math.Clamp((now - flight.ReceivedAt).TotalSeconds, 0, 2) / 60;
+        var selectedAltitude = indicatedNow + vertical;
+        var correctionVs = Math.Abs(vertical) <= 15 ? 0 : Math.CopySign(Math.Max(100, Math.Abs(vertical) * 2.5), vertical);
+        var vs = Math.Clamp((target.VerticalSpeedFpm ?? 0) + correctionVs, -s.MaxVs, s.MaxVs);
+        var limit = overtakenTrack.HasValue
+            ? diverging ? "Lead changed course sharply. Holding course; reposition if the lead does not return ahead."
+                : "Holding course and easing speed until the lead is ahead again."
+            : "";
+        if (ias < lower - 0.1)
+            limit = string.Join(" ", new[] { limit, $"Your minimum IAS {lower:F0} kt prevents further slowdown; you may overtake." }.Where(text => text.Length > 0));
         return new(mode, along, cross, vertical, gs, limitedIas, limitedMach,
             FormationGeometry.Normalize(headingTrue - magVariation), Math.Clamp(selectedAltitude, 0, 45000), vs,
-            WithSpeedWarning(ias < lower - 0.1 ? $"Your minimum IAS {lower:F0} kt prevents further slowdown; you may overtake."
-                : "", limitedIas, flight), slot)
+            limit, slot)
         {
             IasCap = upper, MachCap = MachFromCas(upper / calibration, flight.AmbientPressure), OpeningKnots = opening, RangeOpeningKnots = rangeOpening,
-            CatchUpCap = ias <= upper + .1 ? "" : machLimitIas < s.MaxIas ? $"Max Mach {s.MaxMach:F2}" : $"Max IAS {s.MaxIas:F0} kt"
+            CatchUpCap = ias <= upper + .1 ? "" : limitLabel
         };
     }
-    internal static string WithSpeedWarning(string message, double ias, FlightTelemetry flight)
-    {
-        var reference = flight.StallSpeed * 1.3;
-        return flight.StallSpeed > 0 && ias < reference - .1
-            ? string.Join(" · ", new[] { message, $"IAS {ias:F0} kt is below the design-speed reference ({reference:F0} kt). Your limits apply; check flaps and weight." }.Where(x => x.Length > 0))
-            : message;
-    }
-    internal static double CatchUpCorrection(double slotErrorNm, double closingKnots)
+    internal static double CatchUpCorrection(double slotErrorNm, double closingKnots, double positionGain = 25)
     {
         // Account for 20 seconds of speed response before sizing the correction.
         // Far away, a braking-distance envelope replaces the old fixed +40 kt cap.
@@ -172,9 +196,9 @@ internal sealed partial class GuidanceController
         // performance guarantee). Near the slot, proportional correction takes
         // over smoothly and the speed difference tends to zero.
         var remaining = slotErrorNm - closingKnots * 20 / 3600;
-        if (remaining <= 0) return Math.Max(-40, remaining * 25);
+        if (remaining <= 0) return Math.Max(-40, remaining * positionGain);
         var brakingEnvelope = Math.Sqrt(2 * 0.5 * 3600 * remaining);
-        return Math.Min(remaining * 25, brakingEnvelope);
+        return Math.Min(remaining * positionGain, brakingEnvelope);
     }
     internal static double Cas(double mach, double pressure)
     {

@@ -113,6 +113,9 @@ internal sealed class SimConnectManager(Diagnostics log) : IDisposable, IFollowe
             Add(7, "NUMBER OF ENGINES", "number");
             for (int engine = 1; engine <= 4; engine++) Add(7, $"GENERAL ENG THROTTLE LEVER POSITION:{engine}", "percent");
             Add(7, "STALL WARNING", "bool");
+            Add(7, "FLAPS EFFECTIVE HANDLE INDEX", "number");
+            Add(7, "AIRSPEED BARBER POLE", "knots");
+            Add(7, "BARBER POLE MACH", "mach");
             Check(SimConnect_RequestDataOnSimObject(handle, 7, 7, 0, 4, 0, 0, 0, 0), "Flight telemetry");
             Check(SimConnect_RequestDataOnSimObject(handle, 8, 2, 0, 4, 0, 0, 0, 0), "Own aircraft title");
             Pmdg.Initialize();
@@ -328,7 +331,12 @@ internal sealed class SimConnectManager(Diagnostics log) : IDisposable, IFollowe
                         if (Focus.Matches(sample))
                         {
                             var issue = TrafficContacts.PositionIssue(new(sample.Latitude, sample.Longitude, sample.RawAltitude / 0.3048), Own?.Position);
-                            if (issue != null) { Follower.Stop(issue); break; }
+                            if (issue != null)
+                            {
+                                Follower.TelemetryLost(issue);
+                                if (Follower.WaitingForTelemetry) Focus.ResetMotion();
+                                break;
+                            }
                             var rejection = Focus.Observe(sample);
                             if (rejection?.StartsWith("target identity changed") == true) Follower.Stop($"Target sample rejected: {rejection}");
                             log.Write("focus_motion", new { targetName = Focus.Name, Focus.TargetId, Focus.GroundSpeedKnots,
@@ -348,7 +356,11 @@ internal sealed class SimConnectManager(Diagnostics log) : IDisposable, IFollowe
                 {
                     var removed = U32(p, 20); Traffic.Remove(removed);
                     foreach (var r in positionRequests.Where(r => r.Value.ObjectId == removed).Select(r => r.Key).ToArray()) positionRequests.Remove(r);
-                    if (Focus.TargetId == new ContactId(true, removed).TrackingId) { Follower.Stop("Selected aircraft was removed"); Focus.Reset(); }
+                    if (Focus.TargetId == new ContactId(true, removed).TrackingId)
+                    {
+                        Follower.TelemetryLost("Selected MSFS aircraft temporarily unavailable");
+                        if (Follower.WaitingForTelemetry) Focus.ResetMotion(); else Focus.Reset();
+                    }
                     log.Write("object_removed", new { objectId = removed });
                 }
                 else if (U32(p, 16) == 13)
@@ -394,7 +406,10 @@ internal sealed class SimConnectManager(Diagnostics log) : IDisposable, IFollowe
                     Flight = new(F64(p, 40), F64(p, 48), F64(p, 56), F64(p, 64), F64(p, 72), F64(p, 80),
                         F64(p, 88), F64(p, 96), F64(p, 104), F64(p, 112), F64(p, 120), F64(p, 128), F64(p, 136), DateTimeOffset.UtcNow)
                     { DesignCruiseSpeed = F64(p, 144), ThrottlePercent = size >= 192 ? ReadThrottle(p) : null,
-                        StallWarning = size >= 200 && F64(p, 192) is 1 or -1 };
+                        StallWarning = size >= 200 && F64(p, 192) is 1 or -1,
+                        EffectiveFlapIndex = size >= 208 && F64(p, 200) is >= 0 and <= 100 ? F64(p, 200) : null,
+                        BarberPoleIas = size >= 216 && F64(p, 208) is >= 45 and <= 650 ? F64(p, 208) : null,
+                        BarberPoleMach = size >= 224 && F64(p, 216) is >= .2 and <= 1.5 ? F64(p, 216) : null };
                     log.Write("flight_telemetry", Flight);
                 }
                 else if (definition == 2 && request == 8 && size >= 296)
@@ -434,7 +449,11 @@ internal sealed class SimConnectManager(Diagnostics log) : IDisposable, IFollowe
                     var key = new ContactId(true, objectId);
                     if (Focus.MatchById && Focus.TargetId == key.TrackingId)
                     {
-                        if (!accepted) Follower.Stop(issue!);
+                        if (!accepted)
+                        {
+                            Follower.TelemetryLost(issue!);
+                            if (Follower.WaitingForTelemetry) Focus.ResetMotion();
+                        }
                         else if (Traffic.Aircraft.Any(a => a.ObjectId == objectId))
                         {
                             var now = DateTimeOffset.UtcNow;

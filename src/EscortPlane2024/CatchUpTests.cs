@@ -27,6 +27,54 @@ internal static class CatchUpTests
         check(GuidanceController.CatchUpCorrection(-20, 0) == -40,
             "Being far ahead retains bounded slowdown rather than commanding a reversal");
 
+        var shortSpacing = settings with { BehindNm = .1 };
+        session = new(now);
+        var guide = new GuidanceController();
+        var ownSpeed = 250.0; var gap = .2;
+        var greatestError = 0.0;
+        for (var i = 0; i < 180; i++)
+        {
+            var leadSpeed = i is >= 75 and < 115 ? 257.0 : 250.0;
+            var at = now.AddSeconds(i);
+            session.Own = session.Own! with
+            {
+                Position = FormationGeometry.Offset(new(0, 0, 10000), 0, -gap),
+                GroundSpeedKnots = ownSpeed, IndicatedSpeedKnots = ownSpeed, ReceivedAt = at
+            };
+            session.Flight = session.Flight! with
+            {
+                TrueAirspeed = ownSpeed, Mach = GuidanceController.MachFromCas(ownSpeed, session.Flight.AmbientPressure), ReceivedAt = at
+            };
+            // Reconstruct recent measured positions to isolate the spacing regulator.
+            session.Focus.ResetMotion();
+            for (var j = -4; j <= 0; j++)
+                session.Focus.Observe(FollowerTests.Session.Sample(at.AddSeconds(j), j) with { Longitude = j * leadSpeed / 3600 / 60.04046 });
+            var command = guide.Calculate(session.Own, session.Flight, session.Focus, shortSpacing, at).Ias;
+            ownSpeed += Math.Clamp((command - ownSpeed) / 20, -.5, .5);
+            gap += (leadSpeed - ownSpeed) / 3600;
+            if (i >= 74) greatestError = Math.Max(greatestError, Math.Abs(gap - .1));
+        }
+        check(Math.Abs(gap - .1) < .02 && greatestError < .05,
+            "A 0.1 NM slot converges from 0.2 NM and recovers after a lead speed change in the lagged response model");
+
+        session = new(now);
+        var formation = new GuidanceController();
+        session.Own = session.Own! with { Position = FormationGeometry.Offset(new(0, 0, 10000), 0, .1) };
+        var recovery = formation.Calculate(session.Own, session.Flight!, session.Focus, shortSpacing, now);
+        check(recovery.Mode == "AHEAD HOLD" && recovery.Ias < 250 && Math.Abs(recovery.MagneticHeading - 80) < 1,
+            "After passing the lead, guidance holds the follower's track and reduces speed");
+        session.Focus.ResetMotion();
+        for (var i = -4; i <= 0; i++)
+            session.Focus.Observe(FollowerTests.Session.Sample(now.AddSeconds(i), -i));
+        var turning = formation.Calculate(session.Own, session.Flight!, session.Focus, shortSpacing, now);
+        check(turning.Mode == "AHEAD HOLD" && Math.Abs(turning.MagneticHeading - 80) < 1 && turning.Limit.Contains("changed course sharply"),
+            "A lead that reverses direction nearby does not pull the follower into the turn");
+        session.Focus.ResetMotion();
+        for (var i = -4; i <= 0; i++) session.Focus.Observe(FollowerTests.Session.Sample(now.AddSeconds(i), i));
+        session.Own = session.Own with { Position = FormationGeometry.Offset(new(0, 0, 10000), 0, -.12) };
+        check(formation.Calculate(session.Own, session.Flight!, session.Focus, shortSpacing, now).Mode != "AHEAD HOLD",
+            "Usable forward separation releases overtake recovery automatically");
+
         // Validate IAS/Mach clipping with pressure, calibration and a significant crosswind.
         session = new(now);
         session.Own = session.Own! with { Position = new(0, -100.0 / 60.04046, 10000), GroundSpeedKnots = 250, IndicatedSpeedKnots = 260 };
@@ -39,6 +87,15 @@ internal static class CatchUpTests
         var commandedHeading = (limited.MagneticHeading + 10) * Math.PI / 180;
         check(Math.Abs(limited.Mach * sound * Math.Cos(commandedHeading) + windNorth) < .05,
             "Speed-limited catch-up corrects crosswind using the commanded airspeed");
+        var ribbon = session.Flight with { BarberPoleIas = 280, BarberPoleMach = .90 };
+        var ribbonLimit = AircraftSpeedLimits.Ceiling(settings, ribbon, 1);
+        check(ribbonLimit.FromSimulator && Math.Abs(ribbonLimit.Ias - Math.Min(277, GuidanceController.Cas(.89, ribbon.AmbientPressure))) < .01,
+            "The live MSFS ceiling uses the lower of the IAS and Mach redlines with a small buffer");
+        check(AircraftSpeedLimits.Ceiling(settings, ribbon with { BarberPoleMach = null }, 1).Ias == 277,
+            "A valid IAS redline can be used without a Mach value");
+        check(AircraftSpeedLimits.Ceiling(settings with { OverrideMaxSpeed = true }, ribbon, 1)
+            == AircraftSpeedLimits.Ceiling(settings, session.Flight, 1),
+            "Explicit manual max replaces MSFS while missing MSFS data keeps the configured fallback");
 
         session = new(now);
         session.Own = session.Own! with { Position = new(0, -20.0 / 60, 10000), GroundSpeedKnots = 210, IndicatedSpeedKnots = 300 };

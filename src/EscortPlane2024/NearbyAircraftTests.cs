@@ -20,9 +20,12 @@ internal static class NearbyAircraftTests
             "Combined nearby list includes relay, native, map and unmatched label while excluding own relay identity");
         check(rows.Count(r => r.VisibleWithMsfsFilter(0)) == 1 && rows.Count(r => r.VisibleWithMsfsFilter(1)) == 3
             && rows.All(r => r.VisibleWithMsfsFilter(2)), "The three filter positions always keep WingMan and selectively include MSFS contacts");
-        var (ahead, right) = FormationPositionControl.RelativeToLead(native.Position!, own, 90);
-        check(Math.Abs(ahead) < .001 && Math.Abs(right + 4) < .001 && rows.Single(r => r.WingMan).Track == 90,
-            "The formation display places a northerly follower to the left of an eastbound lead");
+        var (ahead, right) = FormationPositionControl.RelativePosition(own, native.Position!, 90);
+        check(Math.Abs(ahead) < .001 && Math.Abs(right - 4) < .001 && rows.Single(r => r.WingMan).Track == 90,
+            "The formation display centers the follower and places a southerly lead to its right on an eastbound track");
+        check(FormationOffsetSlider.FeetForStep(49) == 490 && FormationOffsetSlider.FeetForStep(50) == 500
+            && FormationOffsetSlider.FeetForStep(51) == 550 && FormationOffsetSlider.FeetForStep(-51) == -550
+            && FormationOffsetSlider.FeetForStep(80) == 2000, "Both offset sliders use 10 ft then 50 ft steps and stop at 2000 ft");
         check(rows.Select(r => r.Key).Distinct().Count() == rows.Count && rows.Count(r => r.Name == "Same pilot") == 2,
             "Matching names and numeric IDs across sources cannot merge aircraft identities");
         check(rows.Single(r => r.RelayId == lead).RowColor == Color.FromArgb(230, 245, 234)

@@ -8,6 +8,7 @@ internal sealed record CoherentAircraft(ulong TrafficId, string Name, string Mod
 {
     public double? AboveGroundFeet { get; init; }
     public double? ThrottlePercent { get; init; }
+    public double? ReportedGroundSpeedKnots { get; init; }
 }
 
 internal sealed class CoherentTrafficTracker

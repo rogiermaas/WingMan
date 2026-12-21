@@ -17,9 +17,9 @@ internal sealed class FormationPositionControl : Control
         AccessibleName = "Position relative to selected aircraft";
     }
 
-    internal static (double Ahead, double Right) RelativeToLead(Position lead, Position own, double track)
+    internal static (double Ahead, double Right) RelativePosition(Position origin, Position contact, double track)
     {
-        var (north, east) = FormationGeometry.Displacement(lead, own);
+        var (north, east) = FormationGeometry.Displacement(origin, contact);
         var course = track * Math.PI / 180;
         return (north * Math.Cos(course) + east * Math.Sin(course), east * Math.Cos(course) - north * Math.Sin(course));
     }
@@ -35,8 +35,8 @@ internal sealed class FormationPositionControl : Control
 
     private string PositionText()
     {
-        var (ahead, right) = RelativeToLead(lead!, own!, track ?? 0);
-        return $"{own!.DistanceNm(lead!):0.00} NM separation · {own.AltitudeFeet - lead!.AltitudeFeet:+0;-0;0} ft relative altitude\n"
+        var (ahead, right) = RelativePosition(own!, lead!, track ?? 0);
+        return $"{own!.DistanceNm(lead!):0.00} NM separation · {lead!.AltitudeFeet - own.AltitudeFeet:+0;-0;0} ft relative altitude\n"
             + $"{Math.Abs(ahead):0.00} NM {(track == null ? ahead >= 0 ? "north" : "south" : ahead >= 0 ? "ahead" : "behind")}  ·  "
             + $"{Math.Abs(right):0.00} NM {(track == null ? right >= 0 ? "east" : "west" : right >= 0 ? "right" : "left")}";
     }
@@ -46,8 +46,8 @@ internal sealed class FormationPositionControl : Control
         base.OnPaint(e);
         var g = e.Graphics;
         g.SmoothingMode = SmoothingMode.AntiAlias;
-        var center = new PointF(80, Height / 2f);
-        var radius = Math.Max(12, Math.Min(38, Height / 2 - 14));
+        var center = new PointF(80, Height / 2f + 5);
+        var radius = Math.Max(12, Math.Min(38, Height / 2 - 20));
         using var grid = new Pen(Color.FromArgb(84, 119, 137));
         using var leadBrush = new SolidBrush(Color.LightSkyBlue);
         using var ownBrush = new SolidBrush(Color.FromArgb(255, 207, 114));
@@ -66,14 +66,13 @@ internal sealed class FormationPositionControl : Control
             return;
         }
 
-        var (ahead, right) = RelativeToLead(lead, own, track ?? 0);
-        var range = Math.Max(.15, Math.Sqrt(ahead * ahead + right * right) * 1.15);
+        var (ahead, right) = RelativePosition(own, lead, track ?? 0);
+        var range = Math.Max(.02, Math.Sqrt(ahead * ahead + right * right));
         var marker = new PointF(center.X + (float)(right / range * radius), center.Y - (float)(ahead / range * radius));
         g.DrawLine(grid, center, marker);
-        g.FillPolygon(leadBrush, new PointF[] { new(center.X, center.Y - 6), new(center.X + 6, center.Y),
-            new(center.X, center.Y + 6), new(center.X - 6, center.Y) });
-        g.DrawEllipse(grid, marker.X - 5, marker.Y - 5, 10, 10);
-        g.FillEllipse(ownBrush, marker.X - 3, marker.Y - 3, 6, 6);
+        g.FillPolygon(leadBrush, new PointF[] { new(marker.X, marker.Y - 5), new(marker.X + 5, marker.Y),
+            new(marker.X, marker.Y + 5), new(marker.X - 5, marker.Y) });
+        g.FillEllipse(ownBrush, center.X - 4, center.Y - 4, 8, 8);
         foreach (var line in PositionText().Split('\n'))
         {
             TextRenderer.DrawText(g, line, Font, bounds, ForeColor, flags);

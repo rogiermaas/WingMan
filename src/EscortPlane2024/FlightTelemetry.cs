@@ -8,6 +8,9 @@ internal sealed record FlightTelemetry(double TrueAirspeed, double TrueHeading, 
     public double DesignCruiseSpeed { get; init; }
     public double? ThrottlePercent { get; init; }
     public bool StallWarning { get; init; }
+    public double? EffectiveFlapIndex { get; init; }
+    public double? BarberPoleIas { get; init; }
+    public double? BarberPoleMach { get; init; }
     public bool Valid => ValidationIssue == null;
     public string? ValidationIssue
     {

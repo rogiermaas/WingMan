@@ -14,9 +14,12 @@ internal sealed partial class MainForm : Form
     private readonly Button connect = Button("Connect to MSFS"), feed = Button("Find nearby aircraft"), select = Button("Follow selected aircraft"), watch = Button("Find this name"), engage = Button("Start following"), stop = Button("Stop following");
     private readonly ToolTip buttonHelp = new() { AutoPopDelay = 15000 };
     private readonly TextBox name = new() { Text = TargetSearch.FocusName, Width = 160 };
-    private readonly NumericUpDown radius = Number(1, 100, 20, 1), behind = Number(0, 100, 1, 0.1m), lateral = Number(-20, 20, 0, 0.1m), vertical = Number(-5, 5, 0, 0.1m);
+    private readonly NumericUpDown radius = Number(1, 100, 20, 1), behind = Number(0, 100, 1, 0.1m);
+    private readonly FormationOffsetSlider lateral = new(Orientation.Horizontal, "Left or right offset in feet"),
+        vertical = new(Orientation.Vertical, "Above or below offset in feet");
     private readonly NumericUpDown minIas = Number(40, 599, 210, 1), maxIas = Number(41, 600, 320, 1), maxMach = Number(0.2m, 0.95m, 0.78m, 0.01m), maxVs = Number(100, 6000, 1500, 100);
-    private readonly NumericUpDown smoothing = Number(5, 30, 10, 1);
+    private readonly CheckBox overrideMaxSpeed = Check("Manual max", false);
+    private readonly NumericUpDown smoothing = Number(3, 30, 10, 1);
     private readonly CheckBox circleBelow = Check("Circle below lead height", false);
     private readonly NumericUpDown circleHeight = Number(500, 20000, 1000, 100);
     private readonly NumericUpDown circleIas = Number(40, 600, 220, 1);
@@ -75,7 +78,8 @@ internal sealed partial class MainForm : Form
         this.log = log; sim = new(log);
         DoubleBuffered = true;
         Icon = Icon.ExtractAssociatedIcon(Environment.ProcessPath!);
-        Text = Program.DemoMode ? "WingMan preview - " + ApplicationUpdates.Version : "WingMan"; ClientSize = new(600, 640); MinimumSize = new(600, 580);
+        Text = (Program.DemoMode ? "WingMan preview " : "WingMan ") + ApplicationUpdates.Version;
+        ClientSize = new(600, 640); MinimumSize = new(600, 580);
         Font = new("Segoe UI", 10); StartPosition = FormStartPosition.CenterScreen; KeyPreview = true;
         pages.DrawMode = TabDrawMode.OwnerDrawFixed;
         pages.DrawItem += (_, e) =>
@@ -120,8 +124,7 @@ internal sealed partial class MainForm : Form
         namesPage.Controls.Add(namesLayout);
         var following = new BufferedFlowLayoutPanel { Dock = DockStyle.Fill, Padding = new(6), AutoScroll = true, FlowDirection = FlowDirection.TopDown, WrapContents = false };
         following.Controls.Add(target);
-        following.Controls.Add(Row(Label("Behind NM"), behind, Label("Lateral NM"), lateral, Label("Vertical NM"), vertical));
-        following.Controls.Add(Label("0.1 NM steps · − left/below · + right/above\n0.1 NM vertically = 608 ft"));
+        following.Controls.Add(Row(Label("Behind NM"), behind));
         following.Controls.Add(Row(Label("Update:"), speedOutput, headingOutput, altitudeOutput));
         following.Controls.Add(vsOutput); following.Controls.Add(preview); following.Controls.Add(actual); followPage.Controls.Add(following);
         var options = new BufferedFlowLayoutPanel { Dock = DockStyle.Fill, Padding = new(8), AutoScroll = true, FlowDirection = FlowDirection.TopDown, WrapContents = false };
@@ -158,12 +161,14 @@ internal sealed partial class MainForm : Form
         WindowPinning.Apply(this, keepOnTop.Checked);
         keepOnTop.CheckedChanged += (_, _) => { WindowPinning.Apply(this, keepOnTop.Checked); SaveSettings(); };
         HandleCreated += (_, _) => WindowPinning.Apply(this, keepOnTop.Checked);
-        foreach (var control in new[] { behind, lateral, vertical, minIas, maxIas, maxMach, maxVs, smoothing, circleHeight }) control.ValueChanged += (_, _) =>
+        foreach (var control in new[] { behind, minIas, maxIas, maxMach, maxVs, smoothing, circleHeight }) control.ValueChanged += (_, _) =>
         {
             if (!settingsLoading && (control == minIas || control == maxIas)) speedLimitsVersion = AircraftSpeedLimits.Version;
             SettingsChanged();
         };
-        foreach (var control in new[] { speedOutput, headingOutput, altitudeOutput, vsOutput }) control.CheckedChanged += (_, _) => SettingsChanged();
+        lateral.ValueChanged += (_, _) => SettingsChanged();
+        vertical.ValueChanged += (_, _) => SettingsChanged();
+        foreach (var control in new[] { speedOutput, headingOutput, altitudeOutput, vsOutput, overrideMaxSpeed }) control.CheckedChanged += (_, _) => SettingsChanged();
         circleBelow.CheckedChanged += (_, _) => { circleHeight.Enabled = circleBelow.Checked; SettingsChanged(); };
         circleHeight.Enabled = circleBelow.Checked;
         circleIas.ValueChanged += (_, _) => { if (settingsLoading) return; customCircleIas = true; SettingsChanged(); };
@@ -254,11 +259,11 @@ internal sealed partial class MainForm : Form
         };
         sim.Follower.Settings = Settings(); RefreshUi();
     }
-    private FormationSettings Settings() => new((double)behind.Value, (double)lateral.Value, (double)vertical.Value,
+    private FormationSettings Settings() => new((double)behind.Value, lateral.Feet / FormationGeometry.FeetPerNm, vertical.Feet / FormationGeometry.FeetPerNm,
         (double)minIas.Value, (double)maxIas.Value, (double)maxMach.Value, (double)maxVs.Value,
         speedOutput.Checked, headingOutput.Checked, altitudeOutput.Checked, vsOutput.Checked, (int)smoothing.Value,
         circleBelow.Checked ? (int)(Math.Round(circleHeight.Value / 100) * 100) : 0,
-        customCircleIas ? (double)circleIas.Value : 0);
+        customCircleIas ? (double)circleIas.Value : 0, overrideMaxSpeed.Checked);
     private void SettingsChanged()
     {
         if (settingsLoading) return;
@@ -476,6 +481,7 @@ internal sealed partial class MainForm : Form
             ? controller.Preview == null ? controller.Status : $"{controller.Preview.Mode} · {controller.Adapter}"
             : controller.WaitingForTelemetry ? controller.Status : controller.Status.StartsWith("Preview only") ? block : controller.Status));
         Notice("Speed limit", controller.CatchUpWarning);
+        Notice("Airspeed", controller.DesignSpeedAdvisory);
         Notice("Guidance", controller.Active && !controller.UsingRememberedData ? solution?.Limit : null);
         Notice("Lead data", controller.UsingRememberedData ? "Continuing from the last known lead data." : null);
         Notice("Relay", relayError);
@@ -492,6 +498,7 @@ internal sealed partial class MainForm : Form
                 var oldLimits = Settings(); var limits = AircraftSpeedLimits.Suggest(air, controller.IsPmdg);
                 settingsLoading = true;
                 minIas.Value = (decimal)limits.Min; maxIas.Value = (decimal)limits.Max;
+                if (changedAircraft) overrideMaxSpeed.Checked = false;
                 settingsLoading = false; controller.ApplySettings(Settings());
                 log.Write("speed_limits_initialized", new { repairLegacy, oldMin = oldLimits.MinIas, oldMax = oldLimits.MaxIas, limits.Min, limits.Max, air.DesignCruiseSpeed });
                 if (changedAircraft) controller.Stop("Review speed limits for this aircraft, then enable Follow user");
@@ -605,8 +612,9 @@ internal sealed partial class MainForm : Form
             multiplayerFilter.Value = Math.Clamp(saved.MultiplayerFilter, multiplayerFilter.Minimum, multiplayerFilter.Maximum);
             minimumAltitude.Value = Math.Clamp(saved.MinimumAltitudeFeet, minimumAltitude.Minimum, minimumAltitude.Maximum);
             radius.Value = Math.Clamp(saved.RangeNm, radius.Minimum, radius.Maximum);
-            behind.Value = (decimal)s.BehindNm; lateral.Value = (decimal)s.RightNm; vertical.Value = (decimal)s.AboveNm;
+            behind.Value = (decimal)s.BehindNm; lateral.RestoreNm(s.RightNm); vertical.RestoreNm(s.AboveNm);
             minIas.Value = (decimal)s.MinIas; maxIas.Value = (decimal)s.MaxIas; maxMach.Value = (decimal)s.MaxMach; maxVs.Value = (decimal)s.MaxVs;
+            overrideMaxSpeed.Checked = s.OverrideMaxSpeed;
             speedOutput.Checked = s.Speed; headingOutput.Checked = s.Heading; altitudeOutput.Checked = s.Altitude; vsOutput.Checked = s.VerticalSpeed;
             smoothing.Value = s.SmoothingSamples;
             circleBelow.Checked = s.CircleBelowFeet > 0;
