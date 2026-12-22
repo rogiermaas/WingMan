@@ -41,6 +41,7 @@ internal sealed partial class MainForm : Form
     private readonly TabPage aircraftPage = new("Traffic map"), followPage = new("Following"), optionsPage = new("Settings");
     private bool bridgeBusy, maintaining, closing, settingsLoading, wantTraffic = true;
     private DateTimeOffset nextSimConnect;
+    private bool reconnectingToSim;
     private string? lastConnectError;
     private bool installingRuntime, checkingRuntimeUpdate;
     private readonly CancellationTokenSource runtimeCancellation = new();
@@ -365,12 +366,30 @@ internal sealed partial class MainForm : Form
     private void Run(Action action)
     {
         try { action(); }
+        catch (SimConnectLinkLostException ex) { SimulatorLinkLost(ex); }
         catch (Exception ex)
         {
             if(Busy) StopRelayFollowing();
             log.Write("operation_error", new { ex.Message }); connection.Text = ex.Message;
             Notice("Operation",ex.Message);
         }
+    }
+    private void SimulatorLinkLost(SimConnectLinkLostException error)
+    {
+        var interrupted = Busy;
+        var now = DateTimeOffset.UtcNow;
+        nextSimConnect = now.AddSeconds(5);
+        sim.Disconnect(telemetryLost: true, brokenLink: true);
+        if (followSelectedAt != null) StopRelayFollowing();
+        if (!reconnectingToSim)
+        {
+            log.Write("simconnect_link_lost", new { error.Message, interrupted });
+            // The status line is enough while idle. Only interrupting a flight
+            // warrants an unread message, once per outage.
+            if (interrupted) Notice("MSFS", "Connection lost. Retrying automatically.");
+            reconnectingToSim = true;
+        }
+        PushDesktop(now, true);
     }
     private void TryConnectSimulator(DateTimeOffset now)
     {
@@ -443,6 +462,11 @@ internal sealed partial class MainForm : Form
             devReport.Identify(sim.OwnTitle, sim.Pmdg737Identified, sim.OwnDetails[1]);
         }
         sim.Pump(); var now = DateTimeOffset.UtcNow;
+        if (reconnectingToSim && sim.Connected && sim.Own != null)
+        {
+            reconnectingToSim = false;
+            Notice("MSFS", null);
+        }
         if (now >= nextPinCheck)
         {
             nextPinCheck = now.AddSeconds(1);
@@ -497,7 +521,7 @@ internal sealed partial class MainForm : Form
             TickDiagnostics(now);
         }
         PushDesktop(now);
-        if (sim.Connected && wantTraffic && now >= nextScan) { sim.Scan((double)radius.Value); nextScan = now.AddSeconds(5); }
+        if (sim.Connected && wantTraffic && now >= nextScan) { nextScan = now.AddSeconds(5); sim.Scan((double)radius.Value); }
         if (now >= nextUi || wasFollowing != sim.Follower.Active || wasWaiting != sim.Follower.WaitingForTelemetry
             || wasPreparing != (followSelectedAt != null)) { RefreshUi(); nextUi = now.AddSeconds(1); }
     }
@@ -548,7 +572,7 @@ internal sealed partial class MainForm : Form
         select.Enabled = sim.Connected && wantTraffic && contactCatalog.FirstOrDefault(c => c.Id == selectedContact)?.Fresh(now) == true;
         state.Text = compactStatus.Text;
         state.ForeColor = controller.Active ? Color.DarkGreen : Color.DarkSlateGray;
-        Notice("Following", settingsError ?? (followSelectedAt != null ? block : controller.Active
+        Notice("Following", settingsError ?? (reconnectingToSim || controller.Status == "MSFS connection lost" ? null : followSelectedAt != null ? block : controller.Active
             ? controller.Preview == null ? controller.Status : $"{controller.Preview.Mode} · {controller.Adapter}"
             : controller.WaitingForTelemetry ? controller.Status : controller.Status.StartsWith("Preview only") ? block : controller.Status));
         Notice("Speed limit", controller.CatchUpWarning);

@@ -3,6 +3,18 @@ using static EscortPlane2024.NativeSimConnect;
 
 namespace EscortPlane2024;
 
+// Loss of the transport must escape the optional aircraft-feature fallbacks.
+// SimConnect can return NTSTATUS directly as well as HRESULT_FROM_WIN32.
+internal sealed class SimConnectLinkLostException(string operation, int result)
+    : IOException($"{operation}: HRESULT 0x{result:X8}")
+{
+    internal static void Check(int result, string operation)
+    {
+        if (unchecked((uint)result) is 0xC000014B or 0xC000013C or 0x8007006D or 0x800700E8 or 0x800700E9)
+            throw new SimConnectLinkLostException(operation, result);
+    }
+}
+
 internal sealed class SimConnectManager(Diagnostics log) : IDisposable, IFollowerSession
 {
     private nint handle;
@@ -207,7 +219,8 @@ internal sealed class SimConnectManager(Diagnostics log) : IDisposable, IFollowe
     public void Connect()
     {
         if (IsOpen) return;
-        Check(SimConnect_Open(out handle, "WingMan - acquisition experiment", 0, 0, 0, uint.MaxValue), "Open");
+        Check(SimConnect_Open(out var opened, "WingMan - acquisition experiment", 0, 0, 0, uint.MaxValue), "Open");
+        handle = opened;
         connectingAt = DateTimeOffset.UtcNow;
         Status = "Connecting...";
         log.Write("connection_requested", new { LoadedPath, CameraExportsAvailable });
@@ -260,13 +273,21 @@ internal sealed class SimConnectManager(Diagnostics log) : IDisposable, IFollowe
             Check(SimConnect_SubscribeToCommBusEvent(handle, 50, "EscortPlane2024.Traffic.v1"), "Coherent traffic bridge subscription");
             Camera.Initialize();
         }
+        catch (SimConnectLinkLostException) { Disconnect(telemetryLost: true, brokenLink: true); throw; }
         catch { Disconnect(telemetryLost: true); throw; }
     }
     private void Add(uint id, string name, string? unit, uint type = 4) => Check(SimConnect_AddToDataDefinition(handle, id, name, unit, type, 0, uint.MaxValue), $"Define {id}: {name}");
     private void Check(int result, string operation)
     {
-        if (result < 0) throw new InvalidOperationException($"{operation}: HRESULT 0x{result:X8}");
-        if (handle != 0 && SimConnect_GetLastSentPacketID(handle, out var packet) >= 0)
+        if (result < 0)
+        {
+            SimConnectLinkLostException.Check(result, operation);
+            throw new InvalidOperationException($"{operation}: HRESULT 0x{result:X8}");
+        }
+        if (handle == 0) return;
+        var status = SimConnect_GetLastSentPacketID(handle, out var packet);
+        SimConnectLinkLostException.Check(status, operation);
+        if (status >= 0)
         {
             sentPackets[packet] = operation;
             if (sentPackets.Count > 512) sentPackets.Remove(sentPackets.Keys.First());
@@ -338,7 +359,12 @@ internal sealed class SimConnectManager(Diagnostics log) : IDisposable, IFollowe
         // Bounded work on the UI thread; no concurrent SimConnect calls.
         for (var count = 0; count < 256 && IsOpen; count++)
         {
-            if (SimConnect_GetNextDispatch(handle, out var data, out var size) < 0) break;
+            var result = SimConnect_GetNextDispatch(handle, out var data, out var size);
+            if (result < 0)
+            {
+                SimConnectLinkLostException.Check(result, "Read SimConnect");
+                break; // An empty queue is normal.
+            }
             if (size < 12) { log.Write("malformed_packet", new { size }); continue; }
             Dispatch(data, size);
         }
@@ -692,32 +718,38 @@ internal sealed class SimConnectManager(Diagnostics log) : IDisposable, IFollowe
         }
         Changed?.Invoke();
     }
-    public void Disconnect(bool telemetryLost = false)
+    public void Disconnect(bool telemetryLost = false, bool brokenLink = false)
     {
         if (telemetryLost) Follower.TelemetryLost("MSFS connection lost"); else Follower.Stop("Disconnected");
         if (handle != 0)
         {
             try
             {
-                Camera.Stop("Disconnected");
-                var cleanup = System.Diagnostics.Stopwatch.StartNew();
-                while (Camera.RestorePending && cleanup.ElapsedMilliseconds < 700)
+                if (!brokenLink && camera != null)
                 {
-                    if (SimConnect_GetNextDispatch(handle, out var data, out var size) >= 0 && size >= 12)
+                    camera.Stop("Disconnected");
+                    var cleanup = System.Diagnostics.Stopwatch.StartNew();
+                    while (camera.RestorePending && cleanup.ElapsedMilliseconds < 700)
                     {
-                        // Only camera status is relevant during shutdown; never restart discovery or acquisition.
-                        if (U32(data, 8) == 41 && size >= 20) Camera.OnStatus(U32(data, 12), U32(data, 16) != 0);
+                        var status = SimConnect_GetNextDispatch(handle, out var data, out var size);
+                        SimConnectLinkLostException.Check(status, "Restore camera");
+                        if (status >= 0 && size >= 20 && U32(data, 8) == 41)
+                            camera.OnStatus(U32(data, 12), U32(data, 16) != 0);
+                        Thread.Sleep(10);
                     }
-                    Thread.Sleep(10);
+                    camera.RestoreBeforeDisconnect();
                 }
-                Camera.RestoreBeforeDisconnect();
             }
+            catch (Exception ex) when (ex is SimConnectLinkLostException or InvalidOperationException)
+            { log.Write("camera_disconnected", new { ex.Message }); }
             finally
             {
                 var result = SimConnect_Close(handle); handle = 0;
                 log.Write("disconnected", new { result });
             }
         }
+        camera = null;
+        nextShareRequest = default;
         Connected = false; Own = null; OwnObjectId = null; Traffic.Clear(); scans.Clear(); sentPackets.Clear();
         SmartCamera.Clear(); smartRequests.Clear(); smartDefinitions.Clear(); addedObjects.Clear(); queuedObjects.Clear();
         identityProbed.Clear(); identityRequests.Clear(); positionRequests.Clear(); positionPolled.Clear(); nextPositionScan = default;

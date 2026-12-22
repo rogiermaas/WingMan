@@ -127,6 +127,9 @@ async function main() {
             assert.equal(await evaluate('document.documentElement.lang'),code);
             assert.equal(await evaluate("$('follow').textContent.trim()"),label);
             assert.equal(await evaluate("localStorage.getItem('WingMan.preview.language')"),code);
+            const notice=await evaluate("Languages.translate('17:03:52   MSFS   Connection lost. Retrying automatically.')");
+            assert.ok(notice.startsWith('17:03:52   MSFS   '));
+            assert.equal(notice.includes('Connection lost.'),code==='en');
             assert.equal(await snapshot(),beforeLanguage);
             assert.equal(await evaluate("$('apMode').querySelector('b').textContent"),{en:'On',nl:'Aan',de:'Ein',fr:'Activé'}[code]);
             const tip=await evaluate("$('smoothingTip').textContent");
@@ -301,6 +304,24 @@ async function main() {
             for(const [layout,width] of [['full',896],['full',800],['narrow',548],['narrow',564],['compact',514],['compact',518]]){
                 await call('Emulation.setDeviceMetricsOverride',{width,height:970,deviceScaleFactor:1,mobile:false});
                 await run("WindowView.choose('"+layout+"');advanced(false)");
+                await settle();
+                const clipped=await evaluate(`(async()=>{
+                    const why=$('why'), failures=[];
+                    for(const reason of ['Connected to WingMan. No live position available.', 'Reconnecting to MSFS…',
+                        'Select a live aircraft','Waiting for fresh lead data','Take off and climb to 500 ft AGL',
+                        'Waiting for valid vertical speed from MSFS','Waiting for cockpit confirmation']){
+                        text('why',reason);
+                        await Promise.resolve();
+                        const box=why.getBoundingClientRect(),row=$('state').getBoundingClientRect();
+                        if(!box.width||why.scrollWidth>why.clientWidth+1||why.scrollHeight>why.clientHeight+1||
+                           box.right>row.right+1||box.bottom>row.bottom+1)failures.push(why.textContent);
+                        if(document.documentElement.lang==='nl'&&reason.startsWith('Connected to WingMan')&&
+                           (why.textContent!=='Online, geen positie'||box.height>14))failures.push('Dutch pilot status');
+                    }
+                    render();
+                    return failures;
+                })()`);
+                assert.deepEqual(clipped,[],code+' '+layout+' status at '+width+'px');
                 await settle();
                 const natural=await evaluate("$('app').offsetHeight");
                 await call('Emulation.setDeviceMetricsOverride',{width,height:natural,deviceScaleFactor:1,mobile:false});

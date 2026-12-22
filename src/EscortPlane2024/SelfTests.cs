@@ -94,6 +94,22 @@ internal static class SelfTests
         Check(!StandardAutopilot.ResolveAutothrottle(genericArm, "787-10", true, double.NaN).AtArmKnown
             && !StandardAutopilot.ResolveAutothrottle(genericArm, "787-10", true, 2).AtArmKnown, "Invalid Boeing arm data is unknown, not a definite disarmed indication");
         Check(genericArm.AutothrottleStatus.Contains("does not report"), "Generic zero readback is described as reported status, not proven cockpit switch state");
+        foreach (var (code, operation, disconnected) in new[]
+        {
+            (0xC000014Bu, "Scan Aircraft 100 NM", true),
+            (0xC000014Bu, "Shared own telemetry", true),
+            (0xC000013Cu, "Remote disconnect", true),
+            (0x8007006Du, "Broken pipe", true),
+            (0x80004005u, "No queued packets", false),
+            (0x80070057u, "Invalid argument", false)
+        })
+        {
+            string? failure = null;
+            try { SimConnectLinkLostException.Check(unchecked((int)code), operation); }
+            catch (SimConnectLinkLostException ex) { failure = ex.Message; }
+            Check(failure == (disconnected ? $"{operation}: HRESULT 0x{code:X8}" : null),
+                $"SimConnect distinguishes link loss from request errors for {operation}");
+        }
         FollowerTests.Run(log, Check);
         FlightFeatureTests.Run(log,Check);
         ReacquisitionTests.Run(log, Check);

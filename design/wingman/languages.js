@@ -301,17 +301,17 @@ Edit the active speed limits|Pas de snelheidsgrenzen aan|Geschwindigkeitsgrenzen
 More settings|Meer instellingen|Mehr Einstellungen|Plus de réglages
 Hide settings|Instellingen verbergen|Einstellungen ausblenden|Masquer les réglages
 Flight control|Besturing|Flugsteuerung|Commandes de vol
-Automatic V/S|Automatische V/S|Automatische V/S|V/S automatique
+Automatic V/S|Auto V/S|Automatische V/S|V/S automatique
 Max V/S|Max. V/S|Max. V/S|V/S maxi
 Smoothing|Demping|Glättung|Lissage
 Manual|Handmatig|Manuell|Manuel
 Manual smoothing samples|Aantal metingen voor demping|Messwerte für Glättung|Nombre de mesures de lissage
 Auto AP / A/T / V/S|Auto AP / A/T / V/S|AP / A/T / V/S auto|AP / A/T / V/S auto
 Airspeed|Vliegsnelheid|Fluggeschwindigkeit|Vitesse air
-Minimum IAS|Minimale IAS|Minimale IAS|IAS minimale
-Manual maximum|Handmatig maximum|Manuelles Maximum|Maximum manuel
+Minimum IAS|Min. IAS|Minimale IAS|IAS minimale
+Manual maximum|Eigen maximum|Manuelles Maximum|Maximum manuel
 Mach cap|Mach-limiet|Mach-Grenze|Mach maximal
-Altitude ceiling|Maximale hoogte|Maximale Höhe|Altitude limite
+Altitude ceiling|Max. hoogte|Maximale Höhe|Altitude limite
 Circle below threshold|Cirkel onder grens|Unter Grenze kreisen|Virer sous le seuil
 Lead height (AGL)|Hoogte leider (AGL)|Leader-Höhe (AGL)|Hauteur leader (AGL)
 Circle IAS|IAS in cirkel|IAS im Kreis|IAS en cercle
@@ -427,25 +427,28 @@ Follow unavailable|Volgen niet mogelijk|Folgen nicht möglich|Suivi indisponible
 Ready to circle|Klaar om te cirkelen|Bereit zum Kreisen|Prêt à tourner
 Waiting for data|Wachten op gegevens|Warte auf Daten|En attente de données
 Waiting for MSFS|Wachten op MSFS|Warte auf MSFS|En attente de MSFS
-Select a live aircraft|Kies een toestel met actuele gegevens|Flugzeug mit aktuellen Daten wählen|Sélectionnez un avion actif
+Reconnecting to MSFS…|MSFS opnieuw verbinden…|MSFS erneut verbinden…|Reconnexion à MSFS…
+MSFS connection lost|MSFS-verbinding weg|MSFS-Verbindung getrennt|Connexion à MSFS perdue
+Connection lost. Retrying automatically.|Verbinding verbroken. WingMan probeert het opnieuw.|Verbindung getrennt. WingMan verbindet sich erneut.|Connexion perdue. WingMan réessaie automatiquement.
+Select a live aircraft|Kies een live toestel|Flugzeug mit aktuellen Daten wählen|Sélectionnez un avion actif
 Checking flight modes|Vliegmodi controleren|Prüfe Flugmodi|Vérification des modes de vol
 Set simulation rate to 1×|Zet de sim op 1×|Simulation auf 1× stellen|Réglez la simulation sur 1×
-Take off and climb to 500 ft AGL|Stijg op tot 500 ft boven de grond|Starte und steige auf 500 ft über Grund|Décollez et montez à 500 ft au-dessus du sol
-Climb to 500 ft AGL|Klim naar 500 ft boven de grond|Steige auf 500 ft über Grund|Montez à 500 ft au-dessus du sol
+Take off and climb to 500 ft AGL|Stijg op tot 500 ft AGL|Starte und steige auf 500 ft über Grund|Décollez et montez à 500 ft au-dessus du sol
+Climb to 500 ft AGL|Klim naar 500 ft AGL|Steige auf 500 ft über Grund|Montez à 500 ft au-dessus du sol
 Simulation paused|Simulatie gepauzeerd|Simulation pausiert|Simulation en pause
-Waiting for fresh lead data|Wachten op nieuwe gegevens van de leider|Warte auf neue Daten des Leaders|En attente de données du leader
+Waiting for fresh lead data|Wacht op nieuwe posities|Warte auf neue Daten des Leaders|En attente de données du leader
 No usable position|Geen bruikbare positie|Keine gültige Position|Position inutilisable
 Choose a control axis|Kies snelheid, koers of hoogte|Wähle Tempo, Kurs oder Höhe|Choisissez la vitesse, le cap ou l’altitude
-Check the highlighted settings|Controleer de gemarkeerde instellingen|Prüfe die markierten Einstellungen|Vérifiez les réglages indiqués
-Lead AGL unavailable|Hoogte boven de grond onbekend|Höhe über Grund unbekannt|Hauteur du leader inconnue
-Choose a non-zero separation|Stel een afstand groter dan nul in|Wähle einen Abstand größer null|Choisissez un écart supérieur à zéro
+Check the highlighted settings|Controleer gemarkeerde velden|Prüfe die markierten Einstellungen|Vérifiez les réglages indiqués
+Lead AGL unavailable|AGL van leider onbekend|Höhe über Grund unbekannt|Hauteur du leader inconnue
+Choose a non-zero separation|Kies een afstand boven 0|Wähle einen Abstand größer null|Choisissez un écart supérieur à zéro
 Preview · No commands sent|Voorbeeld · Geen opdrachten|Vorschau · Keine Befehle|Aperçu · Aucune commande
-No commands sent|Geen opdrachten verzonden|Keine Befehle gesendet|Aucune commande envoyée
+No commands sent|Geen opdrachten|Keine Befehle gesendet|Aucune commande envoyée
 Stop the preview. You keep flying.|Sluit het voorbeeld. Je vliegt zelf verder.|Vorschau beenden. Du fliegst weiter.|Fermez l’aperçu. Vous continuez à piloter.
 Stop following. Keep the current cockpit settings.|Stop het volgen. De cockpitinstellingen blijven staan.|Folgeflug beenden. Die Cockpiteinstellungen bleiben erhalten.|Arrêtez le suivi. Les réglages du cockpit restent en place.
 You fly. Click AP to see the suggested settings.|Je vliegt zelf. Klik op AP voor de voorgestelde waarden.|Du fliegst selbst. Klicke für Vorschläge auf AP.|Vous pilotez. Cliquez sur AP pour voir les suggestions.
 You fly. Click AP to see suggested settings.|Je vliegt zelf. Klik op AP voor de voorgestelde waarden.|Du fliegst selbst. Klicke für Vorschläge auf AP.|Vous pilotez. Cliquez sur AP pour voir les suggestions.
-Data hold · Commands paused|Wachten op gegevens · Besturing gepauzeerd|Warte auf Daten · Befehle pausiert|Données en attente · Commandes suspendues
+Data hold · Commands paused|Sturing wacht op data|Warte auf Daten · Befehle pausiert|Données en attente · Commandes suspendues
 Last known course|Laatst bekende koers|Letzter bekannter Kurs|Dernier cap connu
 Preparing to follow|Volgen voorbereiden|Folgeflug vorbereiten|Préparation du suivi
 Recording route|Route opnemen|Route aufzeichnen|Enregistrement de la route
@@ -457,7 +460,7 @@ Ahead hold|Voorbij de leider|Vorausflug|Devant le leader
 Lead turning|Leider draait|Leader dreht|Virage du leader
 Leaving slot|Van doel af|Vom Ziel weg|Éloignement
 Height not closing|Hoogteverschil blijft|Höhendifferenz bleibt|Écart d’altitude stable
-No motion data|Geen beweging bekend|Keine Bewegungsdaten|Mouvement inconnu
+No motion data|Beweging onbekend|Keine Bewegungsdaten|Mouvement inconnu
 On ground|Op de grond|Am Boden|Au sol
 Clockwise orbit|Cirkel rechtsom|Rechtskreis|Cercle à droite
 Projection paused|Voorspelling uit|Prognose aus|Prévision en pause
@@ -575,11 +578,11 @@ VERTICAL not confirmed. Check cockpit.|V/S niet bevestigd. Controleer de cockpit
 Waiting for VERTICAL|Wachten op de V/S-modus|Warte auf V/S-Modus|En attente du mode V/S
 Waiting for AT|Wachten op A/T|Warte auf A/T|En attente de l’A/T
 waiting for V/S|wachten op V/S|warte auf V/S|en attente du mode V/S
-Waiting for valid ground speed from MSFS|Wachten op een geldige grondsnelheid van MSFS|Warte auf gültige Geschwindigkeit über Grund von MSFS|En attente d’une vitesse sol valide de MSFS
-Waiting for valid ground track from MSFS|Wachten op een geldige grondkoers van MSFS|Warte auf gültigen Kurs über Grund von MSFS|En attente d’une route sol valide de MSFS
-Waiting for valid indicated airspeed from MSFS|Wachten op een geldige IAS van MSFS|Warte auf gültige IAS von MSFS|En attente d’une IAS valide de MSFS
-Waiting for valid vertical speed from MSFS|Wachten op een geldige verticale snelheid van MSFS|Warte auf gültige Vertikalgeschwindigkeit von MSFS|En attente d’une vitesse verticale valide de MSFS
-Waiting for valid heading from MSFS|Wachten op een geldige koers van MSFS|Warte auf gültigen Steuerkurs von MSFS|En attente d’un cap valide de MSFS
+Waiting for valid ground speed from MSFS|Wacht op grondsnelheid|Warte auf gültige Geschwindigkeit über Grund von MSFS|En attente d’une vitesse sol valide de MSFS
+Waiting for valid ground track from MSFS|Wacht op grondkoers|Warte auf gültigen Kurs über Grund von MSFS|En attente d’une route sol valide de MSFS
+Waiting for valid indicated airspeed from MSFS|Wacht op IAS|Warte auf gültige IAS von MSFS|En attente d’une IAS valide de MSFS
+Waiting for valid vertical speed from MSFS|Wacht op V/S|Warte auf gültige Vertikalgeschwindigkeit von MSFS|En attente d’une vitesse verticale valide de MSFS
+Waiting for valid heading from MSFS|Wacht op koers|Warte auf gültigen Steuerkurs von MSFS|En attente d’un cap valide de MSFS
 Preparing formation follow|Volgen in formatie voorbereiden|Formationsflug wird vorbereitet|Préparation du vol en formation
 Lead stopped sharing|De leider deelt geen vluchtgegevens meer|Der Leader teilt keine Flugdaten mehr|Le leader ne partage plus ses données de vol
 Lead disconnected|Verbinding met de leider verbroken|Verbindung zum Leader getrennt|Leader déconnecté
@@ -658,7 +661,7 @@ You cannot follow yourself.|Je kunt jezelf niet volgen.|Du kannst dir nicht selb
 No data|Geen gegevens|Keine Daten|Aucune donnée
 Live|Live|Live|En direct
 In app|In app|In App|En ligne
-Connected to WingMan. No live position available.|Verbonden met WingMan. Geen actuele positie beschikbaar.|Mit WingMan verbunden. Keine aktuelle Position verfügbar.|Connecté à WingMan. Aucune position disponible.
+Connected to WingMan. No live position available.|Online, geen positie|Online, keine Position|En ligne, sans position
 Unavailable|Niet beschikbaar|Nicht verfügbar|Indisponible
 Unknown|Onbekend|Unbekannt|Inconnu
 Available|Beschikbaar|Verfügbar|Disponible
@@ -717,15 +720,15 @@ Waiting|Wachten|Warten|En attente
 Stale|Verouderd|Veraltet|Ancien
 experimental|experimenteel|experimentell|expérimental
 Unsupported PMDG|Niet-ondersteund PMDG-toestel|PMDG nicht unterstützt|PMDG non pris en charge
-All autopilot outputs are off|Alle automatische functies staan uit|Alle AP-Ausgaben sind aus|Toutes les commandes AP sont désactivées
-Waiting for telemetry from the same WingMan pilot|Wachten op gegevens van dezelfde piloot|Warte auf Daten desselben Piloten|En attente des données du même pilote
-Waiting for aircraft identification|Wachten op herkenning van je toestel|Warte auf Flugzeugerkennung|Identification de l’avion en cours
-Waiting for own-aircraft telemetry|Wachten op je vluchtgegevens|Warte auf eigene Flugdaten|En attente de vos données de vol
-Waiting for valid on-ground status from MSFS|Wachten op grondstatus van MSFS|Warte auf Bodenstatus von MSFS|En attente de l’état au sol de MSFS
-Waiting for valid height above ground from MSFS|Wachten op hoogte boven de grond van MSFS|Warte auf Höhe über Grund von MSFS|En attente de la hauteur au-dessus du sol de MSFS
-Waiting for valid own-aircraft position from MSFS|Wachten op je positie van MSFS|Warte auf eigene Position von MSFS|En attente de votre position dans MSFS
-Waiting for cockpit confirmation|Wachten op bevestiging in de cockpit|Warte auf Bestätigung im Cockpit|En attente de confirmation du cockpit
-Waiting for a valid guidance solution|Wachten op bruikbare stuurgegevens|Warte auf gültige Steuerdaten|En attente d’un guidage valide
+All autopilot outputs are off|Alle AP-functies uit|Alle AP-Ausgaben sind aus|Toutes les commandes AP sont désactivées
+Waiting for telemetry from the same WingMan pilot|Wacht op dezelfde piloot|Warte auf Daten desselben Piloten|En attente des données du même pilote
+Waiting for aircraft identification|Toestel herkennen…|Warte auf Flugzeugerkennung|Identification de l’avion en cours
+Waiting for own-aircraft telemetry|Wacht op vluchtgegevens|Warte auf eigene Flugdaten|En attente de vos données de vol
+Waiting for valid on-ground status from MSFS|Wacht op grondstatus|Warte auf Bodenstatus von MSFS|En attente de l’état au sol de MSFS
+Waiting for valid height above ground from MSFS|Wacht op hoogte (AGL)|Warte auf Höhe über Grund von MSFS|En attente de la hauteur au-dessus du sol de MSFS
+Waiting for valid own-aircraft position from MSFS|Wacht op je positie|Warte auf eigene Position von MSFS|En attente de votre position dans MSFS
+Waiting for cockpit confirmation|Wacht op bevestiging cockpit|Warte auf Bestätigung im Cockpit|En attente de confirmation du cockpit
+Waiting for a valid guidance solution|Wacht op stuurgegevens|Warte auf gültige Steuerdaten|En attente d’un guidage valide
 Check stall warning, AP controls and selector readback.|Controleer de overtrekwaarschuwing, de AP en de ingestelde waarden.|Prüfe Überziehwarnung, AP und eingestellte Werte.|Vérifiez l’alerte de décrochage, le pilote automatique et les réglages.
 FCU data unavailable|Geen FCU-gegevens|Keine FCU-Daten|Données FCU indisponibles
 Select HDG / V/S instead of TRK / FPA|Kies HDG / V/S in plaats van TRK / FPA|Wähle HDG / V/S statt TRK / FPA|Choisissez HDG / V/S au lieu de TRK / FPA
@@ -735,27 +738,27 @@ Choose 100 ft increments on the FCU|Kies stappen van 100 ft op de FCU|Wähle 100
 Aircraft changed. Start again.|Toestel gewijzigd. Start opnieuw.|Flugzeug gewechselt. Starte erneut.|Avion changé. Recommencez.
 Cockpit mode changed. Start again.|Cockpitmodus gewijzigd. Start opnieuw.|Cockpitmodus geändert. Starte erneut.|Mode du cockpit modifié. Recommencez.
 PMDG SDK data unavailable — reload the aircraft after enabling data broadcast|Geen PMDG-gegevens. Zet gegevensdeling aan en laad het toestel opnieuw.|Keine PMDG-Daten. Aktiviere die Datenübertragung und lade das Flugzeug neu.|Données PMDG absentes. Activez la diffusion et rechargez l’avion.
-Autopilot readback unavailable|Kan de automatische piloot niet uitlezen|Autopilotwerte nicht lesbar|Impossible de lire les valeurs du pilote automatique
-Confirm AP and autothrottle arm before continuing|Controleer de AP en zet de autothrottle op ARM|Prüfe den AP und stelle die Schubautomatik auf ARM|Vérifiez le pilote automatique et armez l’automanette
+Autopilot readback unavailable|AP niet uitleesbaar|Autopilotwerte nicht lesbar|Impossible de lire les valeurs du pilote automatique
+Confirm AP and autothrottle arm before continuing|Controleer AP en zet A/T op ARM|Prüfe den AP und stelle die Schubautomatik auf ARM|Vérifiez le pilote automatique et armez l’automanette
 PMDG speed window is blank — select a speed mode first|Snelheidsvenster leeg. Kies eerst een snelheidsmodus.|PMDG-Geschwindigkeitsfenster leer. Wähle einen Geschwindigkeitsmodus.|Fenêtre de vitesse vide. Choisissez un mode vitesse.
-Automatic PMDG height matching requires CMD A or CMD B engaged|Zet CMD A of CMD B aan voor automatisch hoogte volgen|Für die Höhenanpassung CMD A oder CMD B einschalten|Activez CMD A ou CMD B pour suivre l’altitude
-Automatic height matching requires the aircraft autopilot engaged|Zet de automatische piloot aan om de hoogte te volgen|Schalte für die Höhenanpassung den Autopiloten ein|Activez le pilote automatique pour suivre l’altitude
+Automatic PMDG height matching requires CMD A or CMD B engaged|Hoogte volgen? Zet CMD A of B aan|Für die Höhenanpassung CMD A oder CMD B einschalten|Activez CMD A ou CMD B pour suivre l’altitude
+Automatic height matching requires the aircraft autopilot engaged|Hoogte volgen? Zet de AP aan|Schalte für die Höhenanpassung den Autopiloten ein|Activez le pilote automatique pour suivre l’altitude
 Select V/S or altitude hold in the aircraft, or uncheck automatic V/S|Kies V/S of ALT HOLD in het toestel of zet automatische V/S uit|Wähle V/S oder ALT HOLD oder schalte die automatische V/S aus|Choisissez V/S ou ALT HOLD ou désactivez la V/S automatique
 Invalid speed selector readback|Ingestelde snelheid ongeldig|Ungültige Sollgeschwindigkeit|Vitesse sélectionnée invalide
 Invalid autopilot selector data|Ongeldige AP-instellingen|Ungültige AP-Werte|Réglages AP invalides
 Unsupported PMDG family. Select the 737 NG3 adapter aircraft.|Dit PMDG-type wordt niet ondersteund. Kies de 737 NG3.|Dieses PMDG-Modell wird nicht unterstützt. Wähle die 737 NG3.|Modèle PMDG non pris en charge. Choisissez le 737 NG3.
 Requires unpaused flight at 1× simulation rate|Hervat de simulatie op 1×|Setze die Simulation mit 1× fort|Reprenez la simulation à 1×
 Choose outputs and valid limits|Kies wat je wilt aansturen en stel geldige grenzen in|Wähle die Steuerung und gültige Grenzen|Choisissez les commandes et des limites valides
-Own telemetry delayed|Je vluchtgegevens zijn vertraagd|Eigene Flugdaten verzögert|Vos données de vol sont en retard
-Take off and climb to at least 500 ft above ground before following|Klim voor het volgen tot minstens 500 ft boven de grond|Steige vor dem Folgen auf mindestens 500 ft über Grund|Montez à au moins 500 ft du sol avant le suivi
-Climb to at least 500 ft above ground before following (currently {} ft)|Klim tot minstens 500 ft boven de grond (nu {} ft)|Steige auf mindestens 500 ft über Grund (jetzt {} ft)|Montez à au moins 500 ft du sol (actuellement {} ft)
+Own telemetry delayed|Vluchtgegevens vertraagd|Eigene Flugdaten verzögert|Vos données de vol sont en retard
+Take off and climb to at least 500 ft above ground before following|Klim eerst tot 500 ft AGL|Steige vor dem Folgen auf mindestens 500 ft über Grund|Montez à au moins 500 ft du sol avant le suivi
+Climb to at least 500 ft above ground before following (currently {} ft)|Klim tot 500 ft AGL (nu {} ft)|Steige auf mindestens 500 ft über Grund (jetzt {} ft)|Montez à au moins 500 ft du sol (actuellement {} ft)
 Following requires indicated airspeed of at least 20 kt (currently {} kt)|Volgen kan vanaf 20 kt IAS (nu {} kt)|Zum Folgen sind mindestens 20 kt IAS nötig (jetzt {} kt)|Il faut au moins 20 kt IAS pour suivre (actuellement {} kt)
-Target data delayed or unavailable|Gegevens van de leider vertraagd of afwezig|Daten des Leaders verspätet oder nicht verfügbar|Données du leader en retard ou indisponibles
-Filtering multiplayer position anomaly|Afwijkende positie wordt gefilterd|Unplausible Position wird gefiltert|Filtrage d’une position anormale
+Target data delayed or unavailable|Geen actuele gegevens van de leider|Daten des Leaders verspätet oder nicht verfügbar|Données du leader en retard ou indisponibles
+Filtering multiplayer position anomaly|Afwijkende positie gefilterd|Unplausible Position wird gefiltert|Filtrage d’une position anormale
 Altitude circling requires height data from a WingMan lead|Voor cirkelen op hoogte zijn hoogtegegevens van een WingMan-leider nodig|Zum Kreisen sind Höhendaten des WingMan-Leaders nötig|Le vol en cercle exige la hauteur d’un leader WingMan
 Lead height unavailable: update the lead's WingMan or disable altitude circling|Hoogte onbekend. Laat de leider WingMan bijwerken of zet cirkelen uit.|Höhe fehlt. Aktualisiert WingMan beim Leader oder schaltet das Kreisen aus.|Hauteur inconnue. Mettez WingMan à jour chez le leader ou désactivez les cercles.
 Lead is on the ground: set Above to a positive height to circle|De leider staat op de grond. Kies een positieve hoogte om te cirkelen.|Der Leader ist am Boden. Wähle zum Kreisen eine positive Höhe.|Le leader est au sol. Choisissez une hauteur positive pour tourner.
-Acquiring target flight motion|Beweging van de leider bepalen|Erfasse Bewegung des Leaders|Calcul du mouvement du leader
+Acquiring target flight motion|Beweging leider bepalen|Erfasse Bewegung des Leaders|Calcul du mouvement du leader
 Target beyond 100 NM|Leider verder dan 100 NM|Leader weiter als 100 NM entfernt|Leader à plus de 100 NM
 Building route|Route opbouwen|Route aufbauen|Construction de la route
 Building lead route|Route van leider opbouwen|Route des Leaders aufbauen|Enregistrement de la route du leader

@@ -130,7 +130,7 @@ internal sealed partial class MainForm
             if (failed) { StopRelayFollowing(); KeepStoppedAction(preparing, now); Notice("Cockpit", preparing); }
             return preparing != null;
         }
-        catch (Exception ex) { StopRelayFollowing(); Notice("Cockpit", ex.Message); return true; }
+        catch (Exception ex) when (ex is not SimConnectLinkLostException) { StopRelayFollowing(); Notice("Cockpit", ex.Message); return true; }
     }
 
     private async Task SaveReportCopy()
@@ -316,6 +316,7 @@ internal sealed partial class MainForm
                     else if (desktopReady) DesktopAction(command, msg.GetProperty("value"));
                     PushDesktop(DateTimeOffset.UtcNow, true);
                 }
+                catch (SimConnectLinkLostException ex) { SimulatorLinkLost(ex); }
                 catch (Exception ex) { log.Write("desktop_error", new { ex.Message }); Notice("Interface", ex.Message); }
             };
             web.ProcessFailed += (_, e) =>
@@ -531,7 +532,8 @@ internal sealed partial class MainForm
         var follower = sim.Follower; var reference = follower.Readback; var s = Settings();
         var row = selectedKey == null ? null : nearbyRows.GetValueOrDefault(selectedKey);
         var phase = follower.WaitingForTelemetry ? "waiting" : follower.Active ? "active" : observeOnly && Busy ? "observing" : Busy ? "pending" : "idle";
-        var why = Busy ? (followSelectedAt != null ? preparing ?? follower.BlockReason(now) ?? "Checking flight modes" : follower.Status) :
+        var why = reconnectingToSim ? "Reconnecting to MSFS…" :
+            Busy ? (followSelectedAt != null ? preparing ?? follower.BlockReason(now) ?? "Checking flight modes" : follower.Status) :
             settingsError ?? (row?.AppOnly == true ? "Connected to WingMan. No live position available." : sim.Paused ? "Simulation paused" : sim.Flight?.SimRate != 1 && sim.Connected ? "Set simulation rate to 1×" : sim.Flight?.OnGround != 0 && sim.Connected ? "Take off and climb to 500 ft AGL" :
             sim.Flight?.AboveGround < 500 ? "Climb to 500 ft AGL" : !sim.Connected ? "Waiting for MSFS" : row?.CanFollow == true ? "Preview · No commands sent" : "Select a live aircraft");
         var cap = sim.Flight is { Valid: true } flight && sim.Own is { } ownData && double.IsFinite(ownData.IndicatedSpeedKnots)
