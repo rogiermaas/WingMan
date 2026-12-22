@@ -1,6 +1,10 @@
 # WingMan 1.1.12 local validation
 
-22 December 2026. All 391 offline Windows checks and ten instrument tests passed. The interface checks verified AP and V/S labels, colours, a mixed state and unavailable data. The Windows preview ran on the second display. The cockpit was not operated.
+22 December 2026. All 408 offline Windows checks and ten instrument tests passed. The interface checks verified AP and V/S labels, colours, a mixed state and unavailable data. The Windows preview ran on the second display. The loopback relay received 20 samples. No live simulator was used.
+
+Read only produced pilot targets without selector writes or mode requests. The tests covered missing cockpit support, stale data, a stall warning and restoration of the automatic checks after leaving Read only. The interface showed IAS or Mach, heading rounded through north, signed V/S and the selected axes. Compact mode, Dutch instructions and reduced motion were checked with synthetic inputs.
+
+Simulated 787 lamp readings covered HDG HOLD, HDG SEL and track mode. A single sample, stale data, conflicting indications and two unlit lamps produced no prompt. Selecting HDG SEL cleared the reminder. Tests also covered a blank PMDG speed window, a managed Airbus selector and unconfirmed AP and V/S requests.
 
 The locally saved Working Title 787 instrument code dated 17 September 2026 distinguishes HDG SEL from HDG HOLD. The select director tracks the selected heading, while the hold director captures magnetic heading once bank falls below one degree. In that snapshot the Boeing event manager maps `AP_HDG_HOLD_ON` to selected heading or track, depending on `L:XMLVAR_TRK_MODE_ACTIVE`. The two MCP indicators `L:AP_HEADING_SELECT_ACTIVE` and `L:AP_HEADING_LOCK_ACTIVE` also cover their track equivalents. See the [generic Microsoft event names](https://docs.flightsimulator.com/msfs2024/retail/programming-apis/key-events/aircraft-autopilot-and-flight-assistance-events/). A change in the selected heading alone does not confirm the active lateral mode. This finding has not been tested against the current simulator. No heading mode command was added.
 

@@ -60,6 +60,35 @@ internal sealed class SimConnectManager(Diagnostics log) : IDisposable, IFollowe
     internal DevReport? Recorder { get; set; }
     private bool modesDefined, modesFailed, mcpListening, mcpFailed;
     private bool fenixDefined, fenixFailed;
+    private readonly BoeingHeadingFeedback boeingHeading = new();
+    private DateTimeOffset nextBoeingRead;
+    private bool boeingDefined, boeingUnavailable;
+    private bool MonitorHeading => Follower.Active && Follower.Settings.Heading &&
+        !Paused && StandardAutopilot.IsStock787(OwnTitle, WorkingTitle787Detected);
+    internal string? BoeingHeadingStep(DateTimeOffset now) =>
+        MonitorHeading && !boeingUnavailable ? boeingHeading.Action(now) : null;
+
+    // Independent, optional and read-only. Missing add-on data must never
+    // interrupt the standard autopilot data definition.
+    private void ReadBoeingHeading(DateTimeOffset now)
+    {
+        if (!MonitorHeading) { boeingHeading.Reset(); return; }
+        if (boeingUnavailable || now < nextBoeingRead) return;
+        nextBoeingRead = now.AddMilliseconds(500);
+        try
+        {
+            if (!boeingDefined)
+            {
+                Add(3402, "L:AP_HEADING_SELECT_ACTIVE", "number");
+                Add(3402, "L:AP_HEADING_LOCK_ACTIVE", "number");
+                Add(3402, "L:XMLVAR_TRK_MODE_ACTIVE", "number");
+                boeingDefined = true;
+            }
+            Check(SimConnect_RequestDataOnSimObject(handle, 3402, 3402, 0, 1, 0, 0, 0, 0), "787 heading lamps");
+        }
+        catch (InvalidOperationException) { boeingUnavailable = true; boeingHeading.Reset(); }
+    }
+
     private void PollDiagnostics()
     {
         // A separate ON_SET subscription never substitutes for the control loop's
@@ -263,6 +292,7 @@ internal sealed class SimConnectManager(Diagnostics log) : IDisposable, IFollowe
         {
             nextShareRequest = now.AddMilliseconds(Recorder != null || ShareTelemetry || Focus.FastTelemetry && Follower.Active ? 100 : 1000);
             PollDiagnostics();
+            ReadBoeingHeading(now);
             // Single scheduler at 1/10 Hz. Do not mix a SECOND subscription and
             // ONCE requests on the same IDs, which also duplicates samples.
             Check(SimConnect_RequestDataOnSimObject(handle, 1, 1, 0, 1, 0, 0, 0, 0), "Shared own telemetry");
@@ -392,6 +422,8 @@ internal sealed class SimConnectManager(Diagnostics log) : IDisposable, IFollowe
                 Recorder?.Failure(DateTimeOffset.UtcNow, U32(p, 12), operation?.StartsWith("Follower", StringComparison.Ordinal) == true);
                 if (operation == "Diagnostic modes" || operation?.StartsWith("Define 3400:", StringComparison.Ordinal) == true)
                     modesFailed = true;
+                if (operation == "787 heading lamps" || operation?.StartsWith("Define 3402:", StringComparison.Ordinal) == true)
+                { boeingUnavailable = true; boeingHeading.Reset(); }
                 if (operation == "Diagnostic MCP") mcpFailed = true;
                 if (operation == "Diagnostic FCU" || operation?.StartsWith("Define 3401:", StringComparison.Ordinal) == true)
                     fenixFailed = true;
@@ -506,6 +538,8 @@ internal sealed class SimConnectManager(Diagnostics log) : IDisposable, IFollowe
                 }
                 if (definition is 3100 or 3200 && request == definition)
                     airbus.Receive(definition, size, i => F64(p, i), DateTimeOffset.UtcNow, Recorder);
+                else if (definition == 3402 && request == 3402 && size >= 64 && MonitorHeading && !boeingUnavailable)
+                    boeingHeading.Observe(F64(p, 40), F64(p, 48), F64(p, 56), DateTimeOffset.UtcNow);
                 else if (definition == 3400 && request == 3400 && size >= 104)
                     Recorder?.Observe(DateTimeOffset.UtcNow, 4, Enumerable.Range(0, 8).Select(i => F64(p, 40 + 8 * i)).ToArray());
                 else if (definition == 3401 && request == 3401)
@@ -543,6 +577,7 @@ internal sealed class SimConnectManager(Diagnostics log) : IDisposable, IFollowe
                     {
                         Array.Clear(OwnDetails);
                         Pmdg.AircraftChanged(title, SetPmdgTelemetryPeriod);
+                        boeingHeading.Reset();
                         airbus.Select(title, handle, Check);
                         OwnTitle = title;
                         Recorder?.Identify(OwnTitle, Pmdg737Identified, OwnDetails[1]);
@@ -668,6 +703,7 @@ internal sealed class SimConnectManager(Diagnostics log) : IDisposable, IFollowe
         CoherentTraffic.Clear();
         if (Follower.WaitingForTelemetry) Focus.ResetMotion(); else Focus.Reset();
         Flight = null; OwnTitle = ""; Array.Clear(OwnDetails); Pmdg.Clear();
+        boeingHeading.Reset(); boeingDefined = boeingUnavailable = false; nextBoeingRead = default;
         airbus.Reset(); Standard.State = null; Paused = false;
         modesDefined = modesFailed = mcpListening = mcpFailed = false;
         fenixDefined = fenixFailed = false;

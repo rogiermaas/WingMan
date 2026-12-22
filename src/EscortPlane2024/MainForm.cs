@@ -466,6 +466,7 @@ internal sealed partial class MainForm : Form
             else if (now >= (resumeAfterUpdate?.Expires ?? chosenAt.AddSeconds(30)))
             {
                 followSelectedAt = null; resumeAfterUpdate = null;
+                KeepStoppedAction(preparing ?? sim.Follower.BlockReason(now), now);
                 sim.Follower.Stop("Could not start following — resolve the displayed condition and try again");
             }
             else if (resumeAfterUpdate is { } restart && sim.OwnTitle.Length > 0 && sim.OwnTitle != restart.Aircraft)
@@ -484,6 +485,7 @@ internal sealed partial class MainForm : Form
         if (sim.Connected && !bridgeBusy && !maintaining && !bridge.Running && wantTraffic && now >= nextBridgeRetry)
         { nextBridgeRetry = now.AddSeconds(5); _ = ToggleBridge(); }
         sim.ScanPositions = wantTraffic;
+        if (wasFollowing && !Busy) KeepStoppedAction(sim.Follower.Status, now);
         review.Observe(now,sim.Follower.Active,sim.Follower.WaitingForTelemetry,sim.Follower.Preview,sim.Follower.Status);
         if(devMode)
         {

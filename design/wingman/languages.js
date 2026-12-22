@@ -268,6 +268,36 @@ Help|Hulp|Hilfe|Aide
 Update now|Nu bijwerken|Jetzt aktualisieren|Mettre à jour
 Skip for now|Nu overslaan|Später|Plus tard
 Close dialog|Venster sluiten|Fenster schließen|Fermer la fenêtre
+You fly|Jij vliegt|Du fliegst|Vous pilotez
+Stall warning. Flight suggestions paused.|Overtrekwaarschuwing. Vliegadvies gepauzeerd.|Überziehwarnung. Flughinweise pausiert.|Alerte de décrochage. Conseils de vol suspendus.
+Pilot action|Zelf doen|Deine Aufgabe|À vous
+Follow stopped|Volgen gestopt|Folgeflug beendet|Suivi arrêté
+Pick a pilot, then click Preview flight.|Kies een piloot en klik op Vlucht bekijken.|Wähle einen Piloten und klicke auf Flugvorschau.|Choisissez un pilote et cliquez sur Aperçu du vol.
+Click Preview flight to see what to set.|Klik op Vlucht bekijken voor de advieswaarden.|Klicke für die Vorschläge auf Flugvorschau.|Cliquez sur Aperçu du vol pour voir les réglages conseillés.
+You fly. Follow the suggested values below.|Je vliegt zelf. Bekijk de waarden hieronder.|Du fliegst selbst. Beachte die Werte unten.|Vous pilotez. Consultez les valeurs ci-dessous.
+Magnetic heading|Magnetische koers|Magnetischer Kurs|Cap magnétique
+Vertical speed|Verticale snelheid|Vertikalgeschwindigkeit|Vitesse verticale
+Look below the button for speed, heading, altitude and climb or descent rate. For example, 250 knots and 270° means fly west at 250 knots.|Onder de knop zie je snelheid, koers, hoogte en stijg- of daalsnelheid. Bij 250 knopen en 270° vlieg je met 250 knopen naar het westen.|Unter der Taste siehst du Geschwindigkeit, Kurs, Höhe und Steig- oder Sinkrate. 250 Knoten und 270° bedeuten, dass du mit 250 Knoten nach Westen fliegst.|Sous le bouton, vous verrez la vitesse, le cap, l’altitude et la vitesse verticale. Avec 250 nœuds et un cap de 270°, volez vers l’ouest à 250 nœuds.
+next to Relay for more details. A grey dash means the reading is missing.|naast Server voor meer informatie. Een grijs streepje betekent dat de meting ontbreekt.|neben Server für Details. Ein grauer Strich bedeutet, dass der Messwert fehlt.|à côté de Serveur pour plus de détails. Un tiret gris indique une mesure absente.
+A flashing message shows a step to take in the cockpit. If following stopped, check the cockpit before you start again.|Een knipperende melding vertelt je wat je in de cockpit moet doen. Is het volgen gestopt? Controleer de cockpit voordat je opnieuw begint.|Ein blinkender Hinweis zeigt, was du im Cockpit tun musst. Prüfe das Cockpit, bevor du den Folgeflug erneut startest.|Un message clignotant indique quoi faire dans le cockpit. Si le suivi s’est arrêté, vérifiez le cockpit avant de le relancer.
+Press the heading knob to select HDG SEL.|Druk op de koersknop om HDG SEL te kiezen.|Drücke den Kursknopf für HDG SEL.|Appuyez sur le sélecteur de cap pour activer HDG SEL.
+Switch TRK to HDG and check HDG SEL.|Schakel van TRK naar HDG en controleer HDG SEL.|Wechsle von TRK auf HDG und prüfe HDG SEL.|Passez de TRK à HDG et vérifiez HDG SEL.
+Select HDG / V/S on the FCU.|Kies HDG / V/S op de FCU.|Wähle am FCU HDG / V/S.|Sélectionnez HDG / V/S sur le FCU.
+Select speed on the FCU.|Kies de snelheid op de FCU.|Wähle die Geschwindigkeit am FCU.|Sélectionnez la vitesse sur le FCU.
+Select heading on the FCU.|Kies de koers op de FCU.|Wähle den Kurs am FCU.|Sélectionnez le cap sur le FCU.
+Set the FCU altitude step to 100 ft.|Zet de hoogtestap op de FCU op 100 ft.|Stelle am FCU Höhenschritte von 100 ft ein.|Réglez le pas d’altitude du FCU sur 100 ft.
+Select a speed mode to open the PMDG speed window.|Kies een snelheidsmodus zodat je de snelheid op het PMDG-paneel ziet.|Wähle einen Geschwindigkeitsmodus für das PMDG-Geschwindigkeitsfenster.|Choisissez un mode vitesse pour ouvrir la fenêtre de vitesse PMDG.
+Engage CMD A or CMD B for altitude control.|Zet CMD A of CMD B aan om de hoogte te volgen.|Schalte für die Höhensteuerung CMD A oder CMD B ein.|Activez CMD A ou CMD B pour suivre l’altitude.
+Turn on the autopilot for altitude control.|Zet de automatische piloot aan om de hoogte te volgen.|Schalte für die Höhensteuerung den Autopiloten ein.|Activez le pilote automatique pour suivre l’altitude.
+Select V/S or ALT HOLD in the cockpit.|Kies V/S of ALT HOLD in de cockpit.|Wähle im Cockpit V/S oder ALT HOLD.|Sélectionnez V/S ou ALT HOLD dans le cockpit.
+Check the autopilot and the A/T arm switch.|Controleer de automatische piloot en de A/T ARM-schakelaar.|Prüfe den Autopiloten und den Schalter A/T ARM.|Vérifiez le pilote automatique et le commutateur A/T ARM.
+Check that the autopilot is on.|Controleer of de automatische piloot aanstaat.|Prüfe, ob der Autopilot eingeschaltet ist.|Vérifiez que le pilote automatique est actif.
+Check the A/T arm switch.|Controleer de A/T ARM-schakelaar.|Prüfe den Schalter A/T ARM.|Vérifiez le commutateur A/T ARM.
+Check V/S mode in the cockpit.|Controleer de V/S-modus in de cockpit.|Prüfe den V/S-Modus im Cockpit.|Vérifiez le mode V/S dans le cockpit.
+Check the autopilot modes.|Controleer de standen van de automatische piloot.|Prüfe die Autopilotmodi.|Vérifiez les modes du pilote automatique.
+Check the heading selector.|Controleer de koersknop.|Prüfe den Kurswähler.|Vérifiez le sélecteur de cap.
+Check the speed selector.|Controleer de snelheidsknop.|Prüfe den Geschwindigkeitsregler.|Vérifiez le sélecteur de vitesse.
+Check the altitude selector.|Controleer de hoogteknop.|Prüfe den Höhenregler.|Vérifiez le sélecteur d’altitude.
 You fly.|Je vliegt zelf.|Du fliegst selbst.|Vous pilotez.
 WingMan shows you which settings to use. It does not move the controls.|WingMan stelt waarden voor. Jij bedient het vliegtuig.|WingMan schlägt Werte vor. Du bedienst das Flugzeug.|WingMan propose des réglages. Vous gardez les commandes.
 You fly. WingMan shows you which settings to use. It does not move the controls.|Je vliegt zelf. WingMan stelt waarden voor en bedient het vliegtuig niet.|Du fliegst selbst. WingMan schlägt Werte vor und greift nicht ein.|Vous pilotez. WingMan propose des réglages sans toucher aux commandes.

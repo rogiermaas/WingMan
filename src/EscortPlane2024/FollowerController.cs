@@ -74,6 +74,16 @@ internal sealed class FollowerController(IFollowerSession sim, Diagnostics log)
         return true;
     }
     public GuidanceSolution? Preview { get; private set; }
+    // The pilot can use geometry and flight data even if the vendor's
+    // controls are unavailable. Keep both automatic entry points locked.
+    public bool PilotOnly { get; private set; }
+    public void SetPilotOnly(bool value)
+    {
+        if (PilotOnly == value) return;
+        if (Active || WaitingForTelemetry) Stop("Read only");
+        Preview = null;
+        PilotOnly = value;
+    }
     public bool Active { get; private set; }
     public string Status { get; private set; } = "Preview only — choose target and outputs, then ENGAGE";
     public bool IsPmdg => sim.Pmdg737Identified;
@@ -85,6 +95,7 @@ internal sealed class FollowerController(IFollowerSession sim, Diagnostics log)
             p.Speed < 10, p.VsMode, p.Powered, p.AtArmed, p.ReceivedAt) { AtArmSource = "PMDG 737 SDK", AltitudeHold=p.AltHold,MasterEngaged=p.Cmd } : null : sim.StandardState;
     public string? BlockReason(DateTimeOffset now)
     {
+        if (PilotOnly) return "Read only";
         var data = DataBlockReason(now);
         if (data != null) return data;
         if (sim.CameraActive) return "Stop the camera experiment before engaging";
@@ -94,7 +105,7 @@ internal sealed class FollowerController(IFollowerSession sim, Diagnostics log)
         if (read == null || now - read.ReceivedAt > TimeSpan.FromSeconds(3) || !read.Available) return "Autopilot readback unavailable";
         if (Settings.Assist && (!read.MasterEngaged || Settings.Speed && (!read.AtArmKnown || !read.AtArmed)))
             return "Confirm AP and autothrottle arm before continuing";
-        if (IsPmdg && Settings.Speed && sim.PmdgState!.SpeedBlank) return "PMDG speed window is blank — select a speed mode first";
+        if (IsPmdg && Settings.Speed && sim.PmdgState!.SpeedBlank) return PilotAdvice.BlankSpeed;
         if (Settings.VerticalSpeed && Settings.Altitude && IsPmdg && !sim.PmdgState!.Cmd) return "Automatic PMDG height matching requires CMD A or CMD B engaged";
         if (Settings.VerticalSpeed && Settings.Altitude && !IsPmdg && !read.MasterEngaged) return "Automatic height matching requires the aircraft autopilot engaged";
         if (Settings.VerticalSpeed && Settings.Altitude && !IsPmdg && !read.VsMode && !read.AltitudeHold && verticalModeRequested == null)
@@ -105,8 +116,11 @@ internal sealed class FollowerController(IFollowerSession sim, Diagnostics log)
     }
     public string? DataBlockReason(DateTimeOffset now)
     {
-        if (AircraftControls.Identify(sim.OwnTitle,IsPmdg)==AircraftPanel.UnsupportedPmdg) return "Unsupported PMDG family. Select the 737 NG3 adapter aircraft.";
-        if (sim is SimConnectManager native && native.AdapterBlock(Settings) is string issue) return issue;
+        if (!PilotOnly)
+        {
+            if (AircraftControls.Identify(sim.OwnTitle,IsPmdg)==AircraftPanel.UnsupportedPmdg) return "Unsupported PMDG family. Select the 737 NG3 adapter aircraft.";
+            if (sim is SimConnectManager native && native.AdapterBlock(Settings) is string issue) return issue;
+        }
         var focus = GuidanceTarget(now);
         if (!sim.Connected || sim.Own == null || sim.Flight == null) return "Waiting for own-aircraft telemetry";
         if (sim.Paused || sim.Flight.SimRate != 1) return "Requires unpaused flight at 1× simulation rate";
@@ -119,6 +133,7 @@ internal sealed class FollowerController(IFollowerSession sim, Diagnostics log)
         if (!double.IsFinite(sim.Flight.AboveGround)) return "Waiting for valid height above ground from MSFS";
         if (sim.Flight.AboveGround < 500) return $"Climb to at least 500 ft above ground before following (currently {sim.Flight.AboveGround:F0} ft)";
         if (sim.Flight.ValidationIssue is { } flightIssue) return flightIssue;
+        if (PilotOnly && sim.Flight.StallWarning) return "Stall warning. Flight suggestions paused.";
         if (!sim.Own.Position.IsValid) return "Waiting for valid own-aircraft position from MSFS";
         foreach (var (value, name) in new (double, string)[] {
             (sim.Own.GroundSpeedKnots, "ground speed"), (sim.Own.TrueTrack, "ground track"),

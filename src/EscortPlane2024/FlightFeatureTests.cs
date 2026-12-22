@@ -26,6 +26,55 @@ internal static class FlightFeatureTests
             AutopilotReadback.DisplayModes(testPanel with { Available = false }, true, now) == unknown &&
             AutopilotReadback.DisplayModes(testPanel, true, now.AddMilliseconds(3001)) == unknown,
             "Disconnected, unavailable and stale panels do not claim either state");
+        var lamps = new BoeingHeadingFeedback();
+        lamps.Observe(0, 1, 0, now);
+        check(lamps.Action(now.AddSeconds(1)) == null, "One heading sample cannot trigger a cockpit step");
+        lamps.Observe(0, 1, 0, now.AddSeconds(1));
+        check(lamps.Action(now.AddSeconds(1))?.Contains("HDG SEL") == true, "Confirmed heading hold prompts the pilot for HDG SEL");
+        lamps.Observe(1, 0, 0, now.AddSeconds(2));
+        check(lamps.Action(now.AddSeconds(2)) == null, "Heading select clears the step immediately");
+        lamps.Observe(1, 0, 1, now.AddSeconds(3));
+        lamps.Observe(1, 0, 1, now.AddSeconds(4));
+        check(lamps.Action(now.AddSeconds(4))?.Contains("TRK") == true && lamps.Action(now.AddSeconds(7)) == null,
+            "Track select and heading select differ and stale data cannot trigger a prompt");
+        foreach (var value in new[] { 0d, 1d, double.NaN })
+        {
+            lamps.Observe(value, value, 0, now);
+            lamps.Observe(value, value, 0, now.AddSeconds(1));
+            check(lamps.Action(now.AddSeconds(1)) == null, "Missing or inconsistent lamp data is silent " + value);
+        }
+        check(PilotAdvice.CockpitStep("Waiting for AP") == null && PilotAdvice.CockpitStep("Waiting for fresh lead data") == null &&
+            PilotAdvice.CockpitStep("AP not confirmed. Check cockpit.") != null, "An automatic request gets time to complete before prompting");
+        check(PilotAdvice.CockpitStep("AP not confirmed. Check cockpit.", testPanel) == null &&
+            PilotAdvice.CockpitStep("VERTICAL not confirmed. Check cockpit.", testPanel) != null &&
+            PilotAdvice.CockpitStep("VERTICAL not confirmed. Check cockpit.", testPanel with { VsMode = true }) == null,
+            "Confirmed AP and V/S clear only their own prompt");
+        check(PilotAdvice.CockpitStep("Waiting to resume: Select heading on the FCU")?.Contains("FCU") == true &&
+            PilotAdvice.CockpitStep("PMDG speed window is blank — select a speed mode first")?.Contains("PMDG") == true,
+            "Manual cockpit steps cover Airbus and PMDG");
+        var previewOnly = new FollowerController(sim, log) { Settings = new(Assist: true) };
+        previewOnly.SetPilotOnly(true);
+        previewOnly.Tick(now);
+        check(PilotAdvice.Usable(previewOnly.Preview, previewOnly.DataBlockReason(now)) && sim.Outputs.Count == 0 &&
+            sim.ModeRequests == 0, "Manual suggestions can be computed without touching the aircraft");
+        check(!PilotAdvice.Usable(previewOnly.Preview, previewOnly.DataBlockReason(now.AddSeconds(4))) &&
+            !PilotAdvice.Usable(null, null), "A stale or missing solution clears the pilot targets");
+        previewOnly.Engage(now);
+        var requested = new List<string>();
+        new ModePreparation().Advance(sim, previewOnly, now, requested.Add, out _);
+        check(!previewOnly.Active && requested.Count == 0 && previewOnly.BlockReason(now) == "Read only",
+            "Read only blocks engagement and cockpit assistance independently of the UI");
+        var manualSession = new Session(now) { OwnTitle = "PMDG 777", StandardState = null };
+        var manual = new FollowerController(manualSession, log);
+        manual.SetPilotOnly(true);
+        manual.Tick(now);
+        check(PilotAdvice.Usable(manual.Preview, manual.DataBlockReason(now)) && manualSession.Outputs.Count == 0,
+            "Pilot targets only require flight data, even with no control adapter");
+        manualSession.Flight = manualSession.Flight! with { StallWarning = true };
+        check(!PilotAdvice.Usable(manual.Preview, manual.DataBlockReason(now)), "Do not show formation targets during a stall warning");
+        manual.SetPilotOnly(false);
+        check(manual.Preview == null && manual.BlockReason(now)?.StartsWith("Unsupported PMDG") == true,
+            "Leaving Read only clears suggestions and restores cockpit checks");
         var follower = new FollowerController(sim, log) { Settings = new(BehindNm: 1, Route: true) };
         follower.Engage(now);
         follower.Tick(now);

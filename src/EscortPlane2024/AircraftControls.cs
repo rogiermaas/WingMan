@@ -181,6 +181,7 @@ internal sealed class ModePreparation
     public string? Advance(IFollowerSession sim, FollowerController follower, DateTimeOffset now, Action<string> request, out bool failed)
     {
         failed = false;
+        if (follower.PilotOnly) return "Read only";
         if (!follower.Settings.Assist) return null;
         if (title != null && title != sim.OwnTitle) { failed = true; return "Aircraft changed. Start again."; }
         if (follower.DataBlockReason(now) is { } block) { failed = sent.Count != 0; return block; }
@@ -188,8 +189,11 @@ internal sealed class ModePreparation
         if (pending != null && now - issued > TimeSpan.FromSeconds(5)) { failed = true; return pending.ToUpperInvariant() + " not confirmed. Check cockpit."; }
         if (read is not { Available: true } || now - read.ReceivedAt > TimeSpan.FromSeconds(2) || sim.OwnTitle.Length == 0 || sim.CameraActive)
             return "Waiting for cockpit confirmation";
-        if (sim.Flight!.StallWarning || sim.PmdgState is { DisengageBar: true } && follower.IsPmdg ||
-            follower.Settings.Speed && (!read.AtArmKnown || follower.IsPmdg && sim.PmdgState!.SpeedBlank ||
+        if (sim.Flight!.StallWarning || sim.PmdgState is { DisengageBar: true } && follower.IsPmdg)
+        { failed = true; return "Check stall warning, AP controls and selector readback."; }
+        if (follower.Settings.Speed && follower.IsPmdg && sim.PmdgState!.SpeedBlank)
+        { failed = true; return PilotAdvice.BlankSpeed; }
+        if (follower.Settings.Speed && (!read.AtArmKnown ||
                 !(read.MachMode ? read.Mach is >= .1 and <= 1 : read.Ias is >= 30 and <= 650)) ||
             !double.IsFinite(read.Heading + read.Vs + read.Altitude))
         { failed = true; return "Check stall warning, AP controls and selector readback."; }

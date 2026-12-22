@@ -35,6 +35,7 @@
     <option value="orbit">Circling</option><option value="turn">Turning</option>
     <option value="ground">Before takeoff</option><option value="timing">Irregular timing</option>
     <option value="conflict">Speed conflict</option>
+    <option value="cockpit">787 · HDG HOLD</option>
     <option value="rate">Catch up at 2×</option><option value="route">Follow route</option>
   </select></label>
   <button id="returnSignal" hidden>Restore signal</button>
@@ -120,6 +121,18 @@
     <button id="limits" title="Edit the active speed limits"></button>
     <button id="more" aria-controls="advanced" aria-expanded="false" aria-label="More settings" title="More settings"><svg><use href="#i-down"/></svg></button>
   </div>
+  <section id="pilotGuide" hidden>
+    <div id="pilotNotice" role="status" aria-atomic="true">
+      <strong id="guideLabel"></strong>
+      <span id="guideAction"></span>
+    </div>
+    <div id="guideValues" hidden>
+      <span id="guideSpeed"><small>IAS</small><b></b></span>
+      <span id="guideHeading" title="Magnetic heading"><small>HDG</small><b></b></span>
+      <span id="guideAltitude" title="Altitude"><small>ALT</small><b></b></span>
+      <span id="guideVs" title="Vertical speed"><small>V/S</small><b></b></span>
+    </div>
+  </section>
   <div id="advanced" hidden>
     <section>
       <h3>Flight control</h3>

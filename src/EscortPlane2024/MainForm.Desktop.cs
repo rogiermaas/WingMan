@@ -55,7 +55,7 @@ internal sealed partial class MainForm
     private DateTimeOffset nextDesktop;
     private Size normalSize;
     private bool desktopCompact;
-    private bool observeOnly;
+    private bool observeOnly { get => sim.Follower.PilotOnly; set => sim.Follower.SetPilotOnly(value); }
     private bool Busy => sim.Follower.Active || sim.Follower.WaitingForTelemetry || followSelectedAt != null || resumeAfterUpdate != null;
     internal sealed record Options(bool DevAutoSend, bool Route, bool Auto, bool Hold, bool Assist, int Ceiling, string Theme, int Circle);
     private sealed record Profile(decimal Minimum, decimal Maximum, decimal Mach, decimal Vs, bool Override, int Ceiling);
@@ -92,12 +92,43 @@ internal sealed partial class MainForm
         minIas.Value = p.Minimum; maxIas.Value = p.Maximum; maxMach.Value = p.Mach; maxVs.Value = p.Vs;
         overrideMaxSpeed.Checked = p.Override; altitudeCeiling = Math.Clamp(p.Ceiling, 1000, 45000);
     }
+    private (string Reason, string? Target, string Aircraft, DateTimeOffset Until)? stoppedAction;
+    private void KeepStoppedAction(string? reason, DateTimeOffset now)
+    {
+        if (!observeOnly && reason != null && PilotAdvice.CockpitStep(reason) != null)
+            stoppedAction = (reason, selectedKey, sim.OwnTitle, now.AddSeconds(20));
+    }
+    private string? CurrentPilotAction(string? reason, DateTimeOffset now)
+    {
+        if (Busy || observeOnly || !sim.Connected || sim.Paused ||
+            stoppedAction is { } old && (now >= old.Until || old.Target != selectedKey || old.Aircraft != sim.OwnTitle))
+            stoppedAction = null;
+        if (!sim.Connected || sim.Paused || observeOnly || sim.Flight is not { SimRate: 1, StallWarning: false, OnGround: 0 } flight ||
+            now - flight.ReceivedAt > TimeSpan.FromSeconds(2)) return null;
+        var follower = sim.Follower;
+        var read = follower.Readback;
+        var fresh = read is { Available: true } && read.ReceivedAt <= now && now - read.ReceivedAt <= TimeSpan.FromSeconds(3);
+        if (!Busy)
+        {
+            if (stoppedAction is not { } stopped) return null;
+            reason = stopped.Reason;
+        }
+        var step = PilotAdvice.CockpitStep(reason, fresh ? read : null, sim.PmdgState);
+        if (reason != null && step?.Contains("FCU", StringComparison.Ordinal) == true &&
+            (!fresh || sim.AdapterBlock(follower.Settings) is not { } block || !reason.EndsWith(block, StringComparison.Ordinal))) step = null;
+        if (!Busy && step == null) stoppedAction = null;
+        if (!Busy || step != null) return step;
+        if (follower.Active && !follower.UsingRememberedData && follower.Preview != null &&
+            follower.DataBlockReason(now) == null && AutopilotReadback.DisplayModes(follower.Readback, true, now).Master == true)
+            return sim.BoeingHeadingStep(now);
+        return null;
+    }
     private bool PrepareCockpit(DateTimeOffset now)
     {
         try
         {
             preparing = preparation.Advance(sim, sim.Follower, now, sim.PrepareMode, out var failed);
-            if (failed) { StopRelayFollowing(); Notice("Cockpit", preparing); }
+            if (failed) { StopRelayFollowing(); KeepStoppedAction(preparing, now); Notice("Cockpit", preparing); }
             return preparing != null;
         }
         catch (Exception ex) { StopRelayFollowing(); Notice("Cockpit", ex.Message); return true; }
@@ -123,7 +154,12 @@ internal sealed partial class MainForm
             ("-fr","$('language').click();document.querySelector('[data-lang=fr]').click();$('help').click()"),
             ("-diagnostics","$('close').click();$('language').click();document.querySelector('[data-lang=en]').click();if(!$('dev').checked)$('dev').click();$('devHelp').click()"),
             ("-analysis","$('close').click();$('review').click()"),
-            ("-compact","$('close').click();$('compact').click()")})
+            ("-compact","$('close').click();$('compact').click()"),
+            // These packets stay inside the offline screenshot WebView.
+            ("-advice","syncDesktop({...live,mode:'observing',why:'No commands sent',options:{...live.options,observeOnly:true},plan:{ias:260,mach:.5,magneticHeading:32,altitudeFeet:12000,verticalSpeedFpm:530}})"),
+            ("-advice-panel","$('ap').click();syncDesktop({...live,age:150,plan:{...live.plan,ias:255,magneticHeading:38}});$('suggestions').scrollIntoView()"),
+            ("-advice-lost","syncDesktop({...live,plan:null,age:3200,why:'Waiting for fresh lead data'});$('leadAge').scrollIntoView()"),
+            ("-cockpit","$('close').click();syncDesktop({...live,mode:'active',why:'',options:{...live.options,observeOnly:false},pilotAction:'Press the heading knob to select HDG SEL.'})")})
         {
             await web.ExecuteScriptAsync(script);
             await Task.Delay(350);
@@ -276,7 +312,7 @@ internal sealed partial class MainForm
                    Settings() is { BehindNm: 0, RightNm: 0, AboveNm: 0, CircleBelowFeet: 0 } ||
                    !sim.Connected || sim.Flight?.SimRate != 1 || sim.Paused ||
                    nearbyRows.GetValueOrDefault(selectedKey) is not { CanFollow: true } contact) break;
-                preparing = null;
+                preparing = null; stoppedAction = null;
                 if (contact.RelayId is string lead) BeginRelayFollow(lead);
                 else if (contact.LocalId is { } local)
                 {
@@ -430,11 +466,20 @@ internal sealed partial class MainForm
         var plan = Busy ? follower.Preview : null;
         var indicators = AutopilotReadback.DisplayModes(reference, sim.Connected &&
             AircraftControls.Identify(sim.OwnTitle, follower.IsPmdg) != AircraftPanel.UnsupportedPmdg, now);
-        if (phase == "observing") why = follower.DataBlockReason(now) ?? "You fly. Click AP to see suggested settings.";
+        if (phase == "observing")
+        {
+            var issue = follower.DataBlockReason(now);
+            if (!PilotAdvice.Usable(plan, issue)) plan = null;
+            why = issue ?? (plan == null ? "Waiting for fresh lead data" : "No commands sent");
+        }
+        var pilotAction = CurrentPilotAction(why, now);
         var packet = new
         {
             holding = follower.Active && follower.Preview == null,
             remembered = follower.Active && follower.UsingRememberedData,
+            pilotAction,
+            useMach = reference is { Available: true, MachMode: true } && reference.ReceivedAt <= now &&
+                now - reference.ReceivedAt <= TimeSpan.FromSeconds(3),
             plan = plan == null ? null : new { plan.Ias, plan.Mach, plan.MagneticHeading, plan.AltitudeFeet, plan.VerticalSpeedFpm, plan.Limit },
             age = Busy && sim.Focus.Latest is { } sample ? (int?)Math.Max(0, (now - sample.SourceTime).TotalMilliseconds) : null,
             theme = appearance, language,
@@ -463,7 +508,7 @@ internal sealed partial class MainForm
             profile = follower.Adapter,
             master = indicators.Master,
             vsMode = indicators.Vertical,
-            ap = actual.Text,
+            ap = indicators.Master != null || indicators.Vertical != null ? actual.Text : "—",
             cap = cap.Item1,
             source = cap.Item3 ? "MSFS" : s.OverrideMaxSpeed ? "Manual" : "Fallback",
             filters = multiplayerFilter.Value,

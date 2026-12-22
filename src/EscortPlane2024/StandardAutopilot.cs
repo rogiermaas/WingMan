@@ -31,6 +31,9 @@ internal sealed class StandardAutopilot(Diagnostics log, Func<nint> handle, Acti
     public const uint Speed = 800, Mach = 801, Heading = 802, Altitude = 803, Vs = 804, VsOn = 805;
     public const uint ApMaster=806, AtArm=807;
     public AutopilotReadback? State { get; set; }
+    internal static bool IsStock787(string title, bool workingTitle787) =>
+        title.Trim().Equals("787-10", StringComparison.OrdinalIgnoreCase) ||
+        workingTitle787 && title.Contains("787", StringComparison.OrdinalIgnoreCase);
     internal static AutopilotReadback ResolveAutothrottle(AutopilotReadback standard, string title, bool workingTitle787, double boeingArm)
     {
         // Installed WT 787 BoeingAPSimVarPublisher reads this switch state, while the
@@ -39,8 +42,7 @@ internal sealed class StandardAutopilot(Diagnostics log, Func<nint> handle, Acti
         // The stock 787-10's observed exact TITLE is sufficient identification here;
         // other titles still require active WT instrument evidence. Never apply this
         // global L-var to another aircraft merely because it retained a prior value.
-        var stock787 = title.Trim().Equals("787-10", StringComparison.OrdinalIgnoreCase);
-        if (!stock787 && (!workingTitle787 || !title.Contains("787", StringComparison.OrdinalIgnoreCase))) return standard;
+        if (!IsStock787(title, workingTitle787)) return standard;
         return standard with { AtArmed = boeingArm == 1, AtArmKnown = boeingArm is 0 or 1,
             AtArmSource = "WT 787 AS01B_AUTO_THROTTLE_ARM_STATE" };
     }

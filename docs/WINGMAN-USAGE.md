@@ -16,9 +16,19 @@ The Windows interface uses Microsoft Edge WebView2. Basic controls remain availa
 
 ### Want to fly yourself?
 
-Open the down arrow and turn on **Read only**. Pick a pilot, click **Preview flight**, then click **AP** next to **Relay** at the bottom of the main window. WingMan might suggest 250 knots and a heading of 270° (west). You decide what to set. WingMan does not move the controls. This is useful when you want to practise flying next to a friend.
+Open the down arrow and turn on **Read only**. Pick a pilot and click **Preview flight**. You fly the aircraft. WingMan sends no control commands.
+
+Look for **You fly** below the button, even in Compact. The values are targets for the position you chose. Speed is in knots (IAS) or Mach. HDG is magnetic heading. ALT is altitude in feet. V/S is feet per minute. A plus means climb and a minus means descend. For example, **260 kt · 032° · 12,000 ft · +530 ft/min** suggests climbing towards 12,000 feet at 530 feet per minute.
+
+Choose **Speed**, **Heading** and **Altitude** to show the values you need. Altitude includes V/S. If flight data goes stale, the values disappear. Click **AP** next to **Relay** for more details.
 
 To let WingMan fly, stop the preview, turn off **Read only** and click **Follow user**. Read only resets when you close WingMan. You can use Dev mode without it.
+
+### When the cockpit needs you
+
+During automatic following or setup, look below the button for a flashing amber **Pilot action**. It tells you which control to check. For example, the stock 787 may show **Press the heading knob to select HDG SEL** if WingMan detects HDG HOLD. The prompt clears when WingMan reads HDG SEL. Aircraft differ in the feedback they provide. Always check the active mode on the flight display.
+
+If the label says **Follow stopped**, check the cockpit and click **Follow user** when ready. Completing that step alone does not restart a stopped flight. With reduced motion enabled, the instruction stays steady.
 
 ### Check AP and V/S
 

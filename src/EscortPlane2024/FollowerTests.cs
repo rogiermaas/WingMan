@@ -11,7 +11,7 @@ internal static class FollowerTests
         public FlightTelemetry? Flight { get; set; }
         public TargetEstimator Focus { get; } = new("Test aircraft");
         public string OwnTitle { get; set; } = "Stock test aircraft";
-        public bool Pmdg737Identified => OwnTitle.Contains("PMDG");
+        public bool Pmdg737Identified => AircraftIdentification.IsPmdg737(OwnTitle, false, PmdgState != null);
         public PmdgState? PmdgState { get; set; }
         public AutopilotReadback? StandardState { get; set; }
         public List<(string Axis, double Value)> Outputs { get; } = [];
@@ -137,6 +137,11 @@ internal static class FollowerTests
         var pmdg = Pmdg737.Decode(bytes, now);
         check(pmdg is { Speed: 250, Heading: 80, Altitude: 10000, VerticalSpeed: -1800, Model: 5, Cmd: true, AtArmed: true, Powered: true }, "PMDG packet decodes native field offsets and flags");
         check(Pmdg737.Decode(new byte[100], now) == null && Pmdg737.Decode(new byte[916], now) == null, "Incomplete/uninitialized PMDG data cannot enable outputs");
+        var blank = new Session(now) { OwnTitle = "PMDG 737-800", PmdgState = pmdg! with { SpeedBlank = true } };
+        var assist = new FollowerController(blank, log) { Settings = new(Assist: true) };
+        var blankReason = new ModePreparation().Advance(blank, assist, now, _ => throw new Exception("Unexpected AP command"), out var blocked);
+        check(blocked && PilotAdvice.CockpitStep(blankReason)?.Contains("speed window") == true,
+            "A blank PMDG speed window needs a manual step even when assistance is enabled");
         session = new Session(now);
         session.StandardState = session.StandardState! with { Heading = 70 };
         var controller = new FollowerController(session, log) { Settings = s with { Speed = false, Altitude = false } };

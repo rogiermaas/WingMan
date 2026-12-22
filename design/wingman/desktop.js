@@ -88,13 +88,15 @@ $('devHelp').onclick=()=>{
   }
 };
 const readHelp='<p><b>You fly.</b> WingMan shows you which settings to use. It does not move the controls.</p>'+
-  '<p>Use this to practise flying next to a friend.</p><p>Pick a pilot. Click <b>Preview flight</b>, then <b>AP</b> next to Relay at the bottom of the main window. WingMan might suggest 250 knots and a heading of 270° (west). You decide what to set.</p>'+
+  '<p>Pick a pilot. Click <b>Preview flight</b>.</p><p>Look below the button for speed, heading, altitude and climb or descent rate. For example, 250 knots and 270° means fly west at 250 knots.</p>'+
+  '<p>Click <b>AP</b> next to Relay for more details. A grey dash means the reading is missing.</p>'+
   '<p>To let WingMan fly, stop the preview, turn off Read only and click <b>Follow user</b>.</p>'+
   '<p>Read only resets when you close WingMan. You can use Dev mode without it.</p>';
 $('readHelp').onclick=()=>show('Read only',readHelp);
 $('help').onclick=()=>show('Flight help',
   '<p><b>Who is flying?</b> Check the status beside the button. In Read only, you fly.</p>'+
   '<details><summary>How to use Read only</summary>'+readHelp+'</details>'+
+  '<p>A flashing message shows a step to take in the cockpit. If following stopped, check the cockpit before you start again.</p>'+
   '<p>Blue is the pilot you follow. Yellow is you. The square is where you want to be (your slot). The open circle shows where you may be in 10 seconds.</p>'+
   '<p>Click <b>ETA</b> to see how long it may take. A missing time does not mean following stopped.</p>'+
   '<p><b>Path misses slot</b> (Off course) means you will pass beside the square. <b>Gap not closing</b> (No closure) means the gap is shrinking by less than 2 ft per second or is getting wider.</p>'+
@@ -185,13 +187,69 @@ function nativeList(){
   }
   for(const row of existing.values())row.remove();
 }
+// Only the instruction is a live region. Values can change four times per
+// second and must not restart the pulse or trigger screen readers on each tick.
+function guidanceSpeed(plan,mach){
+  return mach?'M '+plan.mach.toFixed(3):fmt(plan.ias)+' kt';
+}
+function renderPilotGuide(packet){
+  const readOnly=yes('observeOnly'), observing=packet.mode==='observing';
+  const action=readOnly?null:packet.pilotAction;
+  const guide=$('pilotGuide'), values=$('guideValues');
+  const plan=readOnly&&observing?packet.plan:null;
+  const waiting=packet.mode==='waiting';
+  const valid=!!plan&&[plan.magneticHeading,plan.ias,plan.mach,plan.altitudeFeet,plan.verticalSpeedFpm].every(Number.isFinite);
+  const mach=!!packet.useMach;
+  let label='You fly',message='';
+  if(action){
+    label=packet.mode==='idle'?'Follow stopped':'Pilot action';
+    message=action;
+  }else if(readOnly&&!valid){
+    if(waiting||observing)message=packet.why||'Waiting for fresh lead data';
+    else if(!packet.selectedKey)message='Pick a pilot, then click Preview flight.';
+    else message=packet.canFollow?'Click Preview flight to see what to set.':packet.why||'Waiting for data';
+  }
+  guide.hidden=!readOnly&&!action;
+  if(guide.hidden){label='';message=''}
+  const stamp=JSON.stringify([label,message,!!action]);
+  if(guide.dataset.notice!==stamp){
+    guide.dataset.notice=stamp;
+    guide.dataset.kind=action?'action':'advice';
+    text('guideLabel',label);text('guideAction',message);
+  }
+  values.hidden=!valid;
+  const field=(id,enabled,value)=>{
+    const el=$(id),out=el.querySelector('b');
+    el.hidden=!valid||!enabled;
+    const displayed=el.hidden?'':value;
+    if(out.textContent!==displayed)out.textContent=displayed;
+  };
+  if(valid){
+    const speedLabel=$('guideSpeed').querySelector('small'),unit=mach?'Mach':'IAS';
+    if(speedLabel.textContent!==unit)speedLabel.textContent=unit;
+  }
+  field('guideSpeed',yes('speed'),valid?(mach?plan.mach.toFixed(3):guidanceSpeed(plan,false)):'');
+  field('guideHeading',yes('heading'),valid?heading(plan.magneticHeading):'');
+  field('guideAltitude',yes('alt'),valid?fmt(plan.altitudeFeet)+' ft':'');
+  field('guideVs',yes('alt'),valid?sign(plan.verticalSpeedFpm)+' ft/min':'');
+  // Keep the open details dialog in sync, including loss of telemetry.
+  if($('suggestions')){
+    const next=packet.plan;
+    text('panelReadback',packet.ap||'—');
+    text('leadAge',packet.age==null?'—':packet.age+' ms');
+    $('suggestions').hidden=!next;
+    text('suggestSpeed',next?guidanceSpeed(next,mach)+' / '+heading(next.magneticHeading):'');
+    text('suggestHeight',next?fmt(next.altitudeFeet)+' ft / '+sign(next.verticalSpeedFpm)+' ft/min':'');
+    text('suggestLimit',next?next.limit||'':'');
+  }
+}
 function renderDesktop(s,g,p){
   const busy=mode!=='idle',wait=mode==='waiting',pending=mode==='pending';
   const warning=live.paused||live.simRate!=null&&live.simRate!==1;
   $('follow').disabled=!busy&&(!live.canFollow||!!document.querySelector('input:enabled:invalid'));
   $('follow').dataset.stop=busy;
   $('follow').innerHTML=icon(busy?'stop':'target')+(wait?'Cancel resume':pending?'Cancel':mode==='observing'?'Stop preview':busy?'Stop following':yes('observeOnly')?'Preview flight':'Follow user');
-  $('follow').title=mode==='observing'?'Stop the preview. You keep flying.':busy?'Stop following. Keep the current cockpit settings.':yes('observeOnly')?'You fly. Click AP to see the suggested settings.':live.why;
+  $('follow').title=mode==='observing'?'Stop the preview. You keep flying.':busy?'Stop following. Keep the current cockpit settings.':yes('observeOnly')?'You fly. Follow the suggested values below.':live.why;
   const phase=warning?live.paused?'Simulation paused':'Manual · '+live.simRate+'×':
     live.holding?'Data hold · Commands paused':live.remembered?'Last known course':
     mode==='observing'?'Read only · '+s.name:wait?'Waiting for '+s.name:pending?s.routeBuilding?'Recording route':'Preparing to follow':
@@ -203,6 +261,7 @@ function renderDesktop(s,g,p){
   text('redline',p.source+' limit · '+p.max+' kt');
   text('circleRule',yes('circleBelow')?'Resume above '+fmt(number('circleHeight')+100)+' ft AGL':'How circling works');
   displayModes(live.master,live.vsMode);
+  renderPilotGuide(live);
   $('connection').innerHTML='<i></i> MSFS'+(live.sim?'':' offline');
   $('connection').classList.toggle('offline',!live.sim);
   $('relay').classList.toggle('offline',!live.relay);
@@ -265,17 +324,20 @@ function startDesktop(){
   $('identity').onclick=()=>{edit();$('name').value=live.pilot;$('name').select();
     $('saveName').onclick=()=>{const name=$('name').value.trim();if(name&&name!==live.pilot)send('name',name);close()}};
   $('messages').onclick=()=>{send('read');show('Messages',live.messages.map(m=>'<p>'+safe(m)+'</p>').join('')||'<p>No messages this session.</p>')};
-  $('ap').onclick=$('connection').onclick=()=>show('Aircraft & connection',
+  $('ap').onclick=$('connection').onclick=()=>{show('Aircraft & connection',
     pair('Simulator',live.sim?'Connected':'Offline')+pair('Adapter',safe(live.profile))+
     pair('Pilot assistance',yes('assist')?'On request':'Off')+pair('AP master','<span id="apModeDetail">'+modeState(live.master)+'</span>')+
     pair('Vertical speed mode','<span id="vsModeDetail">'+modeState(live.vsMode)+'</span>')+
     '<p>Green means on. Red means off. A dash means no current data. These indicators do not change the controls.</p>'+
-    '<p>'+safe(live.ap)+'</p>'+(live.plan?pair('Suggested speed / heading',fmt(live.plan.ias)+' kt / '+heading(live.plan.magneticHeading))+
-      pair('Suggested altitude / V/S',fmt(live.plan.altitudeFeet)+' ft / '+sign(live.plan.verticalSpeedFpm)+' ft/min')+
-      '<p>'+safe(live.plan.limit)+'</p>':'')+pair('Relay',safe($('relay').textContent))+
-    pair('Lead sample age',live.age==null?'—':live.age+' ms')+
+    '<p id="panelReadback"></p><div id="suggestions"'+(live.plan?'':' hidden')+'>'+
+      pair('Suggested speed / heading','<span id="suggestSpeed"></span>')+
+      pair('Suggested altitude / V/S','<span id="suggestHeight"></span>')+
+      '<p id="suggestLimit"></p></div>'+pair('Relay',safe($('relay').textContent))+
+    pair('Lead sample age','<span id="leadAge"></span>')+
     (yes('observeOnly')?'<p><b>Read only.</b> These are suggestions. You decide what to set in the cockpit.</p>':
     '<p>When following starts, WingMan can turn on the autopilot, arm the autothrottle and select vertical speed. Check all three. You may still need to select speed mode.</p>'));
+    renderPilotGuide(live);
+  };
   $('diagnostics').onclick=()=>show('Traffic diagnostics',pair('Visible aircraft',live.rows.length)+
     pair('Relay',safe($('relay').textContent))+pair('Active history',live.samples+' samples')+pair('Recorded track',live.routeLength.toFixed(2)+' NM')+
     '<p>WingMan looks for nearby planes automatically. It needs a position to follow one.</p>');

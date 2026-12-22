@@ -122,7 +122,7 @@ internal sealed partial class MainForm
     }
     private void StopRelayFollowing()
     {
-        preparation.Reset(); pinnedPilot=null;
+        stoppedAction = null; preparation.Reset(); pinnedPilot=null;
         followSelectedAt = null; resumeAfterUpdate = null; sim.Follower.Stop("Following stopped"); ClearRelayLead(); pilots.Focus();
     }
     private void SuspendRelayLead(string reason, bool subscriptionLost)

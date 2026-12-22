@@ -394,3 +394,39 @@ footer #ap{border:1px solid var(--line);border-radius:5px;padding:2px 6px;gap:7p
 #ap [data-state=unknown],#body .pair [data-state=unknown]{color:var(--faint)}
 #ap svg{color:var(--sub)}
 footer #ap:hover{border-color:var(--blue)}
+
+/* Keep the action and pilot targets in a single row, including compact view. */
+#pilotGuide{margin:0 10px 9px;border:1px solid var(--line);border-radius:8px;
+  background:var(--panel);display:flex;align-items:center;gap:12px;padding:7px 12px;
+  min-height:46px;font-size:12px;line-height:1.35}
+#pilotGuide[hidden],#guideValues[hidden],#guideValues>span[hidden]{display:none}
+#pilotNotice,#guideValues,#guideValues>span{display:flex;align-items:center}
+#pilotNotice{gap:12px}
+#guideLabel{font-weight:650;color:var(--blue)}
+#guideAction{font-weight:550;min-width:0}
+#guideAction:empty{display:none}
+#pilotGuide[data-kind=action]{border-color:var(--warn);background:color-mix(in srgb,var(--panel),var(--warn) 7%)}
+#pilotGuide[data-kind=action] #guideLabel{color:var(--warn)}
+#pilotGuide[data-kind=action] #guideAction{font-size:13px;font-weight:650;color:var(--warn)}
+@keyframes pilot-prompt{0%,62%,100%{opacity:1}82%{opacity:.54}}
+@media(prefers-reduced-motion:no-preference){
+  #pilotGuide[data-kind=action] #guideAction{animation:pilot-prompt 1.65s ease-in-out infinite}
+  #pilotGuide:hover #guideAction{animation:none}
+}
+#guideValues{flex:1;justify-content:space-evenly;flex-wrap:wrap;gap:6px 12px;font-variant-numeric:tabular-nums}
+#guideValues>span{gap:6px;white-space:nowrap}
+#guideValues small{color:var(--sub);font-weight:600;font-size:11px;letter-spacing:.03em}
+#guideValues b{color:var(--ink);font-weight:650;font-size:15px}
+.compact #pilotGuide{margin-inline:8px;padding:5px 8px;gap:8px}
+.compact #guideValues>span{display:grid;gap:0;justify-items:center}
+.compact #guideValues b{font-size:13px}
+@media(max-width:680px){
+ #guideValues>span{display:grid;gap:0;justify-items:center}
+ #guideValues b{font-size:13px}
+ #pilotGuide{padding:6px 8px;gap:7px}
+}
+@media(max-width:490px){
+ #pilotGuide{flex-wrap:wrap}
+ #pilotNotice{flex-wrap:wrap;gap:3px 8px}
+ #guideValues{flex-basis:100%}
+}
