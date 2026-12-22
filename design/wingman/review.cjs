@@ -260,7 +260,7 @@ async function main() {
         await click('presets');await click('pathMode');await click('close');
         assert.equal(await evaluate("$('slotLabel').textContent"),'Route');
         await click('review');await capture('review',970,640);await click('close');
-        await click('help');assert.match(await evaluate("$('body').textContent"),/No closure/);await click('close');
+        await click('help');assert.match(await evaluate("$('body').textContent"),/A dash means the estimate is unavailable/);await click('close');
         await click('devHelp');assert.match(await evaluate("$('body').textContent"),/sends flight data to the developer/);
         assert.equal(await evaluate("$('body').querySelectorAll('input[type=checkbox]').length"),0);await click('close');
         await input('scene','rate');assert.equal(await evaluate("$('follow').disabled"),true);
@@ -482,11 +482,19 @@ async function verifyControls({evaluate,run,input,click,capture}) {
     await click('more');await input('scene','stable');assert.equal(await read('eta'),'00:00');
     assert.equal(await read('trendRate'),'Steady range');
     await input('scene','ahead');assert.equal(await read('eta'),'—');assert.equal(await read('phase'),'Ahead hold');
+    assert.match(await read('times'),/^Position —Height /);
+    assert.match(await read('trendRate'),/Closing|Opening/);
+    assert.equal(await read('trendProjection'),'');
+    await click('trend');assert.match(await read('dialog'),/how fast the gap changes now/);
+    await run("$('dialog').close()");
     await input('scene','turn');assert.match(await read('sampleReading'),/^5 samples/);assert.equal(await read('eta'),'—');
     await input('scene','timing');assert.equal(await read('eta'),'00:45');
     assert.equal(await evaluate('latest.speed.count'),10); // 9 intervals with jitter span exactly 1.10 s
     assert.ok(await evaluate('latest.speed.span<=1.10001'));
     await input('scene','conflict');assert.equal(await read('eta'),'—');assert.ok(await evaluate("$('follow').disabled"));
+    assert.equal(await read('trendRate'),'Gap change —');
+    await click('trend');assert.match(await read('dialog'),/two speed readings/);
+    await run("$('dialog').close()");
     await input('scene','open');assert.match(await read('trendRate'),/Opening/);assert.equal(await read('eta'),'—');
     await input('scene','climb');assert.equal(await read('eta'),'—');assert.equal(await read('phase'),'Climb paused');
     await input('scene','ground');assert.equal(await read('eta'),'—');assert.ok(await evaluate("$('follow').disabled"));

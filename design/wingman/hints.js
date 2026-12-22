@@ -58,7 +58,7 @@ const Hints=(()=>{
     version:["Check for updates","Check now, even when automatic updates are off."],
     relay:["Relay","WingMan looks for nearby planes automatically. It needs a position to follow one."]
   };
-  const existing={smoothing:'samplesInfo',maxIas:'redline',circleBelow:'circleRule',observeOnly:'readHelp',dev:'devHelp'};
+  const existing={smoothing:'samplesInfo',maxIas:'redline',circleBelow:'circleRule',observeOnly:'readHelp',dev:'devHelp',trend:'trend'};
   const key='WingMan.preview.showTips';
   let hideTimer,showTimer,owner;
   function explain(id){

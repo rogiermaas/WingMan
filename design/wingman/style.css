@@ -129,7 +129,7 @@ input[type=range]::-moz-range-thumb{width:4px;height:19px;border:0;border-radius
 .side::before{height:4px;width:1px;left:50%;bottom:18px}
 .height>div::before{width:4px;height:1px;left:2px;top:50%}
 .readout{display:flex;flex-direction:column;justify-content:space-between;gap:6px;margin:12px 0;padding:0 14px;border-left:1px solid var(--divider);font-size:12px;min-width:0}
-.legend,.legend span,.stats,#trend>div,.position span{display:flex;align-items:center}
+.legend,.legend span,.stats,#trend>span,.position span{display:flex;align-items:center}
 .legend{justify-content:space-between;gap:5px;font-size:11px;color:#cbddeb}
 .legend span{gap:4px}
 .legend svg{height:15px;width:15px;color:var(--cyan);transform:rotate(32deg)}
@@ -146,9 +146,10 @@ input[type=range]::-moz-range-thumb{width:4px;height:19px;border:0;border-radius
 #eta.long{font-size:17px}
 .breakdown{color:var(--soft);font-size:11.5px;line-height:15px;display:flex;justify-content:space-between}
 .breakdown.warning,#trend[data-open=true] b{color:var(--gold)}
-#trend{border-block:1px solid var(--divider);padding:8px 0 5px;min-height:47px;display:grid;align-content:center}
-#trend>div{justify-content:space-between;gap:2px}
+#trend{border-block:1px solid var(--divider);border-radius:0;padding:8px 0 5px;min-height:47px;display:grid;align-content:center;justify-content:stretch;gap:0;font-weight:400;text-align:left}
+#trend>span{justify-content:space-between;gap:2px}
 #trend b{font-weight:600;color:var(--mint);font-size:12px}
+#trend[data-measured=false] b{color:var(--soft)}
 #trend span{color:var(--soft);font-size:11px}
 #vector{width:100%;height:15px;stroke:none}
 .position{display:grid;gap:3px;color:var(--soft);font-size:12px}
@@ -316,7 +317,7 @@ dialog>div:first-child{display:flex;align-items:center;justify-content:space-bet
   .readout{gap:3px;margin:9px 0}
   .stats strong{font-size:16px}.stats strong small{font-size:10px}
   #eta.long{font-size:13px}
-  #trend>div{flex-wrap:wrap}
+  #trend>span{flex-wrap:wrap}
   .legend{font-size:10px}
   .height input{width:151px}
   #orientation,#scale{font-size:10px}
@@ -395,7 +396,7 @@ svg.flag{width:20px;height:12px;stroke:none;fill:none;border-radius:2px;backgrou
 #body .pair>b{text-align:right}
 .setting label{white-space:normal}
 .setting>div{flex-shrink:0}
-#trend>div{flex-wrap:wrap}
+#trend>span{flex-wrap:wrap}
 @media(min-width:731px){
  .system{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));column-gap:12px;row-gap:7px}
  .system .dev{justify-content:flex-start}

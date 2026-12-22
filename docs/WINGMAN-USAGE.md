@@ -52,7 +52,11 @@ The button next to **Relay** shows the autopilot (AP) and vertical speed mode (V
 
 The lead is in the centre of the dial. Yellow marks you, the dashed square is your requested position, and the green line shows the recorded route. The open circle projects ten seconds of relative movement. It disappears during turns, unstable conditions, slow closure and accelerated flight. Clicking **N ↑** switches to your own ground track up.
 
-**Slot ETA** uses the slower of the horizontal and vertical arrival estimates. A tilde marks a planned vertical rate. The display smooths changing measurements and resets when you move the slot. Click the time for details. **Path misses slot** means the current path would pass beside your chosen position. **Gap not closing** means closure towards that position is below 2 ft/s. Check the status beside the action button to see whether guidance is active.
+**Slot ETA** uses the slower of the horizontal and vertical arrival estimates. A tilde marks a planned vertical rate. A dash means a reliable estimate is missing. Click the time for details. **Not lined up yet** means you would pass beside the square at your current speed and direction. **Gap not closing** means you are approaching the square at less than 2 ft/s or moving away. Check the status beside the follow button to see whether guidance is active.
+
+Click the **gap change** below the ETA to see why the ten-second forecast is hidden. WingMan can still show how fast the gap is changing while it records a route. The lead speed check compares two readings for the same aircraft. You can fly faster or slower than the lead.
+
+**No 737 MCP data** means WingMan cannot read your autopilot panel. There is nothing to confirm in WingMan. For a PMDG 737, check that SDK data sharing is enabled and restart the simulator after your flight. Verify the panel values before using automatic control.
 
 The rate indicator warns when the simulation is running at any rate other than 1×. WingMan never changes the clock. In steady, nearly level flight with both aircraft at least 10,000 ft AGL, the rate button can estimate a manual 2× segment from 10 NM, or 4× from 30 NM, if course and closure allow. Times are real seconds assuming the lead remains at 1×. The accelerated display counts down to 5 NM before the slot. Return to 1× and check the modes before restarting guidance. At 2× or 4× your position goes to the relay only for discovery.
 

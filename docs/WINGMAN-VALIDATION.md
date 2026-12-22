@@ -1,4 +1,8 @@
-# WingMan 1.1.13 local validation
+# WingMan 1.1.14 local validation
+
+22 December 2026. Passed 469 offline client checks, 13 instrument checks and three diagnostic monitor tests. The four-language preview passed interaction and layout checks. In a 250 kt model with a four-second heading response, one selector change per second and 1 NM spacing, the peak error during a 90° turn was 0.032 NM in either direction. The same test with the earlier steering code gave 0.210 NM. This is a model result. Live PMDG control still needs verification with valid SDK panel data.
+
+## WingMan 1.1.13
 
 22 December 2026. All 436 offline Windows checks and ten instrument tests passed. No live flight or simulator control was used. The four UI languages passed layout checks at 390, 640 and 922 pixels. The Windows preview reopened on the second screen across three starts with a separate test profile. The check covered the saved position, compact and expanded views, the nearby list and hidden tips. Read only guidance was visible in Compact using a simulated packet.
 

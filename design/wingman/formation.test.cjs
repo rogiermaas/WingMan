@@ -4,6 +4,32 @@ const {offset,step,kt,nm,geometry,duration,sampleWindow,speedCheck,orbitRadius,c
 const lead={f:-.32*nm,r:-.06*nm,z:-120,vf:30,vr:8,gs:285,vs:650,leadVs:350,track:32};
 const slot={behind:.1,right:0,height:0,altitude:true,autoVs:true,maxVs:1500};
 const calc=(s,p)=>geometry({...lead,...s},{...slot,...p});
+test('Current range rate and the 10-second forecast have independent validity',()=>{
+  const {rangeTrend}=require('./formation');
+  assert.equal(rangeTrend(lead,calc()).forecast,true);
+  for(const flag of ['turning','routeBuilding','routePending','ahead','unavailable']){
+    const trend=rangeTrend({...lead,[flag]:true},calc({[flag]:true}));
+    assert.ok(trend.measured&&!trend.forecast);
+    assert.ok(trend.tip.length>10);
+  }
+  assert.equal(calc({routePending:true,routeBuilding:true}).reason,'Route not started');
+  for(const flag of ['lost','speedIssue','unknown']){
+    const trend=rangeTrend({...lead,[flag]:true},calc({[flag]:true}));
+    assert.ok(!trend.measured&&!trend.forecast);
+    assert.equal(trend.label,'Gap change —');
+  }
+  assert.match(rangeTrend({...lead,speedIssue:true},calc()).tip,/two speed readings/);
+  assert.match(rangeTrend(lead,null).tip,/positions/);
+});
+test('A bad reading blanks immediately, brief recoveries stay quiet and new settings reset the timer',()=>{
+  const gate=new (require('./formation').ReadingGate)();
+  assert.equal(gate.ready(true,'a',1),true);
+  assert.equal(gate.ready(false,'a',1.1),false);
+  for(const [t,valid] of [[1.3,true],[1.8,true],[2,false],[2.25,true],[3,true]])assert.equal(gate.ready(valid,'a',t),false);
+  assert.equal(gate.ready(true,'a',3.25),true);
+  assert.equal(gate.ready(false,'a',3.5),false);
+  assert.equal(gate.ready(true,'b',3.6),true);
+});
 test('A faster follower is normal and a real lead mismatch pauses only the ETA',()=>{
   assert.ok(calc({vf:65*kt}).reason!=='Lead speed mismatch');
   const conflict=calc({speedIssue:'Lead speed mismatch'});
@@ -32,7 +58,8 @@ test('Vertical closure relative to climbing or descending lead and authority',()
 test('Lead range and closure to selected slot are different',()=>{
   const x=calc({}, {behind:.6});
   assert.ok(x.closing>0);assert.ok(x.toSlot<0);assert.equal(x.seconds,null);
-  const miss=calc({r:0,vf:5,vr:40});assert.equal(miss.reason,'Path misses slot');
+  const miss=calc({r:0,vf:5,vr:40});assert.equal(miss.reason,'Not lined up yet');
+  assert.ok(miss.miss<miss.error && miss.miss>miss.error*.98);
   assert.equal(calc({vf:1,vr:0}).seconds,null);
   assert.equal(calc({f:-.1*nm,r:0,vf:0,vr:0,z:0,vs:350}).seconds,0);
   assert.equal(calc({f:-.1*nm,r:0,z:0}).reason,'Passing through');
@@ -90,7 +117,7 @@ test('ETA smooths measurements but resets on input, gaps and missing data',()=>{
 });
 test('Path, closure and route use distinct reasons and an actual trail slot',()=>{
   assert.equal(calc({vf:0,vr:0}).reason,'Gap not closing');
-  assert.equal(calc({vr:48}).reason,'Path misses slot');
+  assert.equal(calc({vr:48}).reason,'Not lined up yet');
   assert.equal(calc({routeBuilding:true}).reason,'Recording route');
   assert.equal(calc({paused:true}).seconds,null);
   assert.equal(calc({routeSlot:[-1000,30]}).df,-1000-lead.f);

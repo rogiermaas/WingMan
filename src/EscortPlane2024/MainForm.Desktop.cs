@@ -483,10 +483,15 @@ internal sealed partial class MainForm
         var (forward, right) = FormationPositionControl.RelativePosition(lead, ownDisplay, deg);
         var rate = f.SimRate is > 0 and <= 128 ? f.SimRate : 1;
         double angle = (own.TrueTrack - deg) * Math.PI / 180;
-        var solution = sim.Follower.Active || observeOnly && Busy ? sim.Follower.Preview : null;
+        // A pending route can already have a valid slot on a bend. A
+        // straight-line substitute can make the ETA point to the wrong leg.
+        var solution = sim.Follower.Active || observeOnly && Busy || routeMode && followSelectedAt != null
+            ? sim.Follower.Preview : null;
         var slot = solution == null ? default : FormationPositionControl.RelativePosition(lead, solution.Slot, deg);
         var spacing = Settings().BehindNm;
-        var routeBuilding = routeMode && (!Busy || focus.Trail.Length < spacing) && spacing > 0;
+        var routePending = routeMode && !Busy && spacing > 0;
+        var routeBuilding = routeMode && spacing > 0 && (routePending || focus.Trail.Length < spacing || solution?.Route != true)
+            && solution?.Mode != "CIRCLE";
         var path = new List<double[]>();
         if (routeMode && live && focus.Trail.Length > 0 && spacing > 0 && solution?.Mode != "CIRCLE")
         {
@@ -521,6 +526,7 @@ internal sealed partial class MainForm
             ownGs = own.GroundSpeedKnots,
             unknown = track == null || gs < 3,
             routeBuilding,
+            routePending,
             path,
             slotAngle = solution?.Route == true ? (solution.Track - deg) * Math.PI / 180 : (double?)null,
             routeSlot = solution?.Route == true ? new[] { slot.Item1 * FormationGeometry.FeetPerNm, slot.Item2 * FormationGeometry.FeetPerNm } : null,

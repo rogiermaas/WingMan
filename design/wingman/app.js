@@ -130,7 +130,7 @@ function move(id) {
   const label=!value?'0 ft':fmt(Math.abs(value))+' ft '+(id==='side'?value<0?'left':'right':value<0?'below':'above');
   el.setAttribute('aria-valuetext',label);el.title=label;
 }
-function draw(s,g,p) {
+function draw(s,g,p,trend) {
   const rot=trackUp && g && !s.ground?g.track:0;
   const ang=(s.track-rot)*rad;
   const polar=(a,r)=>[Math.sin(a*rad)*r,-Math.cos(a*rad)*r];
@@ -151,7 +151,7 @@ function draw(s,g,p) {
     $('marks').innerHTML='<text y="4" text-anchor="middle" fill="#aec5d8" font-size="13">'+(s.lost?'Signal lost':'No position')+'</text>';
     text('scale','');return;
   }
-  const moving=canProject(s)&&!s.ground&&!s.orbit&&!s.turning&&!s.speedIssue&&Math.abs(g.closing)>=2;
+  const moving=trend.forecast;
   const fit=Math.max(100,g.distance,s.orbit?s.radius*nm:Math.hypot(p.behind*nm,p.right),moving?g.after:0);
   const scale=[.025,.05,.1,.15,.2,.25,.3,.4,.5,.75,1,1.5,2,2.5,3,4,5,7.5,10,15,20,30,40,50,75,100,150].find(m=>m*nm>=fit*1.14) || 150;
   const units=90/(scale*nm);
@@ -177,18 +177,20 @@ function draw(s,g,p) {
   $('scale').title='Outer ring radius. Inner ring is half this distance.';
   $('map').setAttribute('aria-label','Lead at centre, your aircraft '+range(g.distance)+' away. Outer ring '+scale+' NM.');
 }
-function drawTrend(s,g) {
-  const visible=g&&canProject(s)&&!s.orbit&&!s.ground&&!s.turning&&Math.abs(g.closing)>=2;
-  $('trend').dataset.open=visible&&g.closing<0;
+function drawTrend(s,g,trend) {
+  const visible=trend.forecast;
+  $('trend').title=trend.tip+' Click for details.';
+  $('trend').dataset.open=trend.measured&&g.closing<0;
+  $('trend').dataset.measured=trend.measured;
   $('vector').hidden=!visible;
   $('vector').style.display=visible?'':'none';
-  if(!visible){
-    text('trendRate',!g?'No motion data':s.ground?'On ground':s.orbit?'Clockwise orbit':s.turning?'Lead turning':!canProject(s)?'Projection paused':'Steady range');
-    text('trendProjection',s.orbit?s.radius.toFixed(2)+' NM':'');return;
+  if(!trend.measured){
+    text('trendRate',trend.label);
+    text('trendProjection',s.orbit&&Number.isFinite(s.radius)?s.radius.toFixed(2)+' NM':'');return;
   }
   const closing=g.closing>0,ft=Math.round(g.after-g.distance);
-  $('trend').title='How fast the gap between planes changes. ETA is the time to the square.';
   text('trendRate',(closing?'Closing ':'Opening ')+fmt(Math.abs(g.closing))+' ft/s');
+  if(!visible){text('trendProjection','');return}
   text('trendProjection',sign(ft)+' ft / 10 s');
   const end=86+Math.sign(ft)*clamp(Math.abs(ft)/5,17,79);
   const signX=ft<0?-1:1, color=closing?'var(--mint)':'var(--gold)';
@@ -252,32 +254,51 @@ function render(){
   const times=positions.map(sample=>sample.t);
   const smoothing=g&&!live?sampleWindow(g.distance/nm,times,$('samples').disabled?null:clamp(number('samples')||3,3,30),band,s.turning):null;
   band=smoothing?.band;
-  latest={s,p,g,smoothing,hz,blocked,speed};
+  const trend=Formation.rangeTrend(s,g);
+  const trendKey=[live?.selectedKey??picked,mode,s.rate??live?.simRate??1].join('/');
+  const etaKey=[trendKey,p.behind,p.height,p.right,p.maxVs,p.altitude,p.autoVs,routeMode].join('/');
+  const now=performance.now()/1000;
+  if(live){
+    const measured=trendGate.ready(trend.measured,trendKey,now);
+    if(trend.measured&&!measured){
+      trend.measured=false;trend.label='Gap change —';trend.tip='Waiting for steady measurements.';
+    }
+    if(!forecastGate.ready(trend.forecast,trendKey,now)&&trend.forecast){
+      trend.forecast=false;trend.tip='Waiting for steady measurements.';
+    }
+  }
+  latest={s,p,g,smoothing,hz,blocked,speed,trend};
   for(const id of ['target-name','miniName'])$(id).toggleAttribute('data-verbatim',!live||!!live.selectedKey||s.name!=='Select a lead');
   text('target-name',s.name);
   text('target-detail',s.appOnly?'WingMan · In app':[s.type,s.lost?'Signal lost':s.label?'Name only':s.src].filter(Boolean).join(' · '));
   $('presets').disabled=s.orbit;
-  if(!$('app').classList.contains('compact')){draw(s,g,p);drawTrend(s,s.speedIssue?null:g)}
+  if(!$('app').classList.contains('compact')){draw(s,g,p,trend);drawTrend(s,g,trend)}
   const metric=(id,label,value)=>$(id).innerHTML=label+'<b>'+value+'</b>';
   const manualRate=s.rate!=null&&s.rate!==1;
   const back=manualRate?Formation.catchUp(s,g,p,live?live.ownAgl:14000).find(c=>c.rate===s.rate):null;
-  const etaAllowed=g&&!blocked&&!s.orbit&&!s.ahead&&!s.turning;
-  const estimate=manualRate?back?.until:etaAllowed?g.seconds:null;
-  const eta=duration(etaClock.read(estimate,[live?.selectedKey,p.behind,p.height,p.right,p.maxVs,p.altitude,p.autoVs,routeMode,s.rate].join('/'),performance.now()/1000,!!live));
+  const etaAllowed=!!g&&!blocked&&!s.orbit&&!s.ground&&!g.reason;
+  const showEta=live?etaGate.ready(etaAllowed,etaKey,now):etaAllowed;
+  latest.etaSettling=etaAllowed&&!showEta;
+  const estimate=manualRate?back?.until:showEta?g.seconds:null;
+  const eta=duration(etaClock.read(estimate,etaKey,now,!!live));
   text('eta',eta);$('eta').classList.toggle('long',eta.length>5);
   text('etaTitle',manualRate?'1× in':s.orbit?'Orbit':'Slot ETA');
   $('etaTitle').insertAdjacentHTML('beforeend',icon('info'));
   $('distance').innerHTML=g?(g.distance/nm).toFixed(2)+' <small>NM</small>':'—';
-  let timesLine=blocked || g?.reason || '';
+  let timesLine;
   if(manualRate){
     timesLine=back?'To 5 NM before slot':'Return to 1×';
   } else if (s.orbit && !blocked) {
     text('eta','↻');timesLine='Lead '+fmt(s.agl)+' ft AGL';
-  } else if(etaAllowed && !g.reason) {
-    timesLine=g.inPlace?'At the selected position':'Position '+duration(g.horizontal)+'|Height '+(g.planned?'~':'')+duration(g.vertical);
+  } else {
+    const validHeight=g&&!blocked&&!s.ground&&!s.paused&&!s.unavailable&&!s.lost&&g.vertical!=null;
+    const horizontal=showEta||g&&!blocked&&!s.ground&&['Height not closing','Climb paused'].includes(g.reason);
+    latest.horizontal=duration(horizontal?g.horizontal:null);
+    latest.vertical=(validHeight&&g.planned?'~':'')+duration(validHeight?g.vertical:null);
+    timesLine='Position '+latest.horizontal+'|Height '+latest.vertical;
   }
   $('times').replaceChildren(...timesLine.split('|').map(line=>{const el=document.createElement('span');el.textContent=line;return el}));
-  $('times').classList.toggle('warning',!!(blocked||g?.reason&&!s.orbit));
+  $('times').classList.toggle('warning',manualRate&&!back);
   if(g){
     metric('along',s.f>0?'Ahead':'Behind',range(Math.abs(s.f)));
     metric('across',s.r<0?'Left of lead':s.r>0?'Right of lead':'On track',fmt(Math.abs(s.r))+' ft');

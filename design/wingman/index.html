@@ -44,7 +44,7 @@
 </div>
 <main id="app">
   <header>
-    <div class="brand"><img src="../../assets/branding/wingman-48.png" width="25" height="25" alt="" draggable="false">WingMan<button id="version" title="Check for updates">v1.1.13</button></div>
+    <div class="brand"><img src="../../assets/branding/wingman-48.png" width="25" height="25" alt="" draggable="false">WingMan<button id="version" title="Check for updates">v1.1.14</button></div>
     <button id="identity" title="Edit pilot name"><svg><use href="#i-user"/></svg><span id="pilot">Rogier</span><svg class="tiny"><use href="#i-down"/></svg></button>
     <span class="grow"></span>
     <button id="review" title="Flight analysis" aria-label="Flight analysis"><svg viewBox="0 0 24 24"><path d="M3 4v16h18M6 14l4-5 4 3 6-8"/></svg><span class="wide">Flight analysis</span></button>
@@ -108,9 +108,9 @@
               <strong><output id="eta" for="height behind side"></output></strong></button>
           </div>
           <button class="breakdown" id="times" type="button" aria-label="Explain this ETA"></button>
-          <div id="trend"><div><b id="trendRate"></b><span id="trendProjection"></span></div>
+          <button type="button" id="trend" aria-haspopup="dialog"><span><b id="trendRate"></b><span id="trendProjection"></span></span>
             <svg viewBox="0 0 172 15" preserveAspectRatio="none" aria-hidden="true" id="vector"></svg>
-          </div>
+          </button>
           <div class="position"><span id="along"></span><span id="across"></span><span id="altitude"></span></div>
         </div>
       </div>

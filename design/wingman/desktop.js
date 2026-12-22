@@ -1,9 +1,11 @@
 'use strict';
 const etaClock=new Formation.EtaClock();
+const etaGate=new Formation.ReadingGate(),trendGate=new Formation.ReadingGate(),forecastGate=new Formation.ReadingGate();
 const send=(action,value=null)=>window.chrome.webview.postMessage({action,value});
 const safe=value=>{const el=document.createElement('span');el.textContent=value??'—';return el.innerHTML};
 const explain={
-  'Path misses slot':'You will miss the square. Check the time again after the turn.',
+  'Not lined up yet':'At your current speed and direction you would pass beside the square. ETA returns when you line up.',
+  'Route not started':'Start a preview or follow the lead to record the route.',
   'Gap not closing':'The gap is shrinking by less than 2 ft per second or is getting wider. Compare both ground speeds.',
   'Leaving slot':'You are moving away from the square. Check your speed and heading.',
   'Height not closing':'You are still too high or too low. Check the set altitude and climb or descent rate.',
@@ -16,10 +18,6 @@ const explain={
   'Passing through':'You are passing the square at a different speed or angle.',
   'Ahead hold':'The lead is behind you. Check the current guidance status before changing course.'
 };
-function canProject(s){
-  return !s.unknown&&!s.paused&&!s.speedIssue&&!s.routeBuilding&&!s.ahead&&!s.unavailable&&!s.lost&&
-    (!s.rate||s.rate===1)&&Math.hypot(s.vf,s.vr)<750*kt;
-}
 function extras(s,g,p){
   const row=live?live.rows.find(r=>r.key===live.selectedKey):{star:s.src===wing?!!fleet[picked].star:null};
   $('favorite').hidden=row?.star==null;
@@ -35,7 +33,7 @@ function extras(s,g,p){
   const rate=live?live.simRate:s.rate??1;
   text('simRate',rate==null?'—':rate+'×');
   $('simRate').classList.toggle('warn',rate!=null&&rate!==1);
-  $('times').title=(explain[g?.reason]||'How is the arrival time calculated?')+' Click for details.';
+  $('times').title=(latest.etaSettling?'Waiting for steady measurements.':explain[g?.reason]||'How is the arrival time calculated?')+' Click for details.';
   $('etaDetail').title=$('times').title;
   if(s.rate!=null&&s.rate!==1)$('etaDetail').title=$('times').title='Real time to the point where you should return to 1×';
 }
@@ -101,7 +99,7 @@ $('help').onclick=()=>{
   '<p>A flashing message shows a step to take in the cockpit. If following stopped, check the cockpit before you start again.</p>'+
   '<p>Blue is the pilot you follow. Yellow is you. The square is where you want to be (your slot). The open circle shows where you may be in 10 seconds.</p>'+
   '<p>Click <b>ETA</b> to see how long it may take. A missing time does not mean following stopped.</p>'+
-  '<p><b>Path misses slot</b> (Off course) means you will pass beside the square. <b>Gap not closing</b> (No closure) means the gap is shrinking by less than 2 ft per second or is getting wider.</p>'+
+  '<p>Click the gap below the ETA for details. A dash means the estimate is unavailable. Check the status beside the follow button to see who is flying.</p>'+
   '<p>Open <b>Formation</b> and choose <b>Follow route</b> to fly the same turns. Click a slider and use the arrow keys for small changes. Press 0 to centre a slider.</p>'+
   '<p>With WingMan active, press <b>Esc</b> to stop following. Check the autopilot, throttle and climb rate. Their settings stay in place.</p>'+
   '<button class="choice" id="devDetails">About Dev mode</button>');
@@ -141,19 +139,26 @@ function details(){
   show('Flight details · '+s.name,
     pair('Guidance',safe($('phase').textContent))+'<p>'+safe($('why').textContent)+'</p>'+
     (live?.missing737Panel?'<p>WingMan cannot read the 737 panel. For PMDG, enable SDK data sharing and restart MSFS after the flight.</p>':'')+
-    (why?'<p><b>'+safe(why)+'</b> · '+safe(explain[why]||'No reliable slot ETA right now.')+'</p>':'')+
+    (why?'<p><b>'+safe(why)+'</b> · '+safe(explain[why]||'No reliable slot ETA right now.')+'</p>':
+      latest.etaSettling?'<p>Waiting for steady measurements.</p>':'')+
     (s.speedIssue&&s.reportedGs!=null?pair('Lead · reported / calculated',fmt(s.reportedGs)+' / '+fmt(s.gs)+' kt'):'')+
     (g?pair('Ground speed · you / lead',fmt(g.gs)+' / '+(s.unknown?'—':fmt(s.gs))+' kt')+
       pair('True track · you / lead',heading(g.track)+' / '+(s.unknown?'—':heading(s.track)))+
       pair('Height correction',sign(g.dz)+' ft')+
       (s.orbit?pair('Orbit radius',s.radius.toFixed(2)+' NM'):
       (routeMode?pair('Recorded / requested',(live?.routeLength??p.behind).toFixed(2)+' / '+p.behind.toFixed(2)+' NM'):'')+
-      (!s.unknown&&!s.routeBuilding&&!s.paused?pair('Horizontal time to slot',duration(g.horizontal))+pair('Height time',(g.planned?'~':'')+duration(g.vertical)):'')+
+      (!s.unknown&&!s.routeBuilding&&!s.paused?pair('Horizontal time to slot',latest.horizontal)+pair('Height time',latest.vertical):'')+
       '<p>You can change height and distance at the same time. ETA shows the longer time. ~ means WingMan used the planned climb or descent rate. The time settles over 2 seconds and resets when you move the square.</p>'):'')+
     '<button class="choice" id="helpMore">Read flight help</button>');
   $('helpMore').onclick=$('help').onclick;
 }
 $('state').onclick=$('times').onclick=$('etaDetail').onclick=details;
+$('trend').onclick=()=>{
+  const {trend}=latest;
+  show('Range',pair('Guidance',safe($('phase').textContent))+
+    '<p><b>'+safe($('trendRate').textContent)+'</b></p><p>'+safe(trend.tip)+'</p>'+
+    '<p>Closing means the gap is shrinking. Opening means it is growing. The forecast does not control your aircraft.</p>');
+};
 
 
 // Native host. Only this branch subscribes to the WebView message channel.
@@ -258,7 +263,7 @@ function renderDesktop(s,g,p){
     live.holding?'Data hold · Commands paused':live.remembered?'Last known course':
     mode==='observing'?'Read only · '+s.name:wait?'Waiting for '+s.name:pending?live.missing737Panel?'No 737 MCP data':s.routeBuilding?'Recording route':'Preparing to follow':
     busy?(s.orbit?'Circling ':routeMode?'Following route · ':'Following ')+s.name:live.canFollow?'Ready to follow':'Follow off';
-  const why=live.missing737Panel&&live.why==='No 737 MCP data'?'PMDG? Check data sharing.':live.why;
+  const why=live.missing737Panel&&!warning&&!live.pilotAction?'PMDG? Check data sharing.':live.why;
   text('phase',phase);text('why',why);$('state').title=phase+' · '+why;
   $('state').dataset.kind=warning||wait||live.holding||live.remembered||live.missing737Panel?'warn':mode==='active'?'good':'';
   text('sampleReading',live.samples?sampleCount(live.samples)+' · '+live.span.toFixed(1)+' s':'');

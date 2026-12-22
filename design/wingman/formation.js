@@ -70,11 +70,13 @@ const Formation = (() => {
     const planned=auto && measured<50 && projected>=50 && Math.abs(dz)>15;
     const rate=auto ? planned ? projected : Math.min(measured,Math.sign(dz)>0 ? vsCap-leadVs : settings.maxVs+leadVs) : measured;
     const vertical=Math.abs(dz)<=15 ? 0 : rate>=50 ? Math.abs(dz)*60/rate : null;
-    // A tangent passage that cannot reach the slot needs a new course.
-    const miss=horizontal>0 ? Math.hypot(df-horizontal*along,dr-horizontal*cross) : 0;
+    // Closest horizontal pass if both aircraft keep their current motion.
+    // Project on the relative velocity, not on the line to the square.
+    const miss=horizontal>0 ? Math.abs(df*cross-dr*along)/Math.hypot(along,cross) : 0;
     let reason='';
     if (s.lost) reason='Waiting for data';
     else if(s.paused)reason='Simulation paused';
+    else if(s.routePending)reason='Route not started';
     else if(s.routeBuilding)reason='Recording route';
     else if(s.speedIssue)reason='Lead speed mismatch';
     else if(s.unknown)reason='Waiting for track';
@@ -83,14 +85,50 @@ const Formation = (() => {
     else if (s.ahead) reason='Ahead hold';
     else if (s.turning) reason='Lead turning';
     else if (horizontal===null) reason=toSlot<0 ? 'Leaving slot' : 'Gap not closing';
-    else if (miss>Math.max(100,error*.30)) reason='Path misses slot';
+    else if (miss>Math.max(100,error*.30)) reason='Not lined up yet';
     else if (vertical===null) reason=s.climbCap===0 ? 'Climb paused' : 'Height not closing';
     else if (!horizontal && !vertical && (Math.hypot(along,cross)>=2 || Math.abs(vs-leadVs)>100)) reason='Passing through';
     const seconds=reason ? null : Math.max(horizontal,vertical);
     if (!reason && duration(seconds)==='—') reason='Over 24 hours';
-    return {df,dr,dz,distance,error,closing,toSlot,horizontal,vertical,seconds,reason,planned,rate,
+    return {df,dr,dz,distance,error,closing,toSlot,miss,horizontal,vertical,seconds,reason,planned,rate,
       inPlace:seconds===0,track:s.ownTrack??(s.track+Math.atan2(vr,s.gs*kt+vf)/rad+360)%360,
       gs:s.ownGs??Math.hypot(s.gs*kt+vf,vr)/kt,after:Math.hypot(f+10*vf,r+10*vr)};
+  }
+  // Current range rate needs no route or slot. The ten-second forecast
+  // requires more confidence and is independent of flight control.
+  function rangeTrend(s,g) {
+    const unavailable=(label,tip)=>({label,tip,forecast:false,measured:false});
+    if(s.paused)return unavailable('Simulation paused','The simulation is paused. There is no live movement.');
+    if(s.ground)return unavailable('On ground','The distance forecast starts in flight.');
+    if(s.orbit)return unavailable('Clockwise orbit','The circle shows the orbit radius.');
+    if(!g||s.lost)return unavailable('Gap change —','Waiting for fresh positions from both aircraft.');
+    if(s.speedIssue)return unavailable('Gap change —','The two speed readings for the lead disagree. Your own speed can differ.');
+    if(s.unknown||!Number.isFinite(g.closing)||Math.hypot(s.vf,s.vr)>=750*kt)
+      return unavailable('Gap change —','Waiting for reliable speeds and directions.');
+    if(Math.abs(g.closing)<2)return unavailable('Steady range','The gap changes by less than 2 ft per second.');
+    let tip='';
+    if(s.turning)tip='The lead is turning. The 10-second forecast returns on a steady course.';
+    else if(s.routePending)tip='The route has not started. The number shows how fast the gap changes now.';
+    else if(s.routeBuilding)tip='WingMan is recording the route. The number shows how fast the gap changes now.';
+    else if(s.ahead)tip='You are ahead of your position. The number shows how fast the gap changes now.';
+    else if(s.rate!=null&&s.rate!==1)tip='The 10-second forecast needs normal simulation speed (1×).';
+    else if(s.unavailable)tip='The selected height is out of reach. Only the current range rate is shown.';
+    return {measured:true,forecast:!tip,tip:tip||'The arrow shows how much the gap may change in 10 seconds.'};
+  }
+  // Hide unreliable measurements immediately. One good frame cannot make a
+  // missing value blink back on. A deliberate setting change resets the gate.
+  class ReadingGate {
+    ready(valid,key,now) {
+      if(key!==this.key||now<this.last||now-this.last>=2)this.missing=false;
+      this.last=now;this.key=key;
+      if(!valid){this.missing=true;this.since=null;return false}
+      if(this.missing){
+        this.since??=now;
+        if(now-this.since<1)return false;
+        this.missing=false;
+      }
+      return true;
+    }
   }
   function orbitRadius(tas,wind) {
     return ((tas+wind)*1852/3600)**2/(9.80665*Math.tan(20*rad))/1852;
@@ -126,6 +164,6 @@ const Formation = (() => {
         ? [{rate,until}]:[];
     });
   }
-  return {nm,kt,rad,clamp,step,offset,duration,sampleWindow,speedCheck,geometry,orbitRadius,cas,EtaClock,catchUp};
+  return {nm,kt,rad,clamp,step,offset,duration,sampleWindow,speedCheck,geometry,rangeTrend,orbitRadius,cas,EtaClock,ReadingGate,catchUp};
 })();
 if (typeof module !== 'undefined') module.exports=Formation;
