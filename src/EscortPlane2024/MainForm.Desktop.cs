@@ -49,6 +49,8 @@ internal sealed partial class MainForm
     private bool finishedClosing, desktopReady, devMode, routeMode, autoSmooth = true, holdLast, assist;
     private int altitudeCeiling = 45000;
     private string appearance = "system";
+    private static string UiLanguage(string? code) => code is "nl" or "de" or "fr" ? code : "en";
+    private string language = UiLanguage(UserPreferences.Get("Language"));
     private WebView2? desktop;
     private DateTimeOffset nextDesktop;
     private Size normalSize;
@@ -103,10 +105,10 @@ internal sealed partial class MainForm
 
     private async Task SaveReportCopy()
     {
-        using var save = new SaveFileDialog { FileName = "WingMan-report-" + DateTime.Now.ToString("yyyyMMdd-HHmmss") + ".json", Filter = "Diagnostic report|*.json" };
+        using var save = new SaveFileDialog { FileName = "WingMan-report-" + DateTime.Now.ToString("yyyyMMdd-HHmmss") + ".json", Filter = (language switch { "nl" => "Diagnoserapport", "fr" => "Rapport de diagnostic", "de" => "Diagnosebericht", _ => "Diagnostic report" }) + "|*.json" };
         if (save.ShowDialog(this) != DialogResult.OK) return;
         try { await File.WriteAllBytesAsync(save.FileName, devReport.Json()); }
-        catch (Exception ex) { MessageBox.Show(this, ex.Message, "Could not save report"); }
+        catch (Exception ex) { MessageBox.Show(this, ex.Message, language switch { "nl" => "Rapport opslaan mislukt", "fr" => "Échec de l’enregistrement du rapport", "de" => "Bericht konnte nicht gespeichert werden", _ => "Could not save report" }); }
     }
 
     private async Task CaptureDesktop(string path)
@@ -115,13 +117,17 @@ internal sealed partial class MainForm
         foreach (var (suffix, script) in new (string, string)[]{
             ("","document.querySelector('.target-row')?.click();$('behind').value=0.1;saveOptions()"),
             ("-settings","$('theme').value='dark';$('theme').onchange();$('more').click();$('height').value=51;$('side').value=-30;$('observeOnly').click()"),
-            ("-diagnostics","if(!$('dev').checked)$('dev').click();$('devHelp').click()"),
+            ("-language","$('language').click()"),
+            ("-nl","document.querySelector('[data-lang=nl]').click();$('readHelp').click()"),
+            ("-de","$('close').click();$('language').click();document.querySelector('[data-lang=de]').click()"),
+            ("-fr","$('language').click();document.querySelector('[data-lang=fr]').click();$('help').click()"),
+            ("-diagnostics","$('close').click();$('language').click();document.querySelector('[data-lang=en]').click();if(!$('dev').checked)$('dev').click();$('devHelp').click()"),
             ("-analysis","$('close').click();$('review').click()"),
             ("-compact","$('close').click();$('compact').click()")})
         {
             await web.ExecuteScriptAsync(script);
             await Task.Delay(350);
-            var state = await web.ExecuteScriptAsync("JSON.stringify([document.body.className,live?.selectedKey,live?.theme,document.body.scrollWidth,innerWidth])");
+            var state = await web.ExecuteScriptAsync("JSON.stringify([document.body.className,live?.selectedKey,live?.theme,live?.language,document.documentElement.lang,document.body.scrollWidth,innerWidth])");
             log.Write("preview_result", new { suffix, state, height = vertical.Feet, side = lateral.Feet, observeOnly });
             using var stream = File.Create(Path.Combine(Path.GetDirectoryName(path) ?? ".", Path.GetFileNameWithoutExtension(path) + suffix + ".png"));
             await web.CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Png, stream);
@@ -138,6 +144,7 @@ internal sealed partial class MainForm
             .Replace("<body>", "<body class=\"native\">")
             .Replace("<script src=\"formation.js\"></script>", "<script>" + Read("formation.js") + "</script>")
             .Replace("<script src=\"app.js\"></script>", "<script>" + Read("app.js") + "</script>")
+            .Replace("<script src=\"languages.js\"></script>", "<script>" + Read("languages.js") + "</script>")
             .Replace("<script src=\"desktop.js\"></script>", "<script>" + Read("desktop.js") + "</script>");
     }
     private async Task OpenDesktop(Control legacy)
@@ -238,6 +245,12 @@ internal sealed partial class MainForm
         }
         if (action == "stop") { StopRelayFollowing(); return; }
         if (action == "read") { unreadMessages = 0; return; }
+        if (action == "language")
+        {
+            language = UiLanguage(value.GetString());
+            UserPreferences.Put("Language", language);
+            return;
+        }
         if (action == "theme") { appearance = value.GetString() switch { "dark" => "dark", "light" => "light", _ => "system" }; SaveFlightOptions(); return; }
         if (action == "pin") { keepOnTop.Checked = value.GetBoolean(); return; }
         if (Program.DemoMode && action is not ("select" or "settings" or "filter")) return;
@@ -282,7 +295,7 @@ internal sealed partial class MainForm
             case "skip": skippedVersion = offer?.Manifest.Version; offer = null; installAt = null; ShowUpdateIndicator("", ""); break;
             case "install": InstallOffered(); break;
             case "runtime":
-                using (var dialog = new OpenFileDialog { Title = "Select SimConnect.dll", Filter = "SimConnect runtime|SimConnect.dll" })
+                using (var dialog = new OpenFileDialog { Title = language switch { "nl" => "Kies SimConnect.dll", "de" => "SimConnect.dll auswählen", "fr" => "Sélectionner SimConnect.dll", _ => "Select SimConnect.dll" }, Filter = "SimConnect|SimConnect.dll" })
                     if (dialog.ShowDialog(this) == DialogResult.OK) { UserPreferences.Put("SimConnectManualPath", dialog.FileName); Notice("SimConnect", "Runtime selected for next launch."); }
                 break;
         }
@@ -422,7 +435,7 @@ internal sealed partial class MainForm
             remembered = follower.Active && follower.UsingRememberedData,
             plan = plan == null ? null : new { plan.Ias, plan.Mach, plan.MagneticHeading, plan.AltitudeFeet, plan.VerticalSpeedFpm, plan.Limit },
             age = Busy && sim.Focus.Latest is { } sample ? (int?)Math.Max(0, (now - sample.SourceTime).TotalMilliseconds) : null,
-            theme = appearance,
+            theme = appearance, language,
             version = ApplicationUpdates.Version,
             sim = sim.Connected,
             relay = relay.Connected,

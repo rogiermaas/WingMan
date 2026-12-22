@@ -6,6 +6,7 @@
 - An unavailable destination retained data. A fresh connection retried missing receipts. A full test queue paused capture, preserved earlier parts and reported a gap. Turning off sharing purged the queue.
 - Ping tests covered baseline, latency spikes, missing replies, congestion, recovery and parking. Cancelling an upload preserved its part. The relay restored aircraft data omitted from smaller position messages.
 - The loopback relay accepted two compressed parts and the legacy manual report. Import verified both schemas and a 150 ms simulated heading response. An isolated SSH transfer left malformed and conflicting files on the server. Matching files passed readback verification and were removed.
+- English, Dutch, German and French were checked at widths of 922, 640 and 390 pixels. Switching kept the selected pilot and offsets. An offline Windows test on display 2 loaded German from an isolated profile, switched to Dutch, German, French and English and verified the stored language.
 - Go tests and vet, ten instrument tests and responsive interaction checks passed. The Windows preview ran on the second display. The informational dialog has no second consent switch.
 
 An unplanned process exit may interrupt the current batch. Flight behaviour and cockpit mappings still require live aircraft-specific verification.

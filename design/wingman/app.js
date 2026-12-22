@@ -222,6 +222,7 @@ function render(){
   const smoothing=g&&!live?sampleWindow(g.distance/nm,times,$('samples').disabled?null:clamp(number('samples')||3,3,30),band,s.turning):null;
   band=smoothing?.band;
   latest={s,p,g,smoothing,hz,blocked,speed};
+  for(const id of ['target-name','miniName'])$(id).toggleAttribute('data-verbatim',!live||!!live.selectedKey||s.name!=='Select a lead');
   text('target-name',s.name);
   text('target-detail',s.type+' · '+(s.lost?'Signal lost':s.label?'Name only':s.src));
   $('presets').disabled=s.orbit;
@@ -377,10 +378,10 @@ const close=()=>$('dialog').close();
 $('close').onclick=close;
 $('identity').onclick=()=>{
   show('Pilot name','<input id="name" aria-label="Pilot name" type="text" maxlength="24"><p>Renaming stops following and reconnects the relay.</p><button class="primary" id="saveName">Save</button>');
-  $('name').value=$('pilot').textContent;$('name').select();
+  $('name').value=live?.pilot??$('pilot').textContent;$('name').select();
   $('saveName').onclick=()=>{
     const name=$('name').value.trim();if(!name)return;
-    if(name!==$('pilot').textContent){text('pilot',name);setMode('idle','Pilot name changed. Reconnecting.')}
+    if(name!==$('pilot').textContent){$('pilot').toggleAttribute('data-verbatim',true);text('pilot',name);setMode('idle','Pilot name changed. Reconnecting.')}
     close();
   };
   $('name').onkeydown=e=>{if(e.key==='Enter')$('saveName').click()};

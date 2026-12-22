@@ -4,6 +4,8 @@ Install WingMan.msi on Windows 10/11 x64. Start WingMan from the Start menu. It 
 
 An installer or auto-update built with an approved runtime bundle includes the SimConnect DLL. WingMan stages this DLL on startup in a versioned per-user directory. With automatic updates enabled, WingMan also checks weekly for a separately published runtime from the WingMan server. It validates the publisher signature and DLL hash before staging it. A newly staged DLL can be used after restarting WingMan while MSFS stays open.
 
+WingMan starts in English. Open the down arrow and click the flag next to **English**. Choose **English**, **Nederlands**, **Deutsch** or **Français**. The language changes immediately. You can switch while flying without changing your pilot or flight settings. WingMan saves the choice under `HKCU\Software\WingMan\Language`. The offline HTML preview saves its own choice in the browser.
+
 The Windows interface uses Microsoft Edge WebView2. Basic controls remain available if the runtime is missing. In the top bar choose System, Dark or Light. Compact keeps essential status visible and Expand restores the window. The pin keeps WingMan on top.
 
 1. Open **Pilot name**, enter a display name and save. WingMan connects to the relay automatically and reconnects after interruptions. MSFS does not supply the local Xbox gamertag.

@@ -355,3 +355,32 @@ footer #help{border:1px solid var(--line);border-radius:50%;min-width:19px}
 @media(max-width:850px){footer{gap:8px}.system{justify-content:start;column-gap:12px}}
 @media(max-width:730px){.dev{grid-column:1/-1}.system{gap:4px}.trackHead{gap:4px}#target-name{max-width:38%}}
 @media(max-width:510px){.trackHead #presets span{display:none}.trackHead #target-name{max-width:50%}#followers{max-height:36px}}
+
+/* Language names are always shown in their own language. */
+#currentLanguage,#body .langChoice{display:flex;align-items:center;gap:8px}
+#language{justify-content:space-between}
+svg.flag{width:20px;height:12px;stroke:none;fill:none;border-radius:2px;background:white;overflow:hidden;box-shadow:0 0 0 1px #8792a459}
+#body .langChoice{justify-content:flex-start;padding:10px 12px;font-size:13px}
+#body .langChoice[aria-pressed=true]{color:var(--blue);border-color:var(--blue)}
+.langChoice b{margin-left:auto}
+#body .pair>span,#body .pair>b{min-width:0;white-space:normal;overflow-wrap:anywhere}
+#body .pair>b{text-align:right}
+.setting label{white-space:normal}
+.setting>div{flex-shrink:0}
+#trend>div{flex-wrap:wrap}
+@media(min-width:731px){
+ .system{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));column-gap:12px;row-gap:7px}
+ .system .dev{justify-content:flex-start}
+ .system button{white-space:normal}
+ .system label{white-space:normal}
+}
+@media(max-width:730px){#language{grid-column:1/-1}.system label{white-space:normal}}
+@media(max-width:850px){.adjust{flex-wrap:wrap}.adjust .axes{flex-wrap:wrap}footer{flex-wrap:wrap}}
+
+
+@media(max-width:550px){
+ #etaTitle{white-space:normal;line-height:1.15}
+ .stats{gap:3px}
+ #etaDetail{min-width:0}
+ .stats strong{font-size:15px}
+}

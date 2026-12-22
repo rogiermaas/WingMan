@@ -1,5 +1,6 @@
 # WingMan 1.1.11
 
+- English is the default. Open the down arrow, click the flag and choose English, Nederlands, Deutsch or Français. WingMan remembers the language on this PC.
 - **Dev mode · auto-send** is a single switch. Turn it on once to send flight diagnostics to the developer. It stays on through restarts and updates. No lead, exit prompt or separate upload button is required.
 - Existing local-only Dev mode settings from 1.1.10 do not enable automatic sending. Save any current recording before upgrading from 1.1.10.
 - Live traffic takes priority. WingMan pauses uploads when the connection slows down and sends more when you park.

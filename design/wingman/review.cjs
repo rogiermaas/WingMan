@@ -83,6 +83,27 @@ async function main() {
         await input('theme','dark');await capture('dark',970,602);
         await click('more');await capture('expanded',970,795);
         await click('readHelp');assert.match(await evaluate("$('body').textContent"),/You fly.*250 knots.*270°/);await capture('read-only',970,850);await click('close');
+        const snapshot=()=>evaluate("JSON.stringify([$('target-name').textContent,$('side').value,$('height').value,$('behind').value,$('theme').value,mode])");
+        const beforeLanguage=await snapshot();
+        assert.equal(await evaluate('document.documentElement.lang'),'en');
+        for(const [code,label,hint] of [['nl','Volgen','Je vliegt zelf'],['de','Folgen','Du fliegst selbst'],['fr','Suivre','Vous pilotez'],['en','Follow user','You fly']]){
+            await click('language');
+            if(code==='nl')await capture('languages',970,870);
+            await run("document.querySelector('[data-lang="+code+"]').click()");
+            assert.equal(await evaluate('document.documentElement.lang'),code);
+            assert.equal(await evaluate("$('follow').textContent.trim()"),label);
+            assert.equal(await evaluate("localStorage.getItem('WingMan.preview.language')"),code);
+            assert.equal(await snapshot(),beforeLanguage);
+            await click('readHelp');
+            assert.ok((await evaluate("$('body').textContent")).includes(hint));
+            if(code==='nl')await capture('read-only-nl',970,870);
+            await click('close');
+            await capture(code,922,890);
+            await capture(code+'-narrow',640,990);
+            await capture(code+'-phone',390,1000);
+            await input('side',1);await input('side',0);
+            assert.equal(await evaluate("$('follow').textContent.trim()"),label);
+        }
         await capture('expanded-narrow',640,860);
         await capture('phone',390,1000);
         await click('more');await click('follow');await click('compact');await capture('compact',560,240);await click('compact');

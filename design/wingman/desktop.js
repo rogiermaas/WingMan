@@ -208,6 +208,7 @@ function renderDesktop(s,g,p){
   $('connection').classList.toggle('offline',!live.sim);
   $('relay').classList.toggle('offline',!live.relay);
   $('relay').querySelector('span').textContent=!live.relay?'offline':live.rtt==null?'':live.rtt+' ms';
+  $('pilot').toggleAttribute('data-verbatim',!!live.pilot);
   text('pilot',live.pilot||'Pilot name');$('pin').setAttribute('aria-pressed',live.pin);
   $('sharing').checked=live.share;$('private').hidden=live.share;$('followers').hidden=!live.share;
   $('followers').innerHTML='<span>'+(live.followers.length?'Following you':'No followers')+'</span>'+
@@ -225,6 +226,7 @@ function renderDesktop(s,g,p){
   if($('dialog').open&&$('dialog').dataset.review&&performance.now()-lastReview>=1000){$('body').innerHTML=analysis();lastReview=performance.now()}
 }
 function syncDesktop(packet){
+  if(!live)Languages.select(packet.language);
   live=packet;mode=live.mode;
   refreshRecorder();
   const o=live.options;routeMode=o.route;trackUp=o.trackUp;
@@ -289,5 +291,6 @@ function startDesktop(){
   window.chrome.webview.addEventListener('message',e=>syncDesktop(e.data));
   send('ready');
 }
+Languages.init(isNative?code=>send('language',code):null);
 if(isNative)startDesktop();
 else{scenario();if(location.hash==='#update')previewUpdate()}

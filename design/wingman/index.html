@@ -26,19 +26,19 @@
   <symbol id="i-stop" viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" fill="currentColor" rx="2"/></symbol>
   <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-9v.4"/></symbol>
 </defs></svg>
-<div class="demo" lang="nl">
-  <span><i></i> Ontwerp <span class="wide">· Voorbeeldgegevens</span> · Offline</span>
+<div class="demo">
+  <span><i></i> Preview <span class="wide">· Sample data</span> · Offline</span>
   <label>Scenario <select id="scene">
-    <option value="join">Inlopen</option><option value="stable">In formatie</option>
-    <option value="ahead">Voor de lead</option><option value="open">Lead loopt uit</option>
-    <option value="lost">Signaal weg</option><option value="climb">Klim begrensd</option>
-    <option value="orbit">Cirkelen</option><option value="turn">Bocht</option>
-    <option value="ground">Voor vertrek</option><option value="timing">Onregelmatige timing</option>
-    <option value="conflict">Snelheidsconflict</option>
-    <option value="rate">Inhalen op 2×</option><option value="route">Route volgen</option>
+    <option value="join">Closing in</option><option value="stable">In formation</option>
+    <option value="ahead">Ahead of lead</option><option value="open">Lead pulling away</option>
+    <option value="lost">Signal lost</option><option value="climb">Climb limited</option>
+    <option value="orbit">Circling</option><option value="turn">Turning</option>
+    <option value="ground">Before takeoff</option><option value="timing">Irregular timing</option>
+    <option value="conflict">Speed conflict</option>
+    <option value="rate">Catch up at 2×</option><option value="route">Follow route</option>
   </select></label>
-  <button id="returnSignal" hidden>Signaal terug</button>
-  <button id="reset">Herstel</button>
+  <button id="returnSignal" hidden>Restore signal</button>
+  <button id="reset">Reset</button>
 </div>
 <main id="app">
   <header>
@@ -146,6 +146,7 @@
       <div class="setting"><label for="holdLast" title="Continue on estimated lead data for up to 45 seconds. Available with Auto-resume and Route off.">Last course · 45 s</label><input type="checkbox" id="holdLast" disabled></div>
     </section>
     <section class="system">
+      <button id="language" type="button" aria-haspopup="dialog" title="Language" aria-label="Language"><span id="currentLanguage"></span><svg class="tiny"><use href="#i-down"/></svg></button>
       <label><input id="autoUpdate" type="checkbox" checked>Automatic updates</label>
       <div class="dev"><label title="You fly. WingMan shows you which settings to use. It does not move the controls."><input id="observeOnly" type="checkbox">Read only</label><button id="readHelp" title="How to fly yourself" aria-label="About Read only"><svg><use href="#i-info"/></svg></button></div>
       <div class="dev"><label title="Automatically send flight diagnostics to the developer"><input type="checkbox" id="dev">Dev mode · auto-send</label><button id="devHelp" title="What is recorded?" aria-label="About Dev mode"><svg><use href="#i-info"/></svg></button></div>
@@ -172,6 +173,7 @@
 </dialog>
 <script src="formation.js"></script>
 <script src="app.js"></script>
+<script src="languages.js"></script>
 <script src="desktop.js"></script>
 </body>
 </html>
