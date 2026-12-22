@@ -144,6 +144,7 @@ internal sealed partial class MainForm
             {
                 case "welcome":
                     reportKey=message.TryGetProperty("reportKey",out var token)?token.GetString():null;
+                    supportsParts=message.TryGetProperty("diagnosticParts",out var parts) && parts.ValueKind==JsonValueKind.True;
                     if (message.TryGetProperty("pilotId",out var pilotId) && pilotId.GetString() is string me && Guid.TryParseExact(me,"N",out _))
                         UserPreferences.Put("PilotId",me);
                     followerRanges.Clear();
@@ -204,7 +205,7 @@ internal sealed partial class MainForm
                     if (missing == relayLead) SuspendRelayLead("Lead telemetry unavailable", subscriptionLost: false);
                     break;
                 case "disconnected":
-                    reportKey=null; followerRanges.Clear();
+                    reportKey=null; supportsParts=false; followerRanges.Clear();
                     relayTracks.Clear(); members.Clear(); confirmedLead = ""; confirmedShare = false;
                     if (relayLead.Length > 0) SuspendRelayLead("WingMan connection lost", subscriptionLost: true);
                     break;
@@ -223,7 +224,7 @@ internal sealed partial class MainForm
         sim.ShareTelemetry = relay.Connected;
         if (relay.Connected && now >= nextPublish)
         {
-            nextPublish = now.AddMilliseconds(100);
+            nextPublish = now.AddMilliseconds(confirmedShare ? 100 : 500);
             if (sim.Connected && sim.Own is { } ownData && sim.Flight is { } flight && now - ownData.ReceivedAt < TimeSpan.FromSeconds(2)
                 && now - flight.ReceivedAt < TimeSpan.FromSeconds(2) && !sim.Paused && flight.SimRate is 1 or 2 or 4 && ownData.Position.IsValid)
             {
@@ -240,7 +241,7 @@ internal sealed partial class MainForm
                         LimitUtf8(sim.OwnTitle, 160), false, flight.OnGround != 0, flight.SimRate,
                         LimitUtf8(sim.OwnDetails[0] ?? "", 160), LimitUtf8(sim.OwnDetails[1] ?? "", 160), LimitUtf8(sim.OwnDetails[2] ?? "", 160), LimitUtf8(sim.OwnDetails[3] ?? "", 160))
                         { AboveGroundFeet = double.IsFinite(flight.AboveGround) ? flight.AboveGround : null, ThrottlePercent = flight.ThrottlePercent };
-                    if (telemetry.Valid) { relay.Send(new { type = confirmedShare && !accelerated ? "telemetry" : "observer", telemetry }); lastPublished = ownData.ReceivedAt; }
+                    if (telemetry.Valid && relay.Publish(telemetry,confirmedShare && !accelerated)) lastPublished = ownData.ReceivedAt;
                 }
             }
             else if (!sendingUnavailable) { relay.Send(new { type = "unavailable" }); sendingUnavailable = true; }
@@ -337,7 +338,7 @@ internal sealed partial class MainForm
         if(offer==null||closing||updateLaunched)return;
         var update=offer; offer=null; installAt=null;
         try {
-            SaveSettings(); SaveNetworkSettings();
+            SaveSettings(); SaveNetworkSettings(); SaveFlightOptions();
             var resume=new UpdateResume(networkOptions.Server,relay.Room,relayLead,sim.OwnTitle,DateTimeOffset.UtcNow.AddMinutes(10),
                 (sim.Follower.Active||sim.Follower.WaitingForTelemetry)&&relayLead.Length>0){PilotId=pinnedPilot};
             updateDirectory=ApplicationUpdates.Launch(update,RelayClient.ServerUri(networkOptions.Server),resume);

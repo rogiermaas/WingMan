@@ -10,7 +10,13 @@ The Windows interface uses Microsoft Edge WebView2. Basic controls remain availa
 2. Select a live lead within 100 NM. Use **+ Live MSFS** or **+ All MSFS** to include simulator traffic. Scans run every five seconds. The down arrow opens more settings including **Scan MSFS**.
 3. Enable **Followable** to let others choose you. The bar shows followers and their range when data is fresh. On an updated relay, the star beside a pilot saves their installation ID as a favourite. Favourites appear first and survive display-name changes.
 4. Choose **Formation** for a preset or adjust the sliders. **Behind** is in 0.1 NM steps. The sliders move 10 ft at a time through 500 ft and 50 ft at a time up to 2,000 ft on either side. Press 0 on a focused slider to centre it. Zero Behind with lateral offset places you alongside.
-5. Select the axes to manage. Check the aircraft's AP, speed and heading modes, then choose **Follow user**. This requires fresh aircraft data, a compatible cockpit and at least 500 ft AGL at 1×. **Read only** under the down arrow changes the action to **Preview flight** for this session. It requests lead data and shows calculated targets without changing your aircraft. Open the AP indicator to compare the proposal to actual selectors.
+5. Select the axes to manage. Check the aircraft's AP, speed and heading modes, then choose **Follow user**. This requires fresh aircraft data, a compatible cockpit and at least 500 ft AGL at 1×.
+
+### Want to fly yourself?
+
+Open the down arrow and turn on **Read only**. Pick a pilot, click **Preview flight**, then click **AP** at the bottom. WingMan might suggest 250 knots and a heading of 270° (west). You decide what to set. WingMan does not move the controls. This is useful when you want to practise flying next to a friend.
+
+To let WingMan fly, stop the preview, turn off **Read only** and click **Follow user**. Read only resets when you close WingMan. You can use Dev mode without it.
 
 ## Formation and route
 
@@ -62,15 +68,15 @@ WingMan checks for updates every five minutes. With automatic updates enabled, a
 
 **Messages** shows up to 150 recent messages from this session. Compact technical event logs are separate JSONL files under the application's logs directory or the local WingMan data directory. They can contain identifying information. They are never uploaded automatically. WebView2 stores its browser profile under the local WingMan data directory.
 
-**Dev mode** is off by default. Select its information button to see the fields. While enabled it retains at most two hours of numeric measurements in memory. Turning the option off clears them. On normal exit with samples, choose **Send report**, **Save locally** or **Discard**. The report includes the app version, aircraft family, flight measurements, configuration, relative errors, rates, cockpit switch changes, modes, selected values, commands, responses, numeric errors and timing. It excludes names, IDs, coordinates, route points and raw log files. The connected relay must support reports. WingMan prefers ZIP with a JSON fallback. Successful delivery clears the in-memory data. Updates and shutdown do not send reports. The server marks reports for deletion after 14 days.
+### Dev mode
 
-### Recording your cockpit
+Turn on **Dev mode · auto-send** under the down arrow. The switch sends diagnostics to the WingMan developer now and on future flights. It starts off, including on upgrade from 1.1.10. Turn it off to stop sharing and erase unsent data. Already received reports cannot be recalled.
 
-Each pilot enables **Dev mode** on their own computer. Leave **Follow user** off for a passive recording. No target is required. After loading and powering the cockpit, click the information icon next to **Dev mode**. Check **Aircraft**, **Panel data** and the rising sample count. **Receiving** means recent readings are available. It cannot certify every channel. A PMDG 737 needs its NG3 SDK broadcast. An A321 without a recognised vendor can still be checked for Fenix readings without enabling Fenix controls.
+Each pilot records their own cockpit. No lead is required. Open **ⓘ** to check panel reception, queued data or save recent samples. A PMDG 737 needs its NG3 SDK broadcast. Panel reception does not verify control. Try one selector at a time when checking a new aircraft.
 
-Use the cockpit normally. If convenient, change one setting at a time and allow a few seconds between changes. Flight samples are taken once a second. Changes to panel values are sampled separately, usually up to ten times per second. A brief press or an unsupported field may be missed. The report cannot identify the cause of every change.
+WingMan saves a small, compressed part every 10 seconds or sooner. It sends these parts through the official relay. Live traffic comes first. If your connection slows down, uploads wait. They speed up when you park. A private queue under `%LOCALAPPDATA%\WingMan\diagnostic-parts` keeps unconfirmed parts through updates. The limit is 16 MiB including reserved space. If the queue fills, recording pauses and a warning appears. A crash can lose the current unsaved interval. The optional local copy covers up to two hours of recent flight and panel data. It stays on your PC.
 
-For a long flight use **Save a local copy** before the two-hour window rolls over, before an update or before switching aircraft. It keeps recording. Older events may roll off sooner at 90,000 events or 10 MiB. A saved copy stays on your computer. When closing, **Send report** requires a connection to the official relay. If offline, use **Save locally**.
+Reports include the app version, aircraft family, settings, flight and cockpit readings, selected lead motion, timing, responses and faults. A random recording number groups the parts. Reports omit names, pilot IDs, coordinates, IP addresses and raw files. Web access logs record the connection IP separately. The developer collects reports over SSH. Verified imports are removed from the relay. Reports expire after 14 days.
 
 Discovery is public. Followable broadcasts your name and aircraft telemetry (including position and throttle position when available) to nearby WingMan pilots and your selected followers. When Followable is off, your position still goes to the relay to find nearby pilots, but is not forwarded to other pilots. Names are supplied by users and are not verified Xbox identities.
 

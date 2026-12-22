@@ -3,7 +3,9 @@ package main
 import (
 	"archive/zip"
 	"bytes"
+	"compress/gzip"
 	"encoding/json"
+	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
@@ -11,6 +13,91 @@ import (
 	"testing"
 	"time"
 )
+
+func TestParts(t *testing.T) {
+	h := newHub(t.TempDir())
+	h.reports = t.TempDir()
+	p := &peer{send: make(chan any, 8), done: make(chan struct{})}
+	if err := h.join(p, message{Protocol: protocol, PublicRoom: true, ID: strings.Repeat("c", 32), Token: strings.Repeat("d", 64), Name: "Test", Echo: time.Now().UnixMilli()}); err != nil {
+		t.Fatal(err)
+	}
+	welcome := (<-p.send).(map[string]any)
+	if welcome["diagnosticParts"] != true {
+		t.Fatal("missing capability")
+	}
+	v := diagnosticPart{3, "1.1.11", strings.Repeat("c", 32), 0, false, [][]float64{make([]float64, 24)}, [][]float64{}}
+	for i, n := range []int{21, 22, 12, 6} {
+		row := make([]float64, n)
+		row[2] = float64(i + 10)
+		v.Events = append(v.Events, row)
+	}
+	send := func(key string, expected int, custom []byte) {
+		t.Helper()
+		var b bytes.Buffer
+		z := gzip.NewWriter(&b)
+		if custom != nil {
+			z.Write(custom)
+		} else {
+			json.NewEncoder(z).Encode(v)
+		}
+		z.Close()
+		r := httptest.NewRequest("POST", "/v1/diagnostics/parts", &b)
+		r.Header.Set("Authorization", "Bearer "+key)
+		r.Header.Set("Content-Type", "application/gzip")
+		res := httptest.NewRecorder()
+		p.nextPart = time.Time{}
+		h.routes().ServeHTTP(res, r)
+		if res.Code != expected {
+			t.Fatalf("expected %d, got %d", expected, res.Code)
+		}
+		if expected == http.StatusCreated && res.Header().Get("WingMan-Receipt") == "" {
+			t.Fatal("no receipt")
+		}
+	}
+	send("wrong", 403, nil)
+	send(p.reportKey, 400, bytes.Repeat([]byte("1"), maxPart+1))
+	send(p.reportKey, 400, []byte(`{"name":"unwanted"}`))
+	send(p.reportKey, 201, nil)
+	send(p.reportKey, 200, nil)
+	v.Samples[0][1] = 2
+	send(p.reportKey, 409, nil)
+	v.Part = 1
+	v.Session = "../../escape"
+	send(p.reportKey, 400, nil)
+	v.Session = strings.Repeat("c", 32)
+	v.Events[0][2] = 14
+	send(p.reportKey, 400, nil)
+	v.Events = [][]float64{}
+	v.Samples = [][]float64{}
+	v.Final = true
+	send(p.reportKey, 201, nil)
+	if p.reported {
+		t.Fatal("stream consumed manual consent key")
+	}
+	entries, _ := os.ReadDir(h.reports)
+	if len(entries) != 2 {
+		t.Fatal("retry duplicated data")
+	}
+	for _, e := range entries {
+		path := filepath.Join(h.reports, e.Name())
+		f, err := os.Open(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		value, _ := decodePart(f)
+		f.Close()
+		if value == nil || !partName.MatchString(e.Name()) {
+			t.Fatal("bad part")
+		}
+		old := time.Now().Add(-15 * 24 * time.Hour)
+		os.Chtimes(path, old, old)
+	}
+	if err := h.expireReports(); err != nil || h.partBytes != 0 {
+		t.Fatal("part retention")
+	}
+	h.partBytes = partBudget
+	send(p.reportKey, 507, nil)
+}
 
 func TestConsentReport(t *testing.T) {
 	h := newHub(t.TempDir())

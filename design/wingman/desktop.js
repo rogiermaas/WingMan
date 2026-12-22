@@ -3,16 +3,16 @@ const etaClock=new Formation.EtaClock();
 const send=(action,value=null)=>window.chrome.webview.postMessage({action,value});
 const safe=value=>{const el=document.createElement('span');el.textContent=value??'—';return el.innerHTML};
 const explain={
-  'Path misses slot':'Your current path would pass beside the requested position. WingMan recalculates the ETA after the turn.',
-  'Gap not closing':'You are gaining less than 2 ft/s toward the selected position. Check your selected speed and the lead’s ground speed.',
-  'Leaving slot':'You are moving away from the requested position. You can still be closing on the lead itself. Check speed and heading.',
-  'Height not closing':'The vertical gap is not shrinking. Check the altitude selector, vertical mode and climb limits.',
-  'Lead turning':'The lead is turning. A straight-line prediction would be misleading.',
-  'Recording route':'WingMan is collecting the actual track. Guidance waits until the recorded path covers the requested spacing.',
-  'Waiting for track':'The lead has no reliable ground track or speed yet.',
-  'Climb paused':'The climb is limited while airspeed recovers.',
-  'Altitude limit':'The requested altitude exceeds the configured or aircraft limit.',
-  'Passing through':'You are passing the position with different velocities.',
+  'Path misses slot':'You will miss the square. Check the time again after the turn.',
+  'Gap not closing':'The gap is shrinking by less than 2 ft per second or is getting wider. Compare both ground speeds.',
+  'Leaving slot':'You are moving away from the square. Check your speed and heading.',
+  'Height not closing':'You are still too high or too low. Check the set altitude and climb or descent rate.',
+  'Lead turning':'The other pilot is turning. Wait for a new time.',
+  'Recording route':'WingMan needs more of the route before it can keep that distance.',
+  'Waiting for track':'Waiting for the other pilot’s direction and speed.',
+  'Climb paused':'WingMan slows your climb to help you regain speed.',
+  'Altitude limit':'That height is above your limit or the aircraft limit.',
+  'Passing through':'You are passing the square at a different speed or angle.',
   'Ahead hold':'The lead is behind you. Check the current guidance status before changing course.'
 };
 function canProject(s){
@@ -28,7 +28,7 @@ function extras(s,g,p){
   text('slotLabel',s.orbit?'Orbit':routeMode?'Route':'Slot');
   $('observeOnly').disabled=mode!=='idle';
   $('assist').disabled=mode!=='idle'||yes('observeOnly');
-  $('assist').title='On explicit follow, request supported AP, autothrottle arm and V/S modes once. Check active modes in the cockpit.';
+  $('assist').title='When following starts, WingMan can turn on the autopilot, arm the autothrottle and select vertical speed. Check your cockpit.';
   $('holdLast').disabled=yes('autoResume')||routeMode;
   if($('holdLast').disabled)$('holdLast').checked=false;
   const rate=live?live.simRate:s.rate??1;
@@ -52,46 +52,62 @@ $('presets').onclick=()=>{
       $(id).setAttribute('aria-pressed',(id==='pathMode')===routeMode);
       $(id).onclick=()=>{routeMode=id==='pathMode';render();if(live)saveOptions();updatePath()};
     }
-    text('pathInfo',(routeMode?'Follow the lead’s recorded ground track through bends. Behind is distance along that track. Height stays relative to the live lead. Recording starts with Follow user.':'Aim for a position relative to the lead’s current direction.')+
+    text('pathInfo',(routeMode?'Follow the same turns. Behind sets the distance along the route. Height follows the other pilot’s current height.':'Keep your place as the other pilot turns.')+
       (mode!=='idle'?' Stop following to change mode.':''));
   }
   updatePath();
 };
 function refreshRecorder(){
   if(!live||!$('recordedAircraft'))return;
-  const enabled=live.options.dev;
+  const enabled=live.options.dev,auto=live.automaticParts;
   text('recordedAircraft',enabled?live.aircraft:'Dev mode off');
   text('panelData',enabled?(live.panelFresh?'Receiving':'Waiting for panel'):'—');
-  text('reportSize',live.reports+' / '+live.events);
-  text('reportUpload',live.mayReport?'Available on exit':'Unavailable');
+  text('reportSize',live.reports+' / '+live.events+(live.rolling?' · rolling':''));
+  text('reportUpload',live.clearingParts?'Clearing queue':enabled?live.partStatus:'Off');
   $('saveReport').disabled=!enabled||!live.reports;
+  $('queueRow').hidden=!auto;
+  if(auto)text('queueSummary',live.sentParts+' sent · '+live.pendingParts+' waiting · '+live.queuedKiB+' KiB'+
+    (live.pingMs==null?'':' · '+Math.round(live.pingMs)+' ms')+
+    (live.pingPauses?' · '+live.pingPauses+' network pauses':'')+
+    (live.missedRows?' · '+live.missedRows+' missed':''));
 }
 $('devHelp').onclick=()=>{
-  show('Dev mode · Private by default',
+  show('Dev mode',
   (live?pair('Aircraft','<span id="recordedAircraft"></span>')+pair('Panel data','<span id="panelData"></span>')+
-    pair('Samples / events','<span id="reportSize"></span>')+pair('Upload','<span id="reportUpload"></span>')+
-    '<button id="saveReport" type="button">Save a local copy</button>':'<p>This preview never records or sends data.</p>')+
-  '<p>Fly normally. Each pilot records their own cockpit. No target or Follow user required. Receiving means data is arriving, not that control has been verified.</p>'+
-  '<p>Up to two hours in memory. Flight samples once a second, plus panel changes as received. Busy sessions can drop older events. Turning Dev mode off or updating clears the recording.</p>'+
-  '<p>Includes WingMan version, aircraft family, speeds, altitude, heading, configuration, throttle, mode flags, selector and switch changes, relative errors, commanded values, readback, timing and numeric errors.</p>'+
-  '<p>No coordinates, names, pilot IDs, flight path or message files are included. The receiving server can see your network address.</p>'+
-  '<p>On normal exit choose Send report, Save locally or Discard. Upload requires a connected relay and your consent. ZIP or JSON. Server cleanup removes reports after 14 days. Local copies stay with you.</p>');
-  if(live){refreshRecorder();$('saveReport').onclick=()=>send('saveReport')}
+    pair('Local samples / events','<span id="reportSize"></span>')+pair('Sharing','<span id="reportUpload"></span>')+
+    '<div id="queueRow" hidden><p id="queueSummary" role="status"></p></div>':'<p>Preview only. No data leaves this page.</p>')+
+  '<p>Dev mode sends flight data to the developer. It stays on after updates and on your next flight. You can fly alone.</p>'+
+  '<p>Live traffic comes first. If the connection slows down, uploads wait. They speed up when you park.</p>'+
+  '<p>Offline? WingMan saves up to 16 MiB and tries again later. Turning Dev mode off deletes unsent data.</p>'+
+  '<p>Reports leave out names, pilot IDs, GPS positions and IP addresses. The web server logs your connection IP separately. Reports expire after 14 days.</p>'+
+  '<details><summary>What is recorded?</summary><p>App version, aircraft type, settings, flight data, movement of the other plane, delays and errors. WingMan records what it asks your plane to do and how it responds. Each pilot records their own controls. It sends no log files.</p><p>Optional copies cover up to 2 hours of recent samples and stay on your PC.</p></details>'+
+  (live?'<button id="saveReport" class="choice" type="button">Save recent samples locally</button>':''));
+  if(live){
+    refreshRecorder();
+    $('saveReport').onclick=()=>send('saveReport');
+  }
 };
+const readHelp='<p><b>You fly.</b> WingMan shows you which settings to use. It does not move the controls.</p>'+
+  '<p>Use this to practise flying next to a friend.</p><p>Pick a pilot. Click <b>Preview flight</b>, then <b>AP</b> at the bottom. WingMan might suggest 250 knots and a heading of 270° (west). You decide what to set.</p>'+
+  '<p>To let WingMan fly, stop the preview, turn off Read only and click <b>Follow user</b>.</p>'+
+  '<p>Read only resets when you close WingMan. You can use Dev mode without it.</p>';
+$('readHelp').onclick=()=>show('Read only',readHelp);
 $('help').onclick=()=>show('Flight help',
-  '<p><b>Is WingMan following?</b> Check the status beside the blue or red button. An empty ETA only means there is no reliable arrival time. Click the ETA to see why.</p>'+
-  '<p><b>Path misses slot</b> (Off course) · '+explain['Path misses slot']+'</p><p><b>Gap not closing</b> (No closure) · '+explain['Gap not closing']+'</p>'+
-  '<p>Blue marks the lead. Yellow is you. The dashed square is your requested position. A small open circle shows where you may be in 10 real seconds, relative to the lead.</p>'+
-  '<p>Formation lets you switch to the recorded route. Use the sliders or arrow keys for the offsets. Press 0 on a slider to centre it.</p>'+
-  '<p>Escape stops guidance while the main window has focus. It leaves the cockpit selectors and modes as they are. Check AP, A/T and V/S in the cockpit.</p>');
+  '<p><b>Who is flying?</b> Check the status beside the button. In Read only, you fly.</p>'+
+  '<details><summary>How to use Read only</summary>'+readHelp+'</details>'+
+  '<p>Blue is the pilot you follow. Yellow is you. The square is where you want to be (your slot). The open circle shows where you may be in 10 seconds.</p>'+
+  '<p>Click <b>ETA</b> to see how long it may take. A missing time does not mean following stopped.</p>'+
+  '<p><b>Path misses slot</b> (Off course) means you will pass beside the square. <b>Gap not closing</b> (No closure) means the gap is shrinking by less than 2 ft per second or is getting wider.</p>'+
+  '<p>Open <b>Formation</b> and choose <b>Follow route</b> to fly the same turns. Click a slider and use the arrow keys for small changes. Press 0 to centre a slider.</p>'+
+  '<p>With WingMan active, press <b>Esc</b> to stop following. Check the autopilot, throttle and climb rate. Their settings stay in place.</p>');
 $('simRate').onclick=()=>{
   const {s,g,p}=latest;
   const choices=Formation.catchUp(s,g,p,live?live.ownAgl:14000);
   show('Simulation rate · Real time',pair('Current rate',$('simRate').textContent)+
-    '<p>Guidance requires 1×. Changing the rate can stop following. WingMan never changes the simulator clock.</p>'+
-    (choices.length?'<p>Manual catch-up estimates to 5 NM short of your slot. Return to 1× before joining.</p>'+choices.map(c=>pair(c.rate+'× · time to return to 1×',duration(c.until))).join(''):
-    '<p>No accelerated segment suggested. This needs steady, aligned, level flight above 10,000 ft AGL, at least 10 NM to the slot for 2× and 30 NM for 4×.</p>')+
-    '<p>Times use real seconds and assume the lead stays at 1×. A turn, rate change or drift invalidates the estimate.</p>');
+    '<p>Use 1× to follow. Changing the speed of the sim can stop following. WingMan never changes it.</p>'+
+    (choices.length?'<p>Return to 1× at 5 NM from the slot.</p>'+choices.map(c=>pair(c.rate+'× · time to return to 1×',duration(c.until))).join(''):
+    '<p>Stay at 1× for now. To use 2× or 4×, fly straight and level in the same direction, more than 10,000 ft above the ground. You need at least 10 NM to go for 2× or 30 NM for 4×.</p>')+
+    '<p>Times are real minutes and seconds. They assume the other pilot stays at 1× and both planes keep flying straight.</p>');
 };
 function analysis(){
   const a=live?.analysis??{seconds:742,inSlot:512,interruptions:1,stops:0,maxHorizontalFt:1540,maxVerticalFt:370,orbitSeconds:44,routeSeconds:180,trend:[670,574,455,370,230,184,147,84,66,79,158,174,90,58,24,17,28,14]};
@@ -100,14 +116,14 @@ function analysis(){
   return pair(live?'This session':'Example session',duration(a.seconds+a.orbitSeconds))+
     (a.seconds||a.orbitSeconds||a.trend.length?
       pair('In position',duration(a.inSlot)+(a.seconds?' · '+Math.round(100*a.inSlot/a.seconds)+'%':''))+
-      '<p>Within 150 ft horizontally and 50 ft vertically of your selected position, excluding orbits.</p>'+
+      '<p>You are in position when you are within 150 ft of the square and within 50 ft of the chosen height. Time spent circling does not count.</p>'+
       (a.trend.length>1?pair('Horizontal error · recent samples',fmt(a.trend.at(-1))+' ft')+
       '<svg class="graph" viewBox="0 0 320 90" role="img" aria-label="Recent horizontal error, scale 0 to '+top+' feet"><path d="M0 '+(86-150*82/top)+'h320" stroke="var(--live)" stroke-dasharray="4 5"/><polyline stroke="var(--blue)" stroke-width="2" points="'+pts+'"/></svg>':'')+
       pair('Peak horizontal / vertical',fmt(a.maxHorizontalFt)+' / '+fmt(a.maxVerticalFt)+' ft')+
       pair('Following route / orbiting',duration(a.routeSeconds)+' / '+duration(a.orbitSeconds))+
       pair('Interruptions / stops',a.interruptions+' / '+a.stops)+(a.lastStop?pair('Last change',safe(a.lastStop)):''):
-    '<p>Start following to see time in position, errors and interruptions here.</p>')+
-    '<p>Session only. Closing WingMan clears this analysis.</p>';
+    '<p>Follow a lead to see accuracy and interruptions.</p>')+
+    '<p>Cleared on exit.</p>';
 }
 $('review').onclick=()=>{show('Flight analysis',analysis());$('dialog').dataset.review='1'};
 $('dialog').onclose=()=>delete $('dialog').dataset.review;
@@ -124,7 +140,7 @@ function details(){
       (s.orbit?pair('Orbit radius',s.radius.toFixed(2)+' NM'):
       (routeMode?pair('Recorded / requested',(live?.routeLength??p.behind).toFixed(2)+' / '+p.behind.toFixed(2)+' NM'):'')+
       (!s.unknown&&!s.routeBuilding&&!s.paused?pair('Horizontal time to slot',duration(g.horizontal))+pair('Height time',(g.planned?'~':'')+duration(g.vertical)):'')+
-      '<p>ETA uses the longer of both times. ~ marks a planned vertical rate. Times settle over two seconds and reset immediately when the requested position changes. The ETA assumes steady motion.</p>'):'')+
+      '<p>You can change height and distance at the same time. ETA shows the longer time. ~ means WingMan used the planned climb or descent rate. The time settles over 2 seconds and resets when you move the square.</p>'):'')+
     '<button class="choice" id="helpMore">Read flight help</button>');
   $('helpMore').onclick=$('help').onclick;
 }
@@ -175,7 +191,7 @@ function renderDesktop(s,g,p){
   $('follow').disabled=!busy&&(!live.canFollow||!!document.querySelector('input:enabled:invalid'));
   $('follow').dataset.stop=busy;
   $('follow').innerHTML=icon(busy?'stop':'target')+(wait?'Cancel resume':pending?'Cancel':mode==='observing'?'Stop preview':busy?'Stop following':yes('observeOnly')?'Preview flight':'Follow user');
-  $('follow').title=busy?'Stop further commands. Leave selectors unchanged.':live.why;
+  $('follow').title=mode==='observing'?'Stop the preview. You keep flying.':busy?'Stop following. Keep the current cockpit settings.':yes('observeOnly')?'You fly. Click AP to see the suggested settings.':live.why;
   const phase=warning?live.paused?'Simulation paused':'Manual · '+live.simRate+'×':
     live.holding?'Data hold · Commands paused':live.remembered?'Last known course':
     mode==='observing'?'Read only · '+s.name:wait?'Waiting for '+s.name:pending?s.routeBuilding?'Recording route':'Preparing to follow':
@@ -212,6 +228,8 @@ function syncDesktop(packet){
   live=packet;mode=live.mode;
   refreshRecorder();
   const o=live.options;routeMode=o.route;trackUp=o.trackUp;
+  $('devHelp').title=live.automaticParts?'Automatic sharing · '+live.partStatus:'Recording and sharing options';
+  $('devHelp').classList.toggle('sharing',!!live.automaticParts);
   for(const id of optionNumbers)if(document.activeElement!==$(id)&&number(id)!==o[id])$(id).value=o[id];
   for(const id of optionFlags)$(id).checked=o[id];
   $('smoothing').value=o.autoSmooth?'auto':'manual';
@@ -249,19 +267,20 @@ function startDesktop(){
   $('ap').onclick=$('connection').onclick=()=>show('Aircraft & connection',
     pair('Simulator',live.sim?'Connected':'Offline')+pair('Adapter',safe(live.profile))+
     pair('Pilot assistance',yes('assist')?'On request':'Off')+pair('AP master',safe($('ap').textContent))+
-    '<p>'+safe(live.ap)+'</p>'+(live.plan?pair('Proposed IAS / HDG',fmt(live.plan.ias)+' kt / '+heading(live.plan.magneticHeading))+
-      pair('Proposed ALT / V/S',fmt(live.plan.altitudeFeet)+' ft / '+sign(live.plan.verticalSpeedFpm)+' ft/min')+
+    '<p>'+safe(live.ap)+'</p>'+(live.plan?pair('Suggested speed / heading',fmt(live.plan.ias)+' kt / '+heading(live.plan.magneticHeading))+
+      pair('Suggested altitude / V/S',fmt(live.plan.altitudeFeet)+' ft / '+sign(live.plan.verticalSpeedFpm)+' ft/min')+
       '<p>'+safe(live.plan.limit)+'</p>':'')+pair('Relay',safe($('relay').textContent))+
     pair('Lead sample age',live.age==null?'—':live.age+' ms')+
-    '<p>Auto AP / A/T / V/S only requests supported modes when you start following. An armed autothrottle may still need a speed mode. Confirm each mode in the cockpit.</p>');
+    (yes('observeOnly')?'<p><b>Read only.</b> These are suggestions. You decide what to set in the cockpit.</p>':
+    '<p>When following starts, WingMan can turn on the autopilot, arm the autothrottle and select vertical speed. Check all three. You may still need to select speed mode.</p>'));
   $('diagnostics').onclick=()=>show('Traffic diagnostics',pair('Visible aircraft',live.rows.length)+
     pair('Relay',safe($('relay').textContent))+pair('Active history',live.samples+' samples')+pair('Recorded track',live.routeLength.toFixed(2)+' NM')+
-    '<p>Scanning is automatic when MSFS contacts are enabled. A name without a position cannot be followed.</p>');
+    '<p>WingMan looks for nearby planes automatically. It needs a position to follow one.</p>');
   $('redline').onclick=()=>show('Airspeed limits',pair('Active limit',safe(live.source)+' · '+fmt(live.cap)+' kt')+
-    '<p>MSFS supplies the upper limit where available. With manual maximum enabled, the lower of the IAS and pressure-corrected Mach caps wins. Changing either leaves the other intact. Minimum IAS is set separately.</p>');
+    '<p>WingMan uses the speed limit from MSFS when available. In Manual, set knots and Mach separately. WingMan compares them at your air pressure and uses the lower speed. Set minimum speed separately.</p>');
   $('samplesInfo').onclick=()=>show('Position smoothing',pair('Position history',live.samples+' samples · '+live.span.toFixed(1)+' s')+
     pair('Speed from positions',live.speedCheck==null?'—':fmt(live.speedCheck)+' kt')+
-    '<p>At 10 Hz Auto uses 3 samples to 0.5 NM, 5 to 2 NM, 8 to 10 NM and 12 beyond. A turn shortens the history. Lower update rates use fewer samples where possible.</p>');
+    '<p>WingMan uses fewer positions up close to react faster. Farther away, it uses more to smooth out small jumps.</p><p>At 10 updates per second it uses 3 positions up to 0.5 NM, 5 up to 2 NM, 8 up to 10 NM and 12 beyond. It uses fewer in turns or with slower updates.</p>');
   new ResizeObserver(()=>{
     const size={compact:$('app').classList.contains('compact'),height:$('app').offsetHeight};
     const stamp=JSON.stringify(size);

@@ -82,6 +82,7 @@ async function main() {
         await input('theme','light');await capture('',970,602);
         await input('theme','dark');await capture('dark',970,602);
         await click('more');await capture('expanded',970,795);
+        await click('readHelp');assert.match(await evaluate("$('body').textContent"),/You fly.*250 knots.*270°/);await capture('read-only',970,850);await click('close');
         await capture('expanded-narrow',640,860);
         await capture('phone',390,1000);
         await click('more');await click('follow');await click('compact');await capture('compact',560,240);await click('compact');
@@ -94,7 +95,8 @@ async function main() {
         assert.equal(await evaluate("$('slotLabel').textContent"),'Route');
         await click('review');await capture('review',970,640);await click('close');
         await click('help');assert.match(await evaluate("$('body').textContent"),/No closure/);await click('close');
-        await click('devHelp');assert.match(await evaluate("$('body').textContent"),/Discard/);await click('close');
+        await click('devHelp');assert.match(await evaluate("$('body').textContent"),/sends flight data to the developer/);
+        assert.equal(await evaluate("$('body').querySelectorAll('input[type=checkbox]').length"),0);await click('close');
         await input('scene','rate');assert.equal(await evaluate("$('follow').disabled"),true);
         await click('simRate');assert.match(await evaluate("$('body').textContent"),/return to 1×/i);await click('close');
         await input('scene','route');await capture('route',970,620);
@@ -188,7 +190,7 @@ async function verifyControls({evaluate,run,input,click,capture}) {
     await click('toggleList');await capture('focus',740,610);
     await click('toggleList');await click('sharing');assert.ok(await evaluate("$('followers').hidden"));
     await click('sharing');await click('more');await click('autoUpdate');await run('previewUpdate()');
-    assert.ok(await evaluate("$('countdown').hidden"));await click('install');assert.equal(await read('version'),'v1.1.11');
+    assert.ok(await evaluate("$('countdown').hidden"));await click('install');assert.equal(await read('version'),'v1.1.12');
     await input('theme','system');assert.equal(await evaluate('document.documentElement.dataset.tone=== (system.matches?"dark":"light")'),true);
     console.log('Passed preview interaction and alignment checks');
 }

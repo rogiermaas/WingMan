@@ -65,12 +65,8 @@ func normalizeReport(body []byte, kind string) ([]byte, error) {
 	if (v.Schema == 1) != (len(v.Events) == 0) || len(v.Events) > 90000 {
 		return nil, errors.New("invalid event count")
 	}
-	widths := [...]int{0, 15, 33, 36, 11, 21, 14, 9, 5, 21}
-	for _, row := range v.Events {
-		if len(row) < 3 || row[0] < 0 || row[1] < 0 || row[1] > 9 || row[1] != float64(int(row[1])) ||
-			row[2] < 1 || row[2] >= float64(len(widths)) || row[2] != float64(int(row[2])) || len(row) != widths[int(row[2])] {
-			return nil, errors.New("invalid event")
-		}
+	if !validRows(v.Events, 9) {
+		return nil, errors.New("invalid event")
 	}
 	out, err := json.Marshal(v)
 	if len(out) > maxReport {
@@ -78,7 +74,17 @@ func normalizeReport(body []byte, kind string) ([]byte, error) {
 	}
 	return out, err
 }
-func (h *hub) claimReport(key string) *peer {
+func validRows(rows [][]float64, maxKind int) bool {
+	widths := [...]int{0, 15, 33, 36, 11, 21, 14, 9, 5, 21, 21, 22, 12, 6}
+	for _, row := range rows {
+		if len(row) < 3 || row[0] < 0 || row[1] < 0 || row[1] > 9 || row[1] != float64(int(row[1])) ||
+			row[2] < 1 || row[2] > float64(maxKind) || row[2] != float64(int(row[2])) || len(row) != widths[int(row[2])] {
+			return false
+		}
+	}
+	return true
+}
+func (h *hub) claimReport(key string, part bool) *peer {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if len(key) != 40 {
@@ -87,7 +93,14 @@ func (h *hub) claimReport(key string) *peer {
 	for _, r := range h.rooms {
 		for _, m := range r.members {
 			p := m.peer
-			if p != nil && !p.reported && subtle.ConstantTimeCompare([]byte(key), []byte(p.reportKey)) == 1 {
+			if p != nil && (part || !p.reported) && subtle.ConstantTimeCompare([]byte(key), []byte(p.reportKey)) == 1 {
+				if part {
+					if time.Now().Before(p.nextPart) {
+						return nil
+					}
+					p.nextPart = time.Now().Add(400 * time.Millisecond)
+					return p
+				}
 				p.reported = true
 				return p
 			}
@@ -106,23 +119,31 @@ func (h *hub) reportBytes() (int64, error) {
 	if err != nil {
 		return 0, err
 	}
-	var bytes int64
+	var bytes, parts int64
 	for _, entry := range entries {
-		if !reportName.MatchString(entry.Name()) || !entry.Type().IsRegular() {
+		chunk := partName.MatchString(entry.Name())
+		if (!chunk && !reportName.MatchString(entry.Name())) || !entry.Type().IsRegular() {
 			continue
 		}
 		info, err := entry.Info()
+		if os.IsNotExist(err) {
+			continue
+		} // an import finished during enumeration
 		if err != nil {
 			return 0, err
 		}
 		if time.Since(info.ModTime()) > 14*24*time.Hour {
-			if err := os.Remove(filepath.Join(h.reports, entry.Name())); err != nil {
+			if err := os.Remove(filepath.Join(h.reports, entry.Name())); err != nil && !os.IsNotExist(err) {
 				return 0, err
 			}
+		} else if chunk {
+			parts += info.Size() + 4096
 		} else {
 			bytes += info.Size() + 4096
 		}
 	}
+	h.partBytes = parts
+	h.recountAt = time.Now().Add(time.Minute)
 	return bytes, nil
 }
 func (h *hub) saveReport(data []byte) error {
@@ -158,7 +179,7 @@ func (h *hub) acceptReport(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(401)
 		return
 	}
-	p := h.claimReport(strings.TrimPrefix(header, "Bearer "))
+	p := h.claimReport(strings.TrimPrefix(header, "Bearer "), false)
 	if p == nil {
 		w.WriteHeader(403)
 		return

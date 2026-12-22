@@ -121,3 +121,22 @@ Aircraft codes are 0 generic, 1 Boeing 787-10, 2 PMDG 737-800, 3 PMDG 737 NG3, 4
 | 9 | 21 | iniBuilds panel values in AirbusPanel.Ini order in AircraftControls.cs |
 
 Settings bits from low to high are speed, heading, altitude, V/S, route, assist, adaptive smoothing and read only. Axes 1 to 8 mean IAS, Mach, heading, altitude, V/S, AP, A/T and vertical mode. Outcomes are 0 sent, 1 fresh matching readback, 2 timeout, 3 dispatch failure, 4 superseded. Feedback is resolved by the normal control adapter. The extra PMDG [ON_SET subscription](https://docs.flightsimulator.com/msfs2024/html/6_Programming_APIs/SimConnect/API_Reference/Structures_And_Enumerations/SIMCONNECT_CLIENT_DATA_PERIOD.htm) feeds diagnostics only. [Fenix community mappings](https://hubhop.mobiflight.com/aircraft/msfs/fenixsim/a320/autopilot/) are hypotheses for evaluating add-on versions. Zero can also mean an unavailable local variable.
+
+### Automatic diagnostic parts in 1.1.11
+
+The welcome packet advertises `diagnosticParts` only when private report storage is enabled. An opted-in client uses its current report key for `POST /v1/diagnostics/parts`. The legacy one-use manual endpoint still accepts earlier clients. Keep the existing service flags and private directory. No database migration is needed. Roll back by restoring the previous service binary and manifest. New clients queue parts when an older relay lacks the capability.
+
+The client seals a batch after ten seconds, 64 KiB of uncompressed rows or 3,000 rows. The compressed queue has a 16 MiB budget with space reserved for closing. It retries unconfirmed parts after reconnects and restarts. Missing responses back off up to two minutes. A valid receipt must match the random session and nine-digit sequence. The supported endpoint is the official HTTPS service, with localhost available to offline integration tests.
+
+Uploads are paced at about 8 KiB/s in flight and 64 KiB/s after three seconds stationary on the ground with guidance idle. The relay round trip is checked before and during uploads. A live backlog, a gap over 2.5 seconds, a round trip of 180 ms or more, or a rise above the normal median by more than the greater of 40 ms and 60% pauses uploads for at least 15 seconds. Three good replies are required before sending. Active transfers are cancelled and retried with the same part number.
+
+Schema 3 uses gzip JSON with schema, version, session, part, final, samples and events. Numbering starts at zero. A final part may be empty. The relay validates the compressed and uncompressed limits of 256 KiB and normalizes the content before storage. Identical retries return 200, new parts 201 and conflicts 409. Storage budgets are 512 MiB for parts and 100 MiB for legacy files. Rotating older files is never used to make space before expiry.
+
+| Event | Width | Payload after the original three fields |
+| --- | --- | --- |
+| 10 | 21 | Aircraft family index from FlightContext.cs, behind NM, right and above ft, min/max IAS, max Mach and V/S, smoothing count, circling AGL and IAS, manual cap, ceiling, last-course flag, pressure Pa, temperature K, stall speed and effective flap index |
+| 11 | 22 | GS, IAS, V/S, track, true heading, throttle, lead range NM, reported and derived lead GS, lead track, V/S and throttle, desired GS, slot and range opening speed, IAS/Mach caps, remembered and fresh-panel flags |
+| 12 | 12 | Lead sample age, transit and interval in ms, fast feed flag, accepted/rejected counts, active samples, span in seconds and turn flag |
+| 13 | 6 | Gap reason, skipped row count, reserved |
+
+Run `tools/diagnostic-import.py --directory PRIVATE_FOLDER --host SSH_ALIAS` from the developer PC over a trusted SSH connection. The optional `--remove-verified` deletes a remote file only after validation, atomic local storage, readback, digest verification and a second remote check. Use `--expire-reports` on the dedicated developer inbox to enforce the original 14-day window. Schedule every 15 minutes with a single running instance. Keep the inbox, SSH config and output outside the checkout and all public directories. Local analysis distinguishes incomplete sessions and gaps from confirmed responses. Web access logs are separate and may include connection addresses.

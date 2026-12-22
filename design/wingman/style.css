@@ -332,6 +332,9 @@ button.breakdown{padding:0;min-height:16px;font-weight:450;gap:3px;white-space:n
 button.breakdown:hover{background:#ffffff0b;color:var(--cyan)}
 .dev,.pathChoice{display:flex;align-items:center;gap:4px}
 .dev button{min-height:22px;padding:1px;color:var(--blue);background:transparent;border:0}
+.dev button.sharing{color:var(--live)}
+#body summary{font-weight:600;cursor:pointer;color:var(--blue)}
+#body details[open] p{margin-top:5px}
 .pathChoice{background:var(--field);border-radius:8px;padding:3px}
 .pathChoice button{flex:1}
 .pathChoice button[aria-pressed=true]{background:var(--picked);color:var(--blue);opacity:1}

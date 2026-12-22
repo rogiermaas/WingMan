@@ -9,6 +9,40 @@ internal sealed partial class MainForm
     private readonly Dictionary<string, (double Distance, DateTimeOffset Time)> followerRanges = [];
     private readonly FlightReview review = new();
     private readonly DevReport devReport = new();
+    private bool supportsParts, clearingParts;
+    private Task discardParts = Task.CompletedTask;
+    private void StartSharing()
+    {
+        if (!devMode || Program.DemoMode || clearingParts || devReport.Stream != null) return;
+        // The legacy Dev preference is never consent to a network upload.
+        devReport.Stream = new DiagnosticStream(Path.Combine(UserPreferences.DataRoot, "diagnostic-parts"));
+    }
+    private async Task StopSharing()
+    {
+        var stream = devReport.Stream;
+        if (stream == null) return;
+        devReport.Stream = null;
+        clearingParts = true;
+        try { await stream.FinishAsync(discard: true); }
+        catch (Exception) { Notice("Dev mode", "Could not remove queued parts. Check local storage."); }
+        finally { clearingParts = false; if (devMode && !closing) StartSharing(); }
+    }
+    private void TickDiagnostics(DateTimeOffset now)
+    {
+        if (devReport.Stream is not { } stream) return;
+        Uri? uri = null;
+        if (supportsParts && relay.Connected && !string.IsNullOrEmpty(reportKey))
+            try { uri = RelayClient.ServerUri(networkOptions.Server); } catch (ArgumentException) { }
+        bool parked = sim.Connected && !Busy && sim.Flight is { OnGround: not 0 } flight &&
+            sim.Own is { GroundSpeedKnots: >= 0 and < 1 } own && now - own.ReceivedAt < TimeSpan.FromSeconds(2)
+            && now - flight.ReceivedAt < TimeSpan.FromSeconds(2);
+        if (stream.Uploading) relay.MonitorUpload();
+        var priority = relay.Priority.Evaluate(now, parked, stream.Uploading, relay.Backlogged);
+        if (uri != null && stream.Count > 0 && priority != UploadPolicy.Paused) relay.MonitorUpload();
+        stream.Tick(now, uri, reportKey, priority);
+        Notice("Dev queue", stream.Blocked ? "Storage full or unavailable. New measurements paused. Check Dev mode." :
+            stream.Used >= DiagnosticStream.Limit * 3 / 4 ? "Local queue over 75%. Check the relay connection." : "");
+    }
     private readonly ModePreparation preparation = new();
     private HashSet<string> favorites = [];
     private string? pinnedPilot, reportKey, selectedKey, preparing;
@@ -21,7 +55,7 @@ internal sealed partial class MainForm
     private bool desktopCompact;
     private bool observeOnly;
     private bool Busy => sim.Follower.Active || sim.Follower.WaitingForTelemetry || followSelectedAt != null || resumeAfterUpdate != null;
-    private sealed record Options(bool Dev, bool Route, bool Auto, bool Hold, bool Assist, int Ceiling, string Theme, int Circle);
+    internal sealed record Options(bool DevAutoSend, bool Route, bool Auto, bool Hold, bool Assist, int Ceiling, string Theme, int Circle);
     private sealed record Profile(decimal Minimum, decimal Maximum, decimal Mach, decimal Vs, bool Override, int Ceiling);
     private Dictionary<string, Profile> profiles = [];
     private string ProfileKey => sim.OwnTitle.Trim().ToUpperInvariant() + "|" + sim.Follower.Adapter;
@@ -35,7 +69,8 @@ internal sealed partial class MainForm
         favorites = SavedValue<HashSet<string>>("Favourites") ?? [];
         profiles = SavedValue<Dictionary<string, Profile>>("AircraftProfiles") ?? [];
         if (SavedValue<Options>("FlightOptions") is not { } o) return;
-        devMode = o.Dev; routeMode = o.Route; autoSmooth = o.Auto; holdLast = o.Hold; assist = o.Assist;
+        devMode = o.DevAutoSend; routeMode = o.Route; autoSmooth = o.Auto; holdLast = o.Hold; assist = o.Assist;
+        if (devMode) StartSharing();
         altitudeCeiling = Math.Clamp(o.Ceiling, 1000, 45000); appearance = o.Theme;
         if (!circleBelow.Checked) circleHeight.Value = Math.Clamp(o.Circle, 500, 20000);
     }
@@ -66,37 +101,6 @@ internal sealed partial class MainForm
         catch (Exception ex) { StopRelayFollowing(); Notice("Cockpit", ex.Message); return true; }
     }
 
-    private async Task OfferReport()
-    {
-        // Only the explicit Send path below can call the uploader. An update or
-        // operating system shutdown must never imply consent.
-        var send = new TaskDialogButton("Send report") { Enabled = !string.IsNullOrEmpty(reportKey) };
-        var local = new TaskDialogButton("Save locally");
-        var discard = new TaskDialogButton("Discard");
-        var choice = TaskDialog.ShowDialog(this, new TaskDialogPage
-        {
-            Caption = "WingMan · Dev mode",
-            Heading = "Share this session with the WingMan developer?",
-            Text = $"WingMan {ApplicationUpdates.Version} · {devReport.Count} samples · {devReport.Events} events. " +
-                 "Aircraft family, flight data, relative errors, panel switches, mode flags, commands, responses and timing. " +
-                 "No names, pilot IDs, coordinates or route. Server cleanup removes reports after 14 days. " +
-                 "The report is cleared from memory on exit." + (send.Enabled ? "" : "\n\nUpload unavailable on this connection."),
-            Buttons = { send, local, discard },
-            DefaultButton = discard,
-            AllowCancel = true
-        });
-        if (choice == send)
-        {
-            try { await devReport.SendAsync(RelayClient.ServerUri(networkOptions.Server), reportKey, CancellationToken.None); return; }
-            catch (Exception ex)
-            {
-                if (MessageBox.Show(this, ex.Message + "\nSave a local copy instead?", "Report not sent",
-                    MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
-            }
-        }
-        if (choice == local || choice == send) await SaveReportCopy();
-    }
-
     private async Task SaveReportCopy()
     {
         using var save = new SaveFileDialog { FileName = "WingMan-report-" + DateTime.Now.ToString("yyyyMMdd-HHmmss") + ".json", Filter = "Diagnostic report|*.json" };
@@ -111,7 +115,7 @@ internal sealed partial class MainForm
         foreach (var (suffix, script) in new (string, string)[]{
             ("","document.querySelector('.target-row')?.click();$('behind').value=0.1;saveOptions()"),
             ("-settings","$('theme').value='dark';$('theme').onchange();$('more').click();$('height').value=51;$('side').value=-30;$('observeOnly').click()"),
-            ("-diagnostics","$('devHelp').click()"),
+            ("-diagnostics","if(!$('dev').checked)$('dev').click();$('devHelp').click()"),
             ("-analysis","$('close').click();$('review').click()"),
             ("-compact","$('close').click();$('compact').click()")})
         {
@@ -309,7 +313,12 @@ internal sealed partial class MainForm
             holdLast = Flag("holdLast") && !resumeTelemetry.Checked && !routeMode;
             altitudeCeiling = Math.Clamp(Integer("ceiling") / 100 * 100, 1000, 45000);
             devMode = Flag("dev");
-            if (!devMode) { sim.Recorder = null; devReport.Clear(); }
+            if (devMode) StartSharing();
+            else
+            {
+                if (devReport.Stream != null) discardParts = StopSharing();
+                sim.Recorder = null; devReport.Clear();
+            }
         }
         finally { settingsLoading = false; }
         SettingsChanged(); SaveFlightOptions();
@@ -406,7 +415,7 @@ internal sealed partial class MainForm
             ? AircraftSpeedLimits.Ceiling(s, flight, Math.Clamp(ownData.IndicatedSpeedKnots / GuidanceController.Cas(flight.Mach, flight.AmbientPressure), .8, 1.2))
             : (s.MaxIas, "Fallback", false);
         var plan = Busy ? follower.Preview : null;
-        if (phase == "observing") why = follower.DataBlockReason(now) ?? "Read only · No commands sent";
+        if (phase == "observing") why = follower.DataBlockReason(now) ?? "You fly. Click AP to see suggested settings.";
         var packet = new
         {
             holding = follower.Active && follower.Preview == null,
@@ -450,10 +459,19 @@ internal sealed partial class MainForm
             messages = messageHistory.Items.Cast<string>().TakeLast(150).Reverse().ToArray(),
             unread = unreadMessages,
             reports = devReport.Count,
+            automaticParts = devReport.Stream != null,
+            clearingParts,
+            partStatus = Program.DemoMode ? "Offline preview" : networkOptions.Name.Length == 0 ? "Set pilot name to connect" : devReport.Stream?.Status,
+            pendingParts = devReport.Stream?.Count ?? 0,
+            sentParts = devReport.Stream?.Sent ?? 0,
+            queuedKiB = (devReport.Stream?.Used ?? 0) / 1024,
+            missedRows = devReport.Stream?.Skipped ?? 0,
+            pingPauses = relay.Priority.Pauses,
+            pingMs = relay.ClockReady ? (double?)relay.RoundTripMs : null,
+            rolling = devReport.Rolling,
             aircraft = devReport.AircraftName,
             panelFresh = sim.Connected && devReport.FreshPanel(now),
             events = devReport.Events,
-            mayReport = !string.IsNullOrEmpty(reportKey),
             analysis = review.Summary(),
             options = new
             {

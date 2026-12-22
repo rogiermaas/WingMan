@@ -13,6 +13,22 @@ internal static class NetworkTests
         var sample = new RelayTelemetry(1, now.ToUnixTimeMilliseconds(), 0, 52, 5, 10000, 250, 90, 95, 0, "Boeing 787", false, false, 1,
             "Boeing", "B78X", "PH-TEST", "Test livery");
         check(tracks.Accept(id, "Lead", sample, now, now), "Relay accepts fresh GPS telemetry with aircraft details");
+        var full = JsonSerializer.SerializeToUtf8Bytes(new { type = "telemetry", telemetry = sample }, RelayClient.Json);
+        var compactBytes = JsonSerializer.SerializeToUtf8Bytes(new { type = "telemetry", sameAircraft = true, telemetry = RelayClient.Motion(sample) }, RelayClient.Json);
+        check(compactBytes.Length < full.Length && RelayClient.SameAircraft(sample, sample with { GroundSpeedKnots = 222 }) &&
+            !RelayClient.SameAircraft(sample, sample with { Livery = "Different" }), "Compact telemetry omits only stable aircraft details");
+        var priority = new LivePriority();
+        check(priority.Evaluate(now, true, false, false) == UploadPolicy.Paused, "Wait for a live ping baseline");
+        for (int i = 0; i < 4; i++) priority.Pong(now.AddSeconds(i), 22 + i);
+        check(priority.Evaluate(now.AddSeconds(3), true, false, false) == UploadPolicy.Parked, "Faster uploads after three seconds parked");
+        check(priority.Evaluate(now.AddSeconds(3), false, true, false) == UploadPolicy.Flying, "Taxi or flight immediately lowers upload rate");
+        priority.Pong(now.AddSeconds(4), 91);
+        check(priority.Evaluate(now.AddSeconds(4), false, true, false) == UploadPolicy.Paused && priority.Pauses == 1, "Ping jump during upload suspends diagnostics");
+        for (int i = 5; i <= 19; i++) priority.Pong(now.AddSeconds(i), 24);
+        check(priority.Evaluate(now.AddSeconds(19), false, false, false) == UploadPolicy.Flying, "Good pings resume delivery after a quiet period");
+        check(priority.Evaluate(now.AddSeconds(22), false, false, false) == UploadPolicy.Paused, "Missing heartbeat protects live traffic");
+        priority.Reset(); priority.Pong(now, 210);
+        check(priority.Evaluate(now, false, false, false) == UploadPolicy.Paused, "High absolute latency holds uploads");
         var agl = sample with { AboveGroundFeet = 800 };
         check(JsonSerializer.Deserialize<RelayTelemetry>(JsonSerializer.Serialize(agl, RelayClient.Json), RelayClient.Json)?.AboveGroundFeet == 800
             && sample.AboveGroundFeet == null && sample.Valid, "Optional AGL round trips while older telemetry remains compatible");
@@ -110,6 +126,7 @@ internal static class NetworkTests
         var until = DateTimeOffset.UtcNow.AddSeconds(15); var joined = false; var configured = false; long sequence = 0; int received = 0; double maxAge = 0;
         var next = DateTimeOffset.MinValue; var began = DateTimeOffset.UtcNow;
         string? reportKey = null;
+        bool diagnosticParts = false;
         try
         {
             while (DateTimeOffset.UtcNow < until && received < 20)
@@ -120,10 +137,12 @@ internal static class NetworkTests
                 {
                     var type = m.GetProperty("type").GetString();
                     if (type == "welcome" && m.TryGetProperty("reportKey", out var key)) reportKey = key.GetString();
+                    if (type == "welcome" && m.TryGetProperty("diagnosticParts", out var capability)) diagnosticParts = capability.GetBoolean();
                     if (type == "error") throw new Exception(m.ToString());
                     if (type == "telemetry" && follower.ClockReady)
                     {
                         var sample = m.GetProperty("telemetry").Deserialize<RelayTelemetry>(RelayClient.Json)!;
+                        if (sample.Model != "787") throw new IOException("Missing compact aircraft metadata");
                         var time = DateTimeOffset.FromUnixTimeMilliseconds((long)(m.GetProperty("serverTimeMs").GetInt64() - follower.ServerOffsetMs));
                         if (!tracks.Accept(leadId, "Lead test", sample, time, DateTimeOffset.UtcNow)) throw new Exception("Client rejected fresh sample");
                         maxAge = Math.Max(maxAge, (DateTimeOffset.UtcNow - time).TotalMilliseconds); received++;
@@ -134,7 +153,7 @@ internal static class NetworkTests
                 if (lead.Connected && follower.ClockReady && now >= next)
                 {
                     next = now.AddMilliseconds(100); var p = FormationGeometry.Offset(new(52, 5, 10000), 0, 250 * (now - began).TotalSeconds / 3600, 0);
-                    lead.Send(new { type = "telemetry", telemetry = new RelayTelemetry(++sequence, now.ToUnixTimeMilliseconds(), 0, p.Latitude, p.Longitude, 10000, 250, 90, 95, 0, "787", false, false, 1) });
+                    lead.Publish(new RelayTelemetry(++sequence, now.ToUnixTimeMilliseconds(), 0, p.Latitude, p.Longitude, 10000, 250, 90, 95, 0, "787", false, false, 1), true);
                 }
                 await Task.Delay(10);
             }
@@ -143,16 +162,30 @@ internal static class NetworkTests
             {
                 var test = new FollowerTests.Session(began);
                 var report = new DevReport();
-                report.Record(began, test, new FollowerController(test, log), 42);
+                var testFolder = Path.Combine(UserPreferences.DataRoot, "probe-" + Guid.NewGuid().ToString("N"));
+                if (diagnosticParts) report.Stream = new DiagnosticStream(testFolder);
+                var controller = new FollowerController(test, log);
+                report.Record(began, test, controller, 42);
                 report.Identify("FNX_321", false);
                 report.Observe(began, 2, new double[AirbusPanel.FenixTrace.Length]);
                 report.Sent(began, "heading", 90, false);
                 report.Feedback(began.AddMilliseconds(150), new(245, 0, 90, 12000, 0, false, false, true, true, began.AddMilliseconds(120)));
+                if (report.Stream is { } stream)
+                {
+                    stream.Tick(began.AddSeconds(12), RelayClient.ServerUri(server), reportKey);
+                    await stream.Idle;
+                    if (stream.Sent != 1 || stream.Count != 0) throw new IOException("Missing first diagnostic receipt");
+                    report.Record(began.AddSeconds(13), test, controller, 42);
+                    await Task.Delay(550);
+                    await stream.FinishAsync();
+                    if (stream.Sent != 2 || stream.Count != 0) throw new IOException("Closing receipt missing");
+                    Directory.Delete(testFolder);
+                }
                 await report.SendAsync(RelayClient.ServerUri(server), reportKey, CancellationToken.None);
                 localReport = report.Count == 0 && report.Events == 0;
                 if (!localReport) throw new IOException("Sent local test report retained");
             }
-            log.Write("relay_integration_summary", new { passed = received == 20, publicDiscovery, received, maxAge, follower.RoundTripMs, localReport });
+            log.Write("relay_integration_summary", new { passed = received == 20, publicDiscovery, received, maxAge, follower.RoundTripMs, localReport, diagnosticParts });
             return received == 20 ? 0 : 2;
         }
         finally { await lead.StopAsync(); await follower.StopAsync(); }

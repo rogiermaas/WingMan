@@ -54,5 +54,5 @@ with tarfile.open(destination, "w:gz") as archive:
             raise ValueError("Invalid staging path")
         archive.add(path, arcname="wingman-server/" + name, recursive=False, filter=permissions)
 digest = hashlib.file_digest(destination.open("rb"), "sha256").hexdigest()
-destination.with_suffix(destination.suffix + ".sha256").write_text(digest + "  " + destination.name + "\n", encoding="ascii")
+destination.with_suffix(destination.suffix + ".sha256").write_bytes((digest + "  " + destination.name + "\n").encode("ascii"))
 print(destination)

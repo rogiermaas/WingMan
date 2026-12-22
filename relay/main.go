@@ -71,18 +71,19 @@ func (t telemetry) valid() bool {
 }
 
 type message struct {
-	Type       string     `json:"type"`
-	Protocol   int        `json:"protocol"`
-	Create     bool       `json:"create"`
-	PublicRoom bool       `json:"publicRoom"`
-	Room       string     `json:"room"`
-	ID         string     `json:"id"`
-	Token      string     `json:"token"`
-	Name       string     `json:"name"`
-	Share      bool       `json:"share"`
-	Lead       string     `json:"lead"`
-	Telemetry  *telemetry `json:"telemetry"`
-	Echo       int64      `json:"echo"`
+	Type         string     `json:"type"`
+	Protocol     int        `json:"protocol"`
+	Create       bool       `json:"create"`
+	PublicRoom   bool       `json:"publicRoom"`
+	Room         string     `json:"room"`
+	ID           string     `json:"id"`
+	Token        string     `json:"token"`
+	Name         string     `json:"name"`
+	Share        bool       `json:"share"`
+	Lead         string     `json:"lead"`
+	Telemetry    *telemetry `json:"telemetry"`
+	SameAircraft bool       `json:"sameAircraft,omitempty"`
+	Echo         int64      `json:"echo"`
 }
 type member struct {
 	PilotID string `json:"pilotId"`
@@ -102,6 +103,8 @@ type room struct {
 type peer struct {
 	reportKey          string
 	reported           bool
+	nextPart           time.Time
+	aircraft           *telemetry
 	ws                 *websocket.Conn
 	send               chan any
 	room               string
@@ -132,6 +135,8 @@ func (p *peer) enqueue(v any) {
 }
 
 type hub struct {
+	partBytes   int64
+	recountAt   time.Time
 	reports     string
 	reportMu    sync.Mutex
 	mu          sync.Mutex
@@ -260,7 +265,7 @@ func (h *hub) join(p *peer, m message) error {
 		p.reportKey = randomCode() + randomCode()
 	}
 	r.touched = now
-	p.enqueue(map[string]any{"type": "welcome", "protocol": protocol, "room": m.Room, "id": m.ID, "pilotId": v.PilotID, "reportKey": p.reportKey, "serverTimeMs": now.UnixMilli()})
+	p.enqueue(map[string]any{"type": "welcome", "protocol": protocol, "room": m.Room, "id": m.ID, "pilotId": v.PilotID, "reportKey": p.reportKey, "diagnosticParts": h.reports != "", "repeatAircraft": true, "serverTimeMs": now.UnixMilli()})
 	h.rosterChanged(r)
 	return nil
 }
@@ -305,6 +310,26 @@ func (h *hub) configure(p *peer, m message) error {
 }
 func (h *hub) sample(p *peer, t *telemetry) error {
 	return h.positionSample(p, t, false)
+}
+
+// A compact client sends the airframe fields once per change and at least
+// every five seconds. Recipients always get complete protocol 1 samples.
+func (h *hub) publishMotion(p *peer, m message) error {
+	t := m.Telemetry
+	if m.SameAircraft {
+		if p.aircraft == nil || t == nil {
+			return errors.New("Missing aircraft details")
+		}
+		a := p.aircraft
+		t.Model, t.AircraftType, t.AircraftModel, t.Registration, t.Livery = a.Model, a.AircraftType, a.AircraftModel, a.Registration, a.Livery
+	}
+	if err := h.sample(p, t); err != nil {
+		return err
+	}
+	if !m.SameAircraft {
+		p.aircraft = t
+	}
+	return nil
 }
 func (h *hub) positionSample(p *peer, t *telemetry, observer bool) error {
 	if t == nil || !t.valid() {
@@ -490,7 +515,7 @@ func (h *hub) socket(w http.ResponseWriter, r *http.Request) {
 		case "configure":
 			err = h.configure(p, m)
 		case "telemetry":
-			err = h.sample(p, m.Telemetry)
+			err = h.publishMotion(p, m)
 		case "observer":
 			err = h.positionSample(p, m.Telemetry, true)
 		case "unavailable":
@@ -516,6 +541,7 @@ func (h *hub) routes() http.Handler {
 	mux := http.NewServeMux()
 	if h.reports != "" {
 		mux.HandleFunc("POST /v1/diagnostics", h.acceptReport)
+		mux.HandleFunc("POST /v1/diagnostics/parts", h.acceptPart)
 	}
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")

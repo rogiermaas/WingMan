@@ -180,5 +180,115 @@ internal static class FlightFeatureTests
         report.Identify("Airbus livery", false, "A21N");
         check(report.ProbeFenix && AircraftControls.Identify("Airbus livery", false) == AircraftPanel.Standard,
             "A321 model can probe the FCU without enabling a custom command path");
+        Task.Run(() => TestStreaming(check, log)).GetAwaiter().GetResult();
+    }
+
+    private static async Task TestStreaming(Action<bool, string> check, Diagnostics log)
+    {
+        var folder = Directory.CreateTempSubdirectory("WingMan-stream-").FullName;
+        try
+        {
+            var now = DateTimeOffset.UtcNow;
+            var host = new Uri("https://wingman.rogiermaas.nl/");
+            var bad = new Uri("https://example.net/");
+            var ids = new List<string>();
+            bool allowed = false;
+            Task<bool> Send(Uri server, string token, string id, byte[] data, CancellationToken cancel)
+            {
+                ids.Add(id);
+                return Task.FromResult(allowed);
+            }
+            var sim = new Session(now);
+            var controller = new FollowerController(sim, log);
+            controller.Engage(now); controller.Tick(now);
+            var report = new DevReport();
+            report.Record(now, sim, controller, 1);
+            check(report.Stream == null && Directory.GetFiles(folder).Length == 0, "No queue or network activity without an attached stream");
+            var oldOptions = JsonSerializer.Deserialize<MainForm.Options>(
+                """{"Dev":true,"Route":true,"Auto":true,"Hold":false,"Assist":false,"Ceiling":37000,"Theme":"dark","Circle":900}""")!;
+            check(!oldOptions.DevAutoSend && oldOptions.Route && oldOptions.Theme == "dark" && oldOptions.Ceiling == 37000,
+                "The old local-only preference never opts a pilot into automatic uploads");
+            var enabled = oldOptions with { DevAutoSend = true };
+            check(JsonSerializer.Deserialize<MainForm.Options>(JsonSerializer.Serialize(enabled)) == enabled,
+                "A single Dev mode setting persists with flight options on restart");
+            var stream = report.Stream = new DiagnosticStream(folder, sender: Send);
+            now = now.AddSeconds(1); sim.Refresh(now, 1); report.Record(now, sim, controller, 2);
+            stream.Tick(now.AddSeconds(11), bad, "token"); await stream.Idle;
+            var first = Directory.GetFiles(folder).Single();
+            check(stream.Count == 1 && ids.Count == 0 && stream.Used > 0, "Untrusted relay cannot receive queued diagnostics");
+            DiagnosticPart part;
+            using (var file = File.OpenRead(first))
+            using (var gzip = new GZipStream(file, CompressionMode.Decompress))
+                part = JsonSerializer.Deserialize<DiagnosticPart>(gzip, RelayClient.Json)!;
+            check(part.Samples.Length == 1 && part.Samples[0][17] == 2 && part.Events.Any(r => r[2] == 10 && r.Length == 21)
+                && part.Events.Any(r => r[2] == 11 && r.Length == 22) && part.Events.Any(r => r[2] == 12 && r.Length == 12),
+                "Only new rows after consent, with settings, motion and lead timing");
+            stream.Tick(now.AddSeconds(12), host, "key"); await stream.Idle;
+            check(ids.SequenceEqual([part.Receipt]) && File.Exists(first), "Missing receipt retains the exact part");
+            stream.Tick(now.AddSeconds(13), host, "key"); await stream.Idle;
+            check(ids.Count == 1, "Retry delay avoids upload loops");
+            stream.Tick(now.AddSeconds(14), null, null); await stream.Idle;
+            await stream.FinishAsync();
+            check(Directory.GetFiles(folder).Length == 2, "Offline update keeps the unconfirmed part and final marker");
+            allowed = true;
+            stream = new DiagnosticStream(folder, sender: Send);
+            for (int i = 0; i < 2; i++) { stream.Tick(now.AddSeconds(15 + i), host, "new-key"); await stream.Idle; }
+            check(ids.Count == 3 && ids[0] == ids[1] && ids[1] != ids[2] && stream.Count == 0 && Directory.GetFiles(folder).Length == 0,
+                "Restart retries with a new connection and removes only confirmed parts");
+            await stream.FinishAsync();
+            stream = new DiagnosticStream(folder, 16384, Send);
+            for (int i = 0; i < 3; i++)
+            {
+                stream.Add(now, false, [0, 4, 8, 2, 1]);
+                now = now.AddSeconds(11); stream.Tick(now, null, null); await stream.Idle;
+            }
+            stream.Add(now, false, [1, 4, 8, 2, 1]);
+            check(stream.Blocked && stream.Skipped == 1 && stream.Count == 3, "Full queue preserves old data and records dropped rows");
+            await stream.FinishAsync();
+            check(Directory.GetFiles(folder).Length == 4, "Queue headroom preserves the final marker at capacity");
+            stream = new DiagnosticStream(folder, sender: Send);
+            await stream.FinishAsync(discard: true);
+            check(!Directory.EnumerateFiles(folder).Any(), "Withdrawing consent clears queued parts");
+            var began = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            string? interrupted = null;
+            stream = new DiagnosticStream(folder, sender: async (uri, key, id, data, ct) =>
+            {
+                if (interrupted != null) return interrupted == id;
+                interrupted = id;
+                began.TrySetResult();
+                await Task.Delay(TimeSpan.FromSeconds(5), ct);
+                return true;
+            });
+            stream.Add(now, false, [1, 4, 8, 2, 1]);
+            stream.Tick(now.AddSeconds(11), host, "key", UploadPolicy.Flying);
+            await began.Task.WaitAsync(TimeSpan.FromSeconds(3));
+            stream.Tick(now.AddMilliseconds(11100), host, "key", UploadPolicy.Paused);
+            await stream.Idle;
+            check(stream.Count == 1 && stream.Sent == 0 && !stream.Uploading, "Latency pause cancels in-flight POST and retains the part");
+            stream.Tick(now.AddSeconds(28), host, "key", UploadPolicy.Flying);
+            await stream.Idle;
+            check(stream.Sent == 1 && stream.Count == 0, "Identical interrupted part is acknowledged on retry");
+            await stream.FinishAsync(true);
+            stream = new DiagnosticStream(folder, sender: Send);
+            var series = new DevReport { Stream = stream };
+            for (int i = 0; i < 90020; i++)
+            {
+                series.Failure(now.AddMilliseconds(i * 100), 2, false);
+                if (i % 100 == 99) { stream.Tick(now.AddMilliseconds(i * 100), null, null); await stream.Idle; }
+            }
+            await stream.FinishAsync();
+            var total = 0; var parts = 0;
+            foreach (var path in Directory.GetFiles(folder).Order())
+            {
+                using var f = File.OpenRead(path);
+                using var gz = new GZipStream(f, CompressionMode.Decompress);
+                var batch = JsonSerializer.Deserialize<DiagnosticPart>(gz, RelayClient.Json)!;
+                total += batch.Events.Length;
+                if (batch.Part != parts++) throw new Exception("Sequence gap");
+            }
+            check(total == 90020 && series.Rolling && series.Events < 90020 && stream.Skipped == 0,
+                "Long recording survives the two-hour and 90000-event local snapshot limits");
+        }
+        finally { Directory.Delete(folder, true); }
     }
 }

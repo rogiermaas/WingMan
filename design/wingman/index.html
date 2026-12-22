@@ -147,8 +147,8 @@
     </section>
     <section class="system">
       <label><input id="autoUpdate" type="checkbox" checked>Automatic updates</label>
-      <label title="For this session, show guidance without writing to the simulator"><input id="observeOnly" type="checkbox">Read only</label>
-      <div class="dev"><label><input type="checkbox" id="dev">Dev mode</label><button id="devHelp" title="What is recorded?" aria-label="About Dev mode"><svg><use href="#i-info"/></svg></button></div>
+      <div class="dev"><label title="You fly. WingMan shows you which settings to use. It does not move the controls."><input id="observeOnly" type="checkbox">Read only</label><button id="readHelp" title="How to fly yourself" aria-label="About Read only"><svg><use href="#i-info"/></svg></button></div>
+      <div class="dev"><label title="Automatically send flight diagnostics to the developer"><input type="checkbox" id="dev">Dev mode · auto-send</label><button id="devHelp" title="What is recorded?" aria-label="About Dev mode"><svg><use href="#i-info"/></svg></button></div>
       <button id="check">Check for updates</button>
       <button id="scan">Scan MSFS</button>
       <button id="diagnostics">Traffic diagnostics</button>
@@ -163,7 +163,7 @@
     <button id="help" title="Context help" aria-label="Help">?</button>
     <span class="grow"></span>
     <span id="updateActions" hidden><span id="updateText"></span><time id="countdown"></time><button id="install" hidden>Update now</button><button id="skip">Skip for now</button></span>
-    <button id="version" title="Check for updates">v1.1.10</button>
+    <button id="version" title="Check for updates">v1.1.11</button>
   </footer>
 </main>
 <dialog id="dialog" aria-labelledby="dialogTitle">

@@ -15,6 +15,8 @@ internal sealed partial class DevReport
     private string? aircraft;
     private DateTimeOffset lastPanel;
     internal bool ReadOnly { get; set; }
+    internal DiagnosticStream? Stream { get; set; }
+    internal bool Rolling { get; private set; }
     internal int Events => events.Count;
     internal bool ProbeFenix => model is 4 or 5 or 9;
     internal string AircraftName => model switch
@@ -33,7 +35,8 @@ internal sealed partial class DevReport
     internal bool FreshPanel(DateTimeOffset now) => lastPanel != default && now - lastPanel < TimeSpan.FromSeconds(3);
     private void ClearCockpit()
     {
-        bytes = model = serial = 0; aircraft = null; lastPanel = default;
+        bytes = model = serial = 0; aircraft = null; lastPanel = default; Rolling = false;
+        nextMotion = default; lastLead = default; lastSource = default;
         events.Clear(); previous.Clear(); commands.Clear();
     }
     internal void Identify(string title, bool pmdg, string? type = null)
@@ -61,12 +64,14 @@ internal sealed partial class DevReport
         if (started == default) started = now;
         var elapsed = Math.Max(0, Math.Round((now - started).TotalMilliseconds));
         double[] row = [elapsed, model, kind, .. data.Select(Clean)];
+        Stream?.Add(now, false, row);
+        if (kind > 9) return; // Local snapshots retain the published schema 2 layout.
         // Bound both memory and the actual uncompressed upload. Keep the 1 Hz
         // flight series independent so a busy encoder cannot crowd it out.
         var length = JsonSerializer.SerializeToUtf8Bytes(row).Length + 1;
         events.Enqueue((row, length)); bytes += length;
         while (events.Count > 90000 || bytes > MaxEventBytes || events.Peek().Row[0] <= elapsed - 7200000)
-            bytes -= events.Dequeue().Bytes;
+        { Rolling = true; bytes -= events.Dequeue().Bytes; }
     }
     internal void Observe(DateTimeOffset now, int kind, double[] data)
     {

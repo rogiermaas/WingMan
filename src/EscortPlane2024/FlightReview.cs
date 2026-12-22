@@ -57,6 +57,7 @@ internal sealed partial class DevReport
         var native = sim as SimConnectManager;
         Identify(sim.OwnTitle, sim.Pmdg737Identified, native?.OwnDetails[1]);
         Feedback(now, follower.Readback);
+        if (Stream != null) RecordContext(now, sim, follower);
         if (now < next) return;
         if (started == default) started = now;
         next = now.AddSeconds(1);
@@ -82,7 +83,8 @@ internal sealed partial class DevReport
         ];
         for (int i = 0; i < row.Length; i++) row[i] = double.IsFinite(row[i]) ? Math.Round(row[i], 3) : unknown;
         samples.Enqueue(row);
-        while (samples.Count > 7200 || samples.Peek()[0] <= row[0] - 7200) samples.Dequeue();
+        Stream?.Add(now, true, row);
+        while (samples.Count > 7200 || samples.Peek()[0] <= row[0] - 7200) { Rolling = true; samples.Dequeue(); }
     }
     public byte[] Json() => JsonSerializer.SerializeToUtf8Bytes(new ReportEnvelope(2, ApplicationUpdates.Version, samples.ToArray(),
         events.Select(e => e.Row).ToArray()), RelayClient.Json);

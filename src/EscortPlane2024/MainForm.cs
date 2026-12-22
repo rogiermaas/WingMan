@@ -260,9 +260,12 @@ internal sealed partial class MainForm : Form
             log.Write("session_ended",new {summary.Seconds,summary.Interruptions,summary.Stops});
             sim.Follower.Stop("Application closing");
             e.Cancel = true; closing = true; timer.Stop(); runtimeCancellation.Cancel();
-            if (devMode && devReport.Count>0 && !updateLaunched && e.CloseReason == CloseReason.UserClosing)
-                try { await OfferReport(); }
-                catch(Exception ex){log.Write("report_error",new {ex.Message});}
+            if (devReport.Stream != null)
+            {
+                try { await devReport.Stream.FinishAsync(); }
+                catch (Exception ex) { log.Write("report_queue_error",new {error=ex.GetType().Name}); }
+            }
+            await discardParts;
             devReport.Clear();
             var closeRelay = relay.StopAsync();
             while (bridgeBusy || maintaining || readingNameplates || installingRuntime || checkingRuntimeUpdate) await Task.Delay(50);
@@ -481,7 +484,11 @@ internal sealed partial class MainForm : Form
         { nextBridgeRetry = now.AddSeconds(5); _ = ToggleBridge(); }
         sim.ScanPositions = wantTraffic;
         review.Observe(now,sim.Follower.Active,sim.Follower.WaitingForTelemetry,sim.Follower.Preview,sim.Follower.Status);
-        if(devMode)devReport.Record(now,sim,sim.Follower,relay.RoundTripMs);
+        if(devMode)
+        {
+            devReport.Record(now,sim,sim.Follower,relay.RoundTripMs);
+            TickDiagnostics(now);
+        }
         PushDesktop(now);
         if (sim.Connected && wantTraffic && now >= nextScan) { sim.Scan((double)radius.Value); nextScan = now.AddSeconds(5); }
         if (now >= nextUi || wasFollowing != sim.Follower.Active || wasWaiting != sim.Follower.WaitingForTelemetry

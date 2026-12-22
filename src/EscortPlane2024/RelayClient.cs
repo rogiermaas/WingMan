@@ -30,7 +30,14 @@ internal sealed class RelayClient : IDisposable
     internal static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     private CancellationTokenSource? lifetime;
     private Task? runner;
-    private Channel<string>? outgoing;
+    private Channel<byte[]>? outgoing;
+    internal readonly LivePriority Priority = new();
+    private long fastPingUntil;
+    internal void MonitorUpload() => Interlocked.Exchange(ref fastPingUntil, Environment.TickCount64 + 2000);
+    internal bool Backlogged => incoming.Count > 8 || (outgoing?.Reader.Count ?? 0) > 2;
+    private bool compact;
+    private RelayTelemetry? identity;
+    private long nextIdentity;
     private readonly ConcurrentQueue<(string Json, DateTimeOffset At)> incoming = new();
     public string Status { get; private set; } = "Offline";
     public bool Running => lifetime != null;
@@ -62,26 +69,37 @@ internal sealed class RelayClient : IDisposable
         {
             using var ws = new ClientWebSocket();
             using var connection = CancellationTokenSource.CreateLinkedTokenSource(token);
-            var channel = Channel.CreateBounded<string>(64); outgoing = channel;
+            var channel = Channel.CreateBounded<byte[]>(64); outgoing = channel;
             try
             {
                 Status = "Going online...";
                 var uri = new UriBuilder(new Uri(server, "v1/session")) { Scheme = server.Scheme == "https" ? "wss" : "ws" };
                 using (var timeout = CancellationTokenSource.CreateLinkedTokenSource(token))
                 { timeout.CancelAfter(TimeSpan.FromSeconds(8)); await ws.ConnectAsync(uri.Uri, timeout.Token).ConfigureAwait(false); }
-                await Send(ws, new { type = "join", protocol = 1, create, publicRoom = !create && Room == "PUBLIC", room = Room, id = options.Id, token = options.Token,
-                    name = options.Name, share = options.Share, echo = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() }, token).ConfigureAwait(false);
+                await Send(ws, new
+                {
+                    type = "join",
+                    protocol = 1,
+                    create,
+                    publicRoom = !create && Room == "PUBLIC",
+                    room = Room,
+                    id = options.Id,
+                    token = options.Token,
+                    name = options.Name,
+                    share = options.Share,
+                    echo = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()
+                }, token).ConfigureAwait(false);
                 var write = Task.Run(async () =>
                 {
                     await foreach (var json in channel.Reader.ReadAllAsync(connection.Token))
-                        await ws.SendAsync(Encoding.UTF8.GetBytes(json), WebSocketMessageType.Text, true, connection.Token);
+                        await ws.SendAsync(json, WebSocketMessageType.Text, true, connection.Token);
                 }, connection.Token);
                 var heartbeat = Task.Run(async () =>
                 {
                     while (!connection.IsCancellationRequested)
                     {
-                        await channel.Writer.WriteAsync(JsonSerializer.Serialize(new { type = "ping", echo = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() }, Json), connection.Token);
-                        await Task.Delay(1000, connection.Token);
+                        await channel.Writer.WriteAsync(JsonSerializer.SerializeToUtf8Bytes(new { type = "ping", echo = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() }, Json), connection.Token);
+                        await Task.Delay(Environment.TickCount64 < Interlocked.Read(ref fastPingUntil) ? 350 : 1000, connection.Token);
                     }
                 }, connection.Token);
                 try
@@ -127,7 +145,39 @@ internal sealed class RelayClient : IDisposable
     }
     private static Task Send(ClientWebSocket ws, object data, CancellationToken token) => ws.SendAsync(
         Encoding.UTF8.GetBytes(JsonSerializer.Serialize(data, Json)), WebSocketMessageType.Text, true, token);
-    public bool Send(object data) => outgoing?.Writer.TryWrite(JsonSerializer.Serialize(data, Json)) == true;
+    public bool Send(object data) => outgoing?.Writer.TryWrite(JsonSerializer.SerializeToUtf8Bytes(data, Json)) == true;
+    internal static bool SameAircraft(RelayTelemetry a, RelayTelemetry b) =>
+        a.Model == b.Model && a.AircraftType == b.AircraftType && a.AircraftModel == b.AircraftModel &&
+        a.Registration == b.Registration && a.Livery == b.Livery;
+    internal static object Motion(RelayTelemetry t) => new
+    {
+        t.Sequence,
+        t.SampleTimeMs,
+        t.SampleAgeMs,
+        t.Latitude,
+        t.Longitude,
+        t.AltitudeFeet,
+        t.GroundSpeedKnots,
+        t.GroundTrackDegrees,
+        t.HeadingDegrees,
+        t.VerticalSpeedFpm,
+        t.Paused,
+        t.OnGround,
+        t.SimRate,
+        t.AboveGroundFeet,
+        t.ThrottlePercent
+    };
+    internal bool Publish(RelayTelemetry t, bool share)
+    {
+        // Never put stale position frames ahead of current controls or pings.
+        if (outgoing == null || outgoing.Reader.Count > 2) return false;
+        if (!share) return Send(new { type = "observer", telemetry = Motion(t) });
+        if (compact && identity != null && t.SampleTimeMs < nextIdentity && SameAircraft(t, identity))
+            return Send(new { type = "telemetry", sameAircraft = true, telemetry = Motion(t) });
+        if (!Send(new { type = "telemetry", telemetry = t })) return false;
+        identity = t; nextIdentity = t.SampleTimeMs + 5000;
+        return true;
+    }
     public void Drain(Action<JsonElement, DateTimeOffset> accept)
     {
         while (incoming.TryDequeue(out var item))
@@ -135,10 +185,14 @@ internal sealed class RelayClient : IDisposable
             using var doc = JsonDocument.Parse(item.Json); var root = doc.RootElement;
             switch (root.GetProperty("type").GetString())
             {
-                case "welcome": Connected = true; ClockReady = false; bestRtt = double.PositiveInfinity; Status = "Connected"; break;
-                case "disconnected": Connected = false; ClockReady = false; break;
+                case "welcome":
+                    Priority.Reset(); identity = null;
+                    compact = root.TryGetProperty("repeatAircraft", out var flag) && flag.ValueKind == JsonValueKind.True;
+                    Connected = true; ClockReady = false; bestRtt = double.PositiveInfinity; Status = "Connected"; break;
+                case "disconnected": Connected = false; ClockReady = false; Priority.Reset(); identity = null; compact = false; break;
                 case "pong":
                     var rtt = item.At.ToUnixTimeMilliseconds() - root.GetProperty("echo").GetInt64();
+                    Priority.Pong(item.At, rtt);
                     if (rtt is >= 0 and < 2000)
                     {
                         RoundTripMs = rtt;

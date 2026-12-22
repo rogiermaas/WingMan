@@ -1,3 +1,15 @@
+# WingMan 1.1.11 validation
+
+22 December 2026. All flight inputs were synthetic. No live simulator controls were used.
+
+- 384 Windows checks. The old Dev flag stays local. The new single switch persists across restarts. A simulated recording of 90,020 events over 2.5 hours retained every event across numbered parts, including events outside the rolling window.
+- An unavailable destination retained data. A fresh connection retried missing receipts. A full test queue paused capture, preserved earlier parts and reported a gap. Turning off sharing purged the queue.
+- Ping tests covered baseline, latency spikes, missing replies, congestion, recovery and parking. Cancelling an upload preserved its part. The relay restored aircraft data omitted from smaller position messages.
+- The loopback relay accepted two compressed parts and the legacy manual report. Import verified both schemas and a 150 ms simulated heading response. An isolated SSH transfer left malformed and conflicting files on the server. Matching files passed readback verification and were removed.
+- Go tests and vet, ten instrument tests and responsive interaction checks passed. The Windows preview ran on the second display. The informational dialog has no second consent switch.
+
+An unplanned process exit may interrupt the current batch. Flight behaviour and cockpit mappings still require live aircraft-specific verification.
+
 # WingMan 1.1.10 validation
 
 22 December 2026. All flights and diagnostic records for these checks were synthetic. No live simulator controls were used.

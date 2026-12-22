@@ -83,7 +83,7 @@ function drawList(){
     row.innerHTML='<span class="symbol">'+icon('jet')+'</span><span><b>'+(s.star?'★ ':'')+s.name+'</b><small>'+s.type+'</small></span><span><b>'+distance+'</b><small>'+status+'</small></span>';
     row.querySelector('svg').style.transform='rotate('+(s.track||0)+'deg)';
     row.onclick=()=>{
-      if(locked){show('Lead locked','<p>Stop following '+data().name+' before choosing another pilot. This prevents an unintended change of lead.</p>');return}
+      if(locked){show('Lead locked','<p>Stop following '+data().name+' before switching leads.</p>');return}
       if(s.i!==picked) band=undefined;
       picked=s.i;drawList();render();
     };
@@ -157,7 +157,7 @@ function drawTrend(s,g) {
     text('trendProjection',s.orbit?s.radius.toFixed(2)+' NM':'');return;
   }
   const closing=g.closing>0,ft=Math.round(g.after-g.distance);
-  $('trend').title='Rate of change of the distance between aircraft. The ETA uses the requested slot instead.';
+  $('trend').title='How fast the gap between planes changes. ETA is the time to the square.';
   text('trendRate',(closing?'Closing ':'Opening ')+fmt(Math.abs(g.closing))+' ft/s');
   text('trendProjection',sign(ft)+' ft / 10 s');
   const end=86+Math.sign(ft)*clamp(Math.abs(ft)/5,17,79);
@@ -376,7 +376,7 @@ const pair=(label,value)=>'<div class="pair"><span>'+label+'</span><b>'+value+'<
 const close=()=>$('dialog').close();
 $('close').onclick=close;
 $('identity').onclick=()=>{
-  show('Pilot name','<input id="name" aria-label="Pilot name" type="text" maxlength="24"><p>Changing your pilot name stops following and reconnects you to the relay.</p><button class="primary" id="saveName">Save</button>');
+  show('Pilot name','<input id="name" aria-label="Pilot name" type="text" maxlength="24"><p>Renaming stops following and reconnects the relay.</p><button class="primary" id="saveName">Save</button>');
   $('name').value=$('pilot').textContent;$('name').select();
   $('saveName').onclick=()=>{
     const name=$('name').value.trim();if(!name)return;
@@ -423,7 +423,7 @@ $('state').onclick=$('etaDetail').onclick=flightDetails;
 $('samplesInfo').onclick=()=>{
   const active=latest.smoothing,speed=latest.speed;
   show('Position smoothing','<p>Auto at 10 Hz. Range is the distance between aircraft.</p>'+pair('Up to 0.5 NM','3 samples')+pair('0.5–2 NM','5 samples')+pair('2–10 NM','8 samples')+pair('Over 10 NM','12 samples')+
-    '<p>Auto limits history to 1.1 seconds where possible, keeping at least three measurements. A turn shortens the history to at most five. A 10% margin prevents switching back and forth.</p>'+
+    '<p>Auto aims for 1.1 s, minimum 3 samples, maximum 5 in turns. A 10% margin prevents frequent switching.</p>'+
     (active?pair('Position · requested / used',active.requested+' / '+active.count)+
       pair('Speed check',speed.count+' samples · '+speed.span.toFixed(2)+' s')+
       pair('GS from positions',speed.derived==null?'—':speed.derived.toFixed(1)+' kt')+
@@ -433,8 +433,8 @@ $('samplesInfo').onclick=()=>{
 $('redline').onclick=()=>show('Airspeed limits',pair('Active ceiling',latest.p.max+' kt · '+latest.p.source)+
   '<p>MSFS supplies the upper speed limit when available. This example uses a 320 kt redline minus 3 kt. Minimum IAS is a pilot setting. A reliable lower tape limit is not always available.</p>'+
   '<p>Manual maximum uses the lower of your IAS and Mach caps at current pressure. In this example atmosphere, Mach '+number('maxMach').toFixed(2)+' equals about '+fmt(cas(number('maxMach'),73600))+' kt IAS. Changing one cap leaves the other intact.</p>');
-$('circleRule').onclick=()=>show('Circling','<p>At or below '+fmt(number('circleHeight'))+' ft above the ground under the lead, fly a clockwise circle at that height above the same reference. Normal offsets are held for later.</p>'+
-  '<p>Resume above '+fmt(number('circleHeight')+100)+' ft AGL with a valid track and ground speed over 40 kt. Requires WingMan lead height data. This does not account for terrain along your own path.</p>');
+$('circleRule').onclick=()=>show('Circling','<p>At or below '+fmt(number('circleHeight'))+' ft above the ground, the other pilot triggers a clockwise circle. WingMan uses the ground under that plane to set your height.</p>'+
+  '<p>Resume above '+fmt(number('circleHeight')+100)+' ft AGL when the other plane has a clear direction and moves faster than 40 knots. WingMan needs its height above ground (AGL). Watch for hills on your route.</p>');
 $('ap').onclick=$('connection').onclick=()=>{
   const {s}=latest;
   show('Aircraft & connection',pair('Simulator','MSFS 2024 · Demo')+pair('Adapter','Standard SimConnect')+
@@ -448,14 +448,14 @@ $('ap').onclick=$('connection').onclick=()=>{
     '<p>Armed does not confirm active speed control. WingMan leaves AP master and autothrottle to you. Escape stops further commands while the app has focus.</p>');
 };
 $('diagnostics').onclick=()=>show('Traffic diagnostics',pair('List updates','1 Hz')+pair('MSFS scan','Every 5 s')+pair('Lead source',data().src)+pair('Position',latest.g?latest.hz+' Hz':'Unavailable')+
-  '<p>Discovery runs automatically. MSFS contacts can be AI or multiplayer traffic. Contacts with names only cannot be followed.</p>');
-$('locateRuntime').onclick=()=>show('SimConnect','<p>WingMan loads its own client DLL. In the desktop app you can locate a compatible runtime manually. This offline preview does not load a DLL or change any files.</p>');
+  '<p>MSFS auto-scan includes AI and multiplayer. Following needs a position.</p>');
+$('locateRuntime').onclick=()=>show('SimConnect','<p>Select WingMan’s client DLL in the desktop app. This preview loads or changes no files.</p>');
 $('scan').onclick=()=>{
   text('scan','Scanning…');setTimeout(()=>{text('scan','Scan MSFS');writeLog('MSFS scan complete. Two local contacts.');},700);
 };
 function finishUpdate(){
   clearInterval(updateTimer);updateTimer=undefined;
-  $('updateActions').hidden=true;text('version','v1.1.11');writeLog('Update completed in the demo. No files changed.');
+  $('updateActions').hidden=true;text('version','v1.1.12');writeLog('Update completed in the demo. No files changed.');
 }
 function previewUpdate(){
   clearInterval(updateTimer);$('updateActions').hidden=false;
@@ -476,7 +476,7 @@ $('check').onclick=$('version').onclick=()=>{
   text('check','Checking…');$('check').disabled=$('version').disabled=true;
   setTimeout(()=>{
     text('check','Check for updates');$('check').disabled=$('version').disabled=false;
-    if($('version').textContent==='v1.1.11'){writeLog('No updates found.');return}
+    if($('version').textContent==='v1.1.12'){writeLog('No updates found.');return}
     previewUpdate();
   },600);
 };
