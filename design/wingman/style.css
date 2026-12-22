@@ -23,7 +23,9 @@ button,select,input[type=checkbox]{cursor:pointer}
 button{display:inline-flex;align-items:center;justify-content:center;gap:6px;border:0;border-radius:6px;padding:5px 8px;white-space:nowrap;background:transparent;font-weight:550;min-height:28px}
 button:hover,.picker:hover{background:var(--hover);color:var(--blue)}
 button:disabled,select:disabled,input:disabled{opacity:.55;cursor:default}
-button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid #479fe7;outline-offset:2px}
+/* Focus stays on the control after a click. Only keyboard input draws the ring. */
+:where(button,input,select,summary,[tabindex]):focus{outline:none}
+html:not(.pointer) :is(button,input,select,summary,[tabindex]):focus-visible{outline:2px solid #479fe7;outline-offset:2px}
 select,input[type=number],input[type=text]{min-width:0;background:var(--field);border:1px solid var(--line);border-radius:5px;padding:2px 5px;height:27px;font-weight:550}
 input[type=number]{width:65px;font-variant-numeric:tabular-nums}
 input[type=checkbox]{margin:0;accent-color:var(--accent);width:15px;height:15px}
@@ -81,8 +83,8 @@ option{background:var(--panel);color:var(--ink)}
 .filters{display:grid;grid-template-columns:1fr 1.12fr 1.07fr;background:var(--bg);border-radius:6px;padding:3px;margin:0 9px 6px}
 .filters button{min-height:25px;color:var(--sub);font-size:11.5px;line-height:1.2;padding:3px 2px;border-radius:4px}
 .filters button[aria-pressed=true]{background:var(--panel);color:var(--blue);box-shadow:0 1px 3px var(--shade)}
-#traffic{overflow-y:auto;scrollbar-width:thin;height:0;flex:1;min-height:125px}
-.target-row{display:grid;grid-template-columns:23px minmax(0,1fr) max-content;gap:7px;width:100%;border-radius:0;border-top:1px solid var(--rule);padding:0 12px 0 11px;height:43px;text-align:left;line-height:16px}
+#traffic{contain:size;overflow:clip;height:0;flex:1;min-height:125px}
+.target-row{display:grid;grid-template-columns:23px minmax(0,1fr) max-content;gap:7px;width:100%;border-radius:0;border-top:1px solid var(--rule);padding:0 12px 0 11px;height:42px;text-align:left;line-height:16px}
 .target-row .symbol{display:grid;place-items:center;color:var(--live)}
 .target-row[data-kind=msfs] .symbol{color:var(--faint)}
 .target-row svg{width:20px;height:20px}
@@ -340,7 +342,7 @@ dialog>div:first-child{display:flex;align-items:center;justify-content:space-bet
 .native:not(.ready) main{visibility:hidden}
 .native main{max-width:none;border:0;border-radius:0;box-shadow:none;overflow:clip}
 .native header{position:sticky;top:0;z-index:2}
-html:has(.native){scroll-padding-top:46px}
+html:has(.native){overflow:clip}
 .native:not(:has(dialog[open])) header{app-region:drag;-webkit-app-region:drag}
 .native header :is(button,select,label,.windowKeys){app-region:no-drag;-webkit-app-region:no-drag}
 @media(max-width:490px){
@@ -373,8 +375,7 @@ footer .offline i{background:var(--faint)}
 footer #help{border:1px solid var(--line);border-radius:50%;min-width:19px}
 #simRate{padding-inline:4px}
 #simRate.warn{color:var(--warn);font-weight:700;outline:1px solid currentColor}
-#followers{max-height:46px;overflow:auto;min-width:0}
-#followers b{max-width:100%;overflow:hidden}
+#followers{min-width:0}
 #state{grid-template-columns:minmax(0,1fr)}
 .native #app.compact:has(#updateActions:not([hidden])) footer{justify-content:space-between}
 #dialog{overscroll-behavior:contain}
@@ -466,7 +467,7 @@ footer #ap:hover{border-color:var(--blue)}
 .settingName>label,.preferences label{min-width:0;white-space:normal}
 #app .infoButton{width:21px;min-width:21px;min-height:23px;padding:2px;flex:none;border:0;background:transparent;color:var(--sub)}
 #app .infoButton svg{width:14px;height:14px}
-#app .infoButton:hover,#app .infoButton:focus-visible{background:var(--picked);color:var(--blue)}
+#app .infoButton:hover,html:not(.pointer) #app .infoButton:focus-visible{background:var(--picked);color:var(--blue)}
 #app #devHelp.sharing{color:var(--live)}
 .noTips .infoButton,.noTips #etaTitle svg,.noTips #quickInfo{display:none!important}
 #quickInfo{position:fixed;z-index:5;gap:5px;border:1px solid var(--line);box-shadow:0 2px 6px var(--shade);background:var(--panel);color:var(--ink);font-size:12px;max-width:92vw;white-space:normal}
@@ -494,4 +495,155 @@ footer #ap:hover{border-color:var(--blue)}
 @media(max-width:510px){
  .actions .withInfo{grid-area:2/1}
  .compact .actions .withInfo{display:none}
+}
+
+/* Window layout, paged lists and short work areas */
+#views{display:flex;align-items:center;margin-left:4px;background:var(--bg);border:1px solid var(--line);border-radius:7px;padding:2px;gap:1px}
+#views button{width:30px;min-height:25px;padding:0;border-radius:4px}
+#views button[aria-pressed=true]{color:var(--blue);background:var(--picked)}
+#views svg{width:16px;height:16px}
+#app.narrow #columns{grid-template-columns:1fr}
+.narrow:not(.browsing) #aircraft,.narrow.browsing #tracking{display:none}
+.narrow #traffic{max-height:none}
+.narrow .sharebar{gap:9px;padding-inline:10px}
+.narrow #followers{display:flex;gap:9px;max-height:none}
+.narrow #followers:has(b)>span{display:none}
+.narrow #followers>span{max-width:none}
+.narrow #toggleList{background:var(--picked);color:var(--blue);padding-inline:9px}
+.narrow #toggleList span{display:inline}
+.narrow #columns{margin:7px 7px 0}
+.narrow #presets span{display:inline}
+.narrow .instrument{grid-template-columns:minmax(0,1.58fr) minmax(194px,1fr)}
+.narrow .scope{padding-inline:9px 5px}
+.narrow .readout{padding-inline:12px}
+.narrow .stats strong{font-size:20px}
+.narrow .actions{display:flex;font-size:12px;gap:8px;min-height:56px;padding:7px 9px}
+#app.narrow #follow{min-width:119px;padding-inline:8px}
+.narrow #more{width:31px;height:31px}
+.narrow #limits{display:none}
+.narrow #identity{display:flex}
+.narrow .trackHead{padding-inline:11px}
+.narrow .height input{width:194px}
+.narrow .position,.narrow .adjust label,.narrow #trend b{font-size:12px}
+.narrow .breakdown,.narrow #trend span{font-size:11.5px}
+#app.narrow .listTitle{height:40px}
+.narrow #aircraft{min-height:333px}
+#app:is(.narrow,.compact) :is(#review,#messages,#pin){padding-inline:4px}
+#app:is(.narrow,.compact) header .wide{display:none!important}
+#app:is(.narrow,.compact) header{padding-left:9px;gap:2px}
+#app:is(.narrow,.compact) .windowKeys{margin-left:3px}
+#app:is(.narrow,.compact) .windowKeys button{width:33px}
+#app:is(.narrow,.compact) #views button{width:26px}
+#app:is(.narrow,.compact) .picker{padding:0 3px}
+#app:is(.narrow,.compact) #messages{position:relative}
+#app:is(.narrow,.compact) #unread{position:absolute;top:-2px;right:-5px;padding:0 3px;font-size:10px;background:var(--accent);color:white;line-height:14px;border-radius:6px}
+#app:is(.narrow,.compact) .picker svg{display:none}
+#app:is(.narrow,.compact) #views{margin-left:2px}
+#app:is(.narrow,.compact) header .brand{gap:5px;margin-right:0}
+#app:is(.narrow,.compact) header .brand img{width:20px;height:20px}
+#app.narrow #identity{max-width:110px;padding-inline:2px}
+#app.narrow #identity svg{width:14px}
+#app.narrow #identity .tiny{display:none}
+#app.compact .actions{display:flex}
+#app.compact .actions .withInfo{display:flex}
+#app.compact .actions{gap:7px}
+#app.compact #resumeLabel{display:flex}
+#app.compact #miniHeight{display:inline}
+#app.compact #miniName{max-width:38%}
+#app.compact .actions #follow{min-width:116px}
+#views{flex:none}
+#views button:focus-visible{outline-offset:0}
+#app.narrow #followers{font-size:11.5px}
+#app.narrow .windowKeys{margin-left:1px}
+#app.narrow .adjust{padding-inline:9px}
+#app.narrow.browsing #aircraft{display:flex}
+#app.narrow .target-row{grid-template-columns:22px minmax(0,1fr) max-content;gap:8px}
+#app.narrow .target-row .symbol{display:grid}
+#app.narrow #count{display:inline}
+#app.narrow .filters{margin-inline:9px;padding:3px}
+#app.narrow .filters button{font-size:11.5px}
+#followers{overflow:clip;flex-wrap:nowrap;white-space:nowrap;max-height:none}
+#followers>*{flex:none}
+#followers b{overflow:visible;max-width:none}
+#moreFollowers{background:var(--picked);color:var(--blue);font-size:12px;min-height:24px;padding:2px 6px}
+#toggleList,.sharebar>.withInfo{flex-shrink:0}
+.pages{display:flex;align-items:center;justify-content:center;gap:2px;font-size:11px;color:var(--sub);white-space:nowrap}
+.pages button{padding:1px;min-width:22px;min-height:25px;color:var(--blue)}
+.pages button:first-child svg{transform:rotate(180deg)}
+.pages svg{width:13px;height:13px}
+.pages button:disabled{color:var(--sub)}
+#dialogPages{border-top:1px solid var(--rule);margin-top:10px;padding-top:7px;gap:14px}
+#dialogPages button{width:44px;background:var(--field)}
+#dialog{width:min(450px,94vw);max-height:none;overflow:clip}
+#dialogTitle{overflow-wrap:anywhere}
+#body .otherPage{display:none!important}
+#settingsNav{display:none}
+/* The tallest tab sets the height. Switching pages never moves the footer. */
+#advanced.tabbed{grid-template-columns:minmax(0,1fr);padding-top:0}
+#advanced.tabbed>section:not(.selected){visibility:hidden}
+#advanced.tabbed>section{grid-area:2/1;border:none;padding:8px 14px;min-width:0}
+#advanced.tabbed #settingsNav{display:flex;grid-area:1/1;gap:4px;padding:5px;border-bottom:1px solid var(--rule)}
+#settingsNav button{flex:1;min-width:0;font-size:12px;color:var(--sub);padding:4px 5px}
+#settingsNav button[aria-pressed=true]{color:var(--blue);background:var(--picked)}
+#advanced.tabbed h3{font-size:0;line-height:0;margin:0;justify-content:end}
+#advanced.tabbed h3 small:not(:empty){margin-bottom:3px}
+#advanced.tabbed .setting{font-size:12px;min-height:33px}
+#advanced.tabbed .preferences,#advanced.tabbed .tools{grid-template-columns:repeat(2,minmax(0,1fr))}
+#advanced.tabbed .preferences .withInfo{grid-column:auto}
+#advanced.tabbed .preferences .withInfo:has(#language){grid-column:1/-1}
+#advanced.tabbed .system .withInfo{font-size:12px}
+#advanced.tabbed .system button{font-size:12px}
+.native{overflow:clip}
+.native #columns{height:calc(333px + var(--growth,0px));grid-template-rows:minmax(0,1fr)}
+.native .scope{grid-template-rows:minmax(0,1fr) 32px}
+.native .height input{width:calc(194px + var(--growth,0px))}
+.native .instrument,.native .scope,.native #aircraft{min-height:0}
+.native .trackHead,.native .adjust{flex-shrink:0}
+.native .readout{margin-block:10px;gap:4px}
+.native #app.compact #pilotGuide{flex-wrap:wrap}
+.native #app.compact #guideValues{min-width:305px}
+@media(max-width:890px){
+  header .wide{display:none!important}
+  .listTitle{gap:2px;padding-inline:6px}
+  .listTitle h2{font-size:13px}
+  .listTitle #count{margin-left:1px}
+  .pages button{min-width:18px}
+}
+@media(max-width:730px){
+  #views button{width:25px}
+  .listTitle #count{display:none}
+  .listTitle{flex-wrap:wrap;height:auto;min-height:40px}
+  #app.narrow .listTitle{flex-wrap:nowrap}
+  #app.narrow .listTitle h2{font-size:14px}
+}
+@media(max-width:610px){
+  .narrow .actions .withInfo{flex-shrink:0}
+  #app.narrow #identity{gap:3px}
+  #app.narrow #target-name{max-width:40%}
+  #app.compact .actions{gap:6px}
+  header .picker svg{display:none}
+  header button{padding-inline:3px}
+  #app.narrow .brand,#app.compact .brand{font-size:15px}
+}
+@media(max-width:510px){
+  #app.compact #views button,#views button{width:21px}
+  #app.compact header #version{display:none}
+  #app.compact .windowKeys button{width:32px}
+  #app.compact .windowKeys{flex:none}
+  #views{margin:0;padding:1px}
+  .windowKeys button{width:28px}
+  #app.compact .actions .withInfo{display:none}
+  #app:not(.narrow) #traffic{max-height:126px}
+  #app.narrow #identity{display:none}
+  #app.narrow .instrument{grid-template-columns:minmax(0,1fr) 150px}
+  .narrow .stats strong{font-size:15px}
+}
+body:not(.native) main.narrow{max-width:564px}
+body:not(.native) main.compact{max-width:518px}
+@media(max-width:475px){
+  header .brand{display:none}
+  #app.compact .picker{padding:0}
+  #app.compact header{padding-left:3px;gap:0}
+  .windowKeys{margin-left:0}
+  header .grow{min-width:0}
 }

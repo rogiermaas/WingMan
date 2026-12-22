@@ -54,8 +54,6 @@ internal sealed partial class MainForm
     private bool showTips = UserPreferences.Get("ShowTips") != "0";
     private WebView2? desktop;
     private DateTimeOffset nextDesktop;
-    private Size normalSize;
-    private bool desktopCompact;
     private bool observeOnly { get => sim.Follower.PilotOnly; set => sim.Follower.SetPilotOnly(value); }
     private bool Busy => sim.Follower.Active || sim.Follower.WaitingForTelemetry || followSelectedAt != null || resumeAfterUpdate != null;
     internal sealed record Options(bool DevAutoSend, bool Route, bool Auto, bool Hold, bool Assist, int Ceiling, string Theme, int Circle);
@@ -151,8 +149,29 @@ internal sealed partial class MainForm
             var before = await web.ExecuteScriptAsync("({...viewState(),tips:yes('showTips')})");
             if (testView == "expand") await web.ExecuteScriptAsync("$('more').click();$('showTips').click();$('toggleList').click()");
             if (testView == "compact") await web.ExecuteScriptAsync("$('compact').click()");
+            if (testView == "resize")
+            {
+                foreach (string id in new[] { "fullView", "compact", "narrowView" })
+                {
+                    await web.ExecuteScriptAsync($"$('{id}').click()");
+                    await Task.Delay(350);
+                    OnResizeBegin(EventArgs.Empty);
+                    Size = new Size(140, 80);
+                    OnResizeEnd(EventArgs.Empty);
+                    await Task.Delay(400);
+                    if (Size != MinimumSize) throw new InvalidOperationException("Window minimum not enforced for " + id);
+                    await VerifyViewport("minimum " + id);
+                    OnResizeBegin(EventArgs.Empty);
+                    Size = MinimumSize + new Size(90, 90);
+                    OnResizeEnd(EventArgs.Empty);
+                    await Task.Delay(400);
+                    await VerifyViewport("larger " + id);
+                }
+                await web.ExecuteScriptAsync("$('more').click();$('settingsNav').lastElementChild.click()");
+            }
             await Task.Delay(500);
             var after = await web.ExecuteScriptAsync("({...viewState(),tips:yes('showTips')})");
+            await VerifyViewport(testView);
             log.Write("preview_layout", new { before, after, Left, Top, Width, Height, DeviceDpi, Screen.FromControl(this).DeviceName });
             using var image = File.Create(path);
             await web.CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Png, image);
@@ -162,7 +181,10 @@ internal sealed partial class MainForm
             ("","document.querySelector('.target-row')?.click();$('behind').value=0.1;saveOptions()"),
             ("-pinned","if(!live.pin)$('pin').click()"),
             ("-presence","if(live.pin)$('pin').click();document.querySelector('[data-key=\"demo:app\"]')?.click()"),
-            ("-settings","document.querySelector('[data-key=\"demo:relay\"]')?.click();$('theme').value='dark';$('theme').onchange();$('more').click();$('height').value=51;$('side').value=-30;$('observeOnly').click()"),
+            ("-narrow","document.querySelector('[data-key=\"demo:relay\"]')?.click();$('narrowView').click()"),
+            ("-pilots","$('toggleList').click()"),
+            ("-narrow-options","$('toggleList').click();$('more').click()"),
+            ("-settings","$('more').click();$('fullView').click();document.querySelector('[data-key=\"demo:relay\"]')?.click();$('theme').value='dark';$('theme').onchange();$('more').click();$('height').value=51;$('side').value=-30;$('observeOnly').click()"),
             ("-language","$('language').click()"),
             ("-nl","document.querySelector('[data-lang=nl]').click();$('readHelp').click()"),
             ("-smoothing-nl","$('close').click();$('samplesInfo').click()"),
@@ -186,11 +208,33 @@ internal sealed partial class MainForm
                 if (WindowPinning.IsTopmost(Handle) != pinned || (shown == "true") != pinned)
                     throw new InvalidOperationException("Pin indicator and Windows topmost state disagree");
             }
+            await VerifyViewport(suffix);
             var state = await web.ExecuteScriptAsync("JSON.stringify([document.body.className,live?.selectedKey,live?.theme,live?.language,document.documentElement.lang,document.body.scrollWidth,innerWidth])");
             log.Write("preview_result", new { suffix, state, height = vertical.Feet, side = lateral.Feet, observeOnly });
             using var stream = File.Create(Path.Combine(Path.GetDirectoryName(path) ?? ".", Path.GetFileNameWithoutExtension(path) + suffix + ".png"));
             await web.CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Png, stream);
         }
+    }
+
+    private async Task VerifyViewport(string view)
+    {
+        const string visible = """
+            (() => {
+              const root=document.documentElement;
+              const bounds=$('dialog').getBoundingClientRect();
+              window.scrollTo(0,100);
+              return !scrollY && root.scrollHeight<=innerHeight+1 && root.scrollWidth<=innerWidth+1 &&
+                document.querySelector('footer').getBoundingClientRect().bottom<=innerHeight+1 &&
+                bounds.top>=-1 && bounds.bottom<=innerHeight+1 &&
+                ['traffic','tracking','aircraft'].every(id=>!$(id).offsetHeight||$(id).scrollHeight<=$(id).clientHeight+1);
+            })()
+            """;
+        for (int i = 0; i < 10; i++)
+        {
+            if (await desktop!.CoreWebView2.ExecuteScriptAsync(visible) == "true") return;
+            await Task.Delay(100);
+        }
+        throw new InvalidOperationException($"Content exceeds the window in {view} at {ClientSize}");
     }
 
     private static string Page()
@@ -205,13 +249,16 @@ internal sealed partial class MainForm
             .Replace("<script src=\"app.js\"></script>", "<script>" + Read("app.js") + "</script>")
             .Replace("<script src=\"languages.js\"></script>", "<script>" + Read("languages.js") + "</script>")
             .Replace("<script src=\"hints.js\"></script>", "<script>" + Read("hints.js") + "</script>")
+            .Replace("<script src=\"layout.js\"></script>", "<script>" + Read("layout.js") + "</script>")
             .Replace("<script src=\"desktop.js\"></script>", "<script>" + Read("desktop.js") + "</script>");
     }
     private async Task OpenDesktop(Control legacy)
     {
         void BasicControls()
         {
-            desktopReady = false; installAt = null;
+            desktopReady = receivedLayout = false; installAt = null;
+            MaximumSize = Size.Empty;
+            MinimumSize = new(650, 485);
             UpdateStyles();
             if (desktop != null) desktop.Visible = false;
             legacy.Visible = footer.Visible = true;
@@ -260,16 +307,7 @@ internal sealed partial class MainForm
                         desktopReady = true;
                         UpdateStyles();
                         legacy.Visible = footer.Visible = compactPanel.Visible = false;
-                        var scale = DeviceDpi / 96d;
-                        var work = Screen.FromControl(this).WorkingArea;
-                        int preferredWidth = Math.Clamp(savedWindow?.NormalWidth ?? 922, 640, 4096);
-                        var normal = new Size(Math.Min(work.Width - 24, (int)(preferredWidth * scale)),
-                            Math.Min(work.Height - 60, (int)(530 * scale)));
-                        desktopCompact = savedWindow?.Compact == true;
-                        MinimumSize = desktopCompact ? new(500, 180) : new(640, 450);
-                        if (desktopCompact) normalSize = normal;
-                        ClientSize = desktopCompact ? new((int)(510 * scale), (int)(180 * scale)) : normal;
-                        if (savedWindow != null) Location = savedWindow.Position(work, Size, DeviceDpi);
+                        StartWindowLayout();
                         desktop.Visible = true; desktop.BringToFront();
                         if (offer != null && automaticUpdates.Checked) installAt = DateTimeOffset.UtcNow.AddSeconds(60);
                         if (!Program.DemoMode && multiplayerFilter.Value != 0) SearchMsfsAircraft();
@@ -294,33 +332,7 @@ internal sealed partial class MainForm
     {
         if (action == "minimize") { WindowState = FormWindowState.Minimized; return; }
         if (action == "closeWindow") { BeginInvoke(Close); return; }
-        if (action == "size")
-        {
-            bool small = value.GetProperty("compact").GetBoolean();
-            desktopExpanded = value.GetProperty("expanded").GetBoolean();
-            listHidden = value.GetProperty("listHidden").GetBoolean();
-            if (small != desktopCompact)
-            {
-                if (small) { normalSize = ClientSize; MinimumSize = new(500, 180); }
-                else MinimumSize = new(640, 450);
-                desktopCompact = small;
-            }
-            if (WindowState == FormWindowState.Normal)
-            {
-                var factor = DeviceDpi / 96d;
-                var w = small ? 510 * factor : Math.Max(640 * factor, normalSize.Width > 0 ? normalSize.Width : ClientSize.Width);
-                var work = Screen.FromControl(this).WorkingArea;
-                var h = Math.Min(work.Height - 60, Math.Clamp(value.GetProperty("height").GetInt32(), 145, 1400) * factor);
-                var size = new Size(Math.Min(work.Width - 24, (int)Math.Ceiling(w)), (int)Math.Ceiling(h));
-                if (ClientSize != size) ClientSize = size;
-                var location = !receivedLayout && savedWindow != null ? savedWindow.Position(work, Size, DeviceDpi)
-                    : WindowLayout.Fit(work, Size, Location);
-                if (Location != location) Location = location;
-                if (!small) normalSize = Size.Empty;
-            }
-            receivedLayout = true;
-            return;
-        }
+        if (action == "size") { ReceiveWindowLayout(value); return; }
         if (action == "stop") { StopRelayFollowing(); return; }
         if (action == "read") { unreadMessages = 0; return; }
         if (action == "showTips")
@@ -547,8 +559,9 @@ internal sealed partial class MainForm
             theme = appearance, language, showTips,
             view = !receivedLayout && savedWindow != null ? new
             {
-                compact = savedWindow.Compact, expanded = savedWindow.Expanded, listHidden = savedWindow.ListHidden
+                compact = savedWindow.Compact, narrow = savedWindow.Narrow, tab = savedWindow.Tab, expanded = savedWindow.Expanded, listHidden = savedWindow.ListHidden
             } : null,
+            workHeight = (int)(Screen.FromControl(this).WorkingArea.Height * 96d / DeviceDpi),
             version = ApplicationUpdates.Version,
             sim = sim.Connected,
             relay = relay.Connected,

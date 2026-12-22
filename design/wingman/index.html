@@ -53,7 +53,11 @@
       <select id="theme" aria-label="Appearance"><option value="system">System</option><option value="dark">Dark</option><option value="light">Light</option></select>
     </label>
     <button id="pin" aria-pressed="false" title="Keep on top (simulated)" aria-label="Keep on top"><svg><use href="#i-pin"/></svg></button>
-    <button id="compact" title="Compact view"><svg><use href="#i-compact"/></svg><span>Compact</span></button>
+    <div id="views" role="group" aria-label="Window layout">
+      <button id="fullView" title="Full" aria-label="Full" aria-pressed="true"><svg><use href="#i-split"/></svg></button>
+      <button id="narrowView" title="Narrow" aria-label="Narrow" aria-pressed="false"><svg viewBox="0 0 24 24"><rect x="5" y="2.5" width="14" height="19" rx="2"/><path d="M5 7h14"/></svg></button>
+      <button id="compact" title="Compact view" aria-label="Compact view" aria-pressed="false"><svg viewBox="0 0 24 24"><rect x="2" y="7" width="20" height="10" rx="2"/><path d="M6 12h5m4 0h3"/></svg></button>
+    </div>
     <div class="windowKeys">
       <button id="minimize" title="Minimize" aria-label="Minimize"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/></svg></button>
       <button id="closeWindow" title="Close WingMan" aria-label="Close WingMan"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
@@ -62,12 +66,14 @@
   <div class="sharebar">
     <label class="switch"><input type="checkbox" id="sharing" checked> Followable</label>
     <div id="followers"><span>Following you</span><b>Skylark <em>0.42 NM</em></b><b>Northstar <em>1.16 NM</em></b></div>
+    <button id="moreFollowers" hidden aria-label="Following you" title="Following you"></button>
     <span id="private" hidden>Only your name is visible to other pilots.</span>
     <button id="toggleList" aria-expanded="true" aria-controls="aircraft"><svg><use href="#i-split"/></svg><span>Hide list</span></button>
   </div>
   <div id="columns">
     <section class="pane" id="aircraft" aria-label="Pilots &amp; traffic">
       <div class="listTitle"><h2>Pilots &amp; traffic <span id="count"></span></h2>
+        <div id="trafficPages" class="pages" hidden></div>
         <button id="sort" title="Sort by pilot name or distance">Range ↑</button></div>
       <div class="filters" role="group" aria-label="WingMan pilots are always included">
         <button class="filter" data-filter="wingman" aria-pressed="false" title="WingMan only">WingMan</button>
@@ -179,6 +185,9 @@
       <button id="locateRuntime">SimConnect</button>
       </div>
     </section>
+    <div id="settingsNav" role="group" aria-label="More settings">
+      <button>Flight control</button><button>Airspeed</button><button>Circling</button><button>App</button>
+    </div>
   </div>
   <footer>
     <button id="connection"><i></i> MSFS <span class="wide">2024</span></button>
@@ -195,11 +204,13 @@
 <dialog id="dialog" aria-labelledby="dialogTitle">
   <div><h2 id="dialogTitle"></h2><button id="close" aria-label="Close dialog"><svg><use href="#i-close"/></svg></button></div>
   <div id="body"></div>
+  <div id="dialogPages" class="pages" hidden></div>
 </dialog>
 <script src="formation.js"></script>
 <script src="app.js"></script>
 <script src="languages.js"></script>
 <script src="hints.js"></script>
+<script src="layout.js"></script>
 <script src="desktop.js"></script>
 </body>
 </html>

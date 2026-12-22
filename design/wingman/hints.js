@@ -28,7 +28,9 @@ const Hints=(()=>{
     theme:["Appearance","Choose light or dark colours, or follow Windows automatically."],
     messages:["Messages","Review messages from this session."],
     pin:["Keep on top","Keep WingMan visible over other windows."],
-    compact:["Compact view","Switch between the full window and a small strip of flight information."],
+    fullView:["Full","Show the pilot list and the radar side by side."],
+    narrowView:["Narrow","Keep the radar. Click Pilots to pick a different lead."],
+    compact:["Compact view","Show the flight status and pilot instructions in a small window."],
     toggleList:["Pilots & traffic","Show or hide the list without closing your settings."],
     favorite:["Favourite pilot","Use the star to keep this WingMan pilot at the top of the list."],
     side:["Left or right of lead","Use the arrow keys for small changes. Press 0 to centre the slider."],
@@ -126,7 +128,7 @@ const Hints=(()=>{
         quick.style.top=(rect.top>quick.offsetHeight+6?rect.top-quick.offsetHeight-2:rect.bottom+2)+'px';
       },500);
     }
-    const toolbar=['identity','review','messages','theme','pin','compact','toggleList','sort','favorite','presets','orientation','height','side','behind','speed','heading','alt','trend','state','limits','more','follow','connection','ap','simRate','version','check','install','skip','relay'];
+    const toolbar=['identity','review','messages','theme','pin','fullView','narrowView','compact','toggleList','sort','favorite','presets','orientation','height','side','behind','speed','heading','alt','trend','state','limits','more','follow','connection','ap','simRate','version','check','install','skip','relay'];
     for(const id of toolbar){
       if($(id).closest('.withInfo'))continue;
       const node=$(id).closest('label')||$(id);
@@ -137,7 +139,7 @@ const Hints=(()=>{
     for(const node of document.querySelectorAll('[data-hint]')){
       node.addEventListener('pointerenter',()=>reveal(node));
       node.addEventListener('pointerleave',deferHide);
-      node.addEventListener('focusin',()=>{if(node.matches(':focus-visible')||node.querySelector(':focus-visible'))reveal(node)});
+      node.addEventListener('focusin',()=>{if(!document.documentElement.classList.contains('pointer')&&(node.matches(':focus-visible')||node.querySelector(':focus-visible')))reveal(node)});
       node.addEventListener('focusout',deferHide);
       node.addEventListener('pointerdown',hide);
     }

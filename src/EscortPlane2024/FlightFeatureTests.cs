@@ -28,6 +28,25 @@ internal static class FlightFeatureTests
             "On smaller displays a restored oversized window remains reachable");
         check(JsonSerializer.Deserialize<WindowLayout>(JsonSerializer.Serialize(savedLayout)) == savedLayout,
             "Compact mode preserves the expanded settings and hidden list independently");
+        var narrow = savedLayout with { Narrow = true, Compact = false, NarrowWidth = 636, CompactWidth = 590, NarrowGrowth = 94 };
+        check(JsonSerializer.Deserialize<WindowLayout>(JsonSerializer.Serialize(narrow)) == narrow,
+            "Each view retains its own size and narrow mode remembers the full-view list preference");
+        var old = JsonSerializer.Deserialize<WindowLayout>("""{"Monitor":"DISPLAY2","NormalWidth":922,"Compact":true}""");
+        check(old is { Compact: true, Narrow: false, CompactWidth: 518, NarrowWidth: 564 },
+            "Existing layout records retain their mode and receive usable defaults for new widths");
+        var room = new Size(1904, 1016);
+        var fit = WindowFit.Measure(room, 120, 800, 896, 517, 48);
+        check(fit.Zoom == 1 && fit.Minimum == new Size(1000, 647) && fit.Client == new Size(1120, 707),
+            "Minimum client height includes every row, rounded up at fractional DPI");
+        check(WindowFit.Measure(room, 96, 800, 620, 517, 0).Client == new Size(800, 517),
+            "Dragging below the layout minimum cannot remove controls");
+        var shortDisplay = WindowFit.Measure(new Size(1350, 678), 144, 800, 1000, 834, 200);
+        check(shortDisplay.Zoom is > 0 and < 1 && shortDisplay.Minimum.Height <= 678 &&
+            shortDisplay.Client.Height == 678 && shortDisplay.Client.Width <= 1350,
+            "An oversized layout fits a short high-DPI work area without hiding its status row");
+        var portrait = WindowFit.Measure(new Size(730, 1240), 120, 800, 896, 517, 0);
+        check(portrait.Zoom is > 0 and < 1 && portrait.Minimum.Width <= 730 && portrait.Client.Width == 730,
+            "A portrait screen limits the window width including minimum size");
         var sim = new Session(now);
         var testPanel = sim.StandardState! with { Available = true, MasterEngaged = true, VsMode = false, Vs = 1200, ReceivedAt = now };
         check(AutopilotReadback.DisplayModes(testPanel, true, now) == (true, false),

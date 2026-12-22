@@ -157,7 +157,7 @@ $('state').onclick=$('times').onclick=$('etaDetail').onclick=details;
 const optionNumbers=['behind','height','side','minIas','maxIas','maxMach','maxVs','circleHeight','circleIas','samples','ceiling'];
 const optionFlags=['alt','speed','heading','autoVs','autoResume','manual','assist','dev','holdLast','circleBelow','autoUpdate','observeOnly'];
 const filters=['wingman','live','all'];
-let previousList='',lastSize='',lastReview=0;
+let previousList='',previousFollowers='',lastReview=0;
 function saveOptions(){
   if(!live||optionNumbers.some(id=>!$(id).validity.valid||!Number.isFinite(number(id))))return;
   const options={route:routeMode,trackUp,autoSmooth:$('smoothing').value==='auto'};
@@ -268,10 +268,12 @@ function renderDesktop(s,g,p){
   $('relay').classList.toggle('offline',!live.relay);
   $('relay').querySelector('span').textContent=!live.relay?'offline':live.rtt==null?'':live.rtt+' ms';
   $('pilot').toggleAttribute('data-verbatim',!!live.pilot);
-  text('pilot',live.pilot||'Pilot name');$('pin').setAttribute('aria-pressed',live.pin);
+  text('pilot',live.pilot||($('app').classList.contains('narrow')?'Name':'Pilot name'));
+  $('pin').setAttribute('aria-pressed',live.pin);
   $('sharing').checked=live.share;$('private').hidden=live.share;$('followers').hidden=!live.share;
-  $('followers').innerHTML='<span>'+(live.followers.length?'Following you':'No followers')+'</span>'+
+  const followers='<span>'+(live.followers.length?'Following you':'No followers')+'</span>'+
     live.followers.map(a=>'<b>'+safe(a.name)+' <em>'+(a.range==null?'—':a.range.toFixed(2)+' NM')+'</em></b>').join('');
+  if(followers!==previousFollowers){previousFollowers=followers;$('followers').innerHTML=followers}
   $('unread').hidden=!live.unread;text('unread',Math.min(99,live.unread));
   text('version','v'+live.version);
   $('check').disabled=$('version').disabled=live.checking||live.installing;
@@ -283,16 +285,6 @@ function renderDesktop(s,g,p){
   $('install').hidden=$('skip').hidden=!live.update||live.installing;
   $('install').disabled=$('skip').disabled=live.checking;
   if($('dialog').open&&$('dialog').dataset.review&&performance.now()-lastReview>=1000){$('body').innerHTML=analysis();lastReview=performance.now()}
-}
-function restoreView(view){
-  if(!view)return;
-  advanced(!!view.expanded);
-  compactView(!!view.compact);
-  if($('columns').classList.contains('no-list')!==!!view.listHidden)$('toggleList').click();
-}
-function viewState(){
-  return {compact:$('app').classList.contains('compact'),expanded:!$('advanced').hidden,
-    listHidden:$('columns').classList.contains('no-list')};
 }
 function syncDesktop(packet){
   if(!live){Languages.select(packet.language);Hints.set(packet.showTips!==false);restoreView(packet.view)}
@@ -359,21 +351,15 @@ function startDesktop(){
   $('samplesInfo').onclick=()=>show('Position smoothing',pair('Position history',sampleCount(live.samples)+' · '+live.span.toFixed(1)+' s')+
     pair('Speed from positions',live.speedCheck==null?'—':fmt(live.speedCheck)+' kt')+
     '<p>WingMan uses fewer positions up close to react faster. Farther away, it uses more to smooth out small jumps.</p><p>At 10 updates per second it uses 3 positions up to 0.5 NM, 5 up to 2 NM, 8 up to 10 NM and 12 beyond. It uses fewer in turns or with slower updates.</p>');
-  function reportSize(){
-    const size={...viewState(),height:$('app').offsetHeight};
-    const stamp=JSON.stringify(size);
-    if(live&&stamp!==lastSize){lastSize=stamp;send('size',size)}
-  }
-  for(const id of ['compact','more','toggleList','limits'])$(id).addEventListener('click',reportSize);
-  new ResizeObserver(reportSize).observe($('app'));
+  WindowView.connect(size=>send('size',size));
   window.chrome.webview.addEventListener('message',e=>{
     syncDesktop(e.data);
-    // Initial layout may have finished before the first native packet.
-    if(!lastSize)reportSize();
+    WindowView.refresh(e.data.workHeight);
   });
   system.addEventListener('change',()=>send('systemDark',system.matches));
   send('ready',system.matches);
 }
+WindowView.init();
 Hints.init(isNative?value=>send('showTips',value):null);
 Languages.init(isNative?code=>send('language',code):null);
 if(isNative)startDesktop();

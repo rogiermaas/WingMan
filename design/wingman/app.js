@@ -354,17 +354,6 @@ $('returnSignal').onclick=()=>{
 };
 $('reset').onclick=()=>location.replace(location.href.split('#')[0].split('?')[0]+'?reset='+Date.now());
 $('orientation').onclick=()=>{trackUp=!trackUp;render()};
-$('toggleList').onclick=()=>{
-  const hide=$('columns').classList.toggle('no-list');
-  $('toggleList').setAttribute('aria-expanded',!hide);$('toggleList').querySelector('span').textContent=hide?'Show list':'Hide list';
-};
-function compactView(compact){
-  $('app').classList.toggle('compact',compact);
-  $('compact').innerHTML=icon(compact?'expand':'compact')+'<span>'+(compact?'Expand':'Compact')+'</span>';
-  $('compact').title=compact?'Expand window':'Compact view';
-  $('compact').setAttribute('aria-label',$('compact').title);
-}
-$('compact').onclick=()=>{compactView(!$('app').classList.contains('compact'));render()};
 $('sharing').onchange=()=>{
   $('followers').hidden=!yes('sharing');$('private').hidden=yes('sharing');
   writeLog(yes('sharing')?'Your aircraft is followable.':'Sharing off. Observer position still sent to the relay.');
@@ -380,7 +369,7 @@ function advanced(open){
   $('more').setAttribute('aria-label',$('more').title);
 }
 $('more').onclick=()=>advanced($('advanced').hidden);
-$('limits').onclick=()=>{advanced(true);$('minIas').focus()};
+$('limits').onclick=()=>{advanced(true);WindowView.settings(1);$('minIas').focus({preventScroll:true})};
 for(const id of ['height','side']){
   const input=$(id);
   input.onpointerup=e=>{
@@ -407,7 +396,7 @@ document.onkeydown=e=>{
 };
 
 function show(title,html) {
-  text('dialogTitle',title);$('body').innerHTML=html;
+  WindowView.newDialog();text('dialogTitle',title);$('body').innerHTML=html;
   if(!$('dialog').open)$('dialog').showModal();
 }
 const sampleCount=n=>n===1?'1 sample':n+' samples';

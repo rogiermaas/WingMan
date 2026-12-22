@@ -94,7 +94,7 @@ async function main() {
             await capture('pinned-'+theme+(compact?'-compact':''),compact?542:970,compact?260:660);
             await click('pin');
             assert.deepEqual(await state(),off);
-            if(compact)await click('compact');
+            if(compact)await click('fullView');
         }
         await input('theme','light');await capture('',970,602);
         await checkPin('light',false);await checkPin('light',true);
@@ -170,23 +170,30 @@ async function main() {
             assert.equal(await evaluate("$('samplesInfo').title"),tip);
             assert.equal(await evaluate("localStorage.getItem('WingMan.preview.showTips')"),'1');
             await call('Emulation.setDeviceMetricsOverride',{width:542,height:320,deviceScaleFactor:1,mobile:false});
-            await run("restoreView({expanded:true,listHidden:true,compact:true})");
+            await run("restoreView({expanded:true,listHidden:true,compact:true,narrow:false})");
             await checkLatency(code,'compact');
-            assert.deepEqual(await evaluate('viewState()'),{expanded:true,listHidden:true,compact:true});
+            assert.deepEqual(await evaluate('viewState()'),{expanded:true,listHidden:true,compact:true,narrow:false});
             await run("restoreView({expanded:true,listHidden:false,compact:false})");
             await click('readHelp');
             assert.ok((await evaluate("$('body').textContent")).includes(hint));
             if(code==='nl')await capture('read-only-nl',970,870);
             await click('close');
             await capture(code,922,890);
+            await run("$('trafficPages').lastChild.click()");
             const presence=await evaluate(`(()=>{
                 const row=document.querySelector('[data-symbol=user]'),liveRow=document.querySelector('[data-index="0"]');
+                const reference=liveRow;
+                const visible=!reference.hidden;
+                reference.hidden=false;
                 const offset=(node,selector)=>node.querySelector(selector).getBoundingClientRect().top-node.getBoundingClientRect().top;
-                return {model:row.querySelector('small').textContent,range:row.querySelector('span:last-child b').textContent,
+                const result={model:row.querySelector('small').textContent,range:row.querySelector('span:last-child b').textContent,
                   state:row.querySelector('span:last-child small').textContent,
-                  aligned:['b','span:last-child small'].every(sel=>offset(row,sel)===offset(liveRow,sel))};
+                  aligned:['b','span:last-child small'].every(sel=>offset(row,sel)===offset(reference,sel))};
+                reference.hidden=!visible;
+                return result;
             })()`);
             assert.deepEqual(presence,{model:'',range:'',state:'WingMan · '+{en:'In app',nl:'In app',de:'In App',fr:'En ligne'}[code],aligned:true});
+            await run("$('trafficPages').firstChild.click()");
             await checkLatency(code,'expanded');
             await capture(code+'-narrow',640,990);
             await run("advanced(false)");
@@ -220,7 +227,7 @@ async function main() {
         assert.match(await evaluate("$('guideHeading').textContent"),/032°/);
         await click('language');await run("document.querySelector('[data-lang=nl]').click()");
         await capture('advice-nl',922,970);
-        await click('compact');await capture('advice-compact-nl',510,285);await click('compact');
+        await click('compact');await capture('advice-compact-nl',510,285);await click('fullView');
         await click('heading');assert.equal(await evaluate("$('guideHeading').hidden"),true);await click('heading');
         await run("renderPilotGuide({mode:'observing',plan:null,why:'Waiting for fresh lead data'})");
         assert.ok(await evaluate("$('guideValues').hidden&&!$('guideValues').querySelector('b').textContent"));
@@ -239,7 +246,7 @@ async function main() {
         await click('language');await run("document.querySelector('[data-lang=en]').click()");
         await input('scene','join');
         await capture('phone',390,1000);
-        await click('more');await click('follow');await click('compact');await capture('compact',560,240);await click('compact');
+        await click('more');await click('follow');await click('compact');await capture('compact',560,240);await click('fullView');
         await run("previewUpdate()");await capture('update',970,602);
         assert.equal(await evaluate("$('updateText').textContent"),await evaluate("demoRelease+' · Update in'"));
         await click('skip');
@@ -266,13 +273,111 @@ async function main() {
             assert.ok(await evaluate("!$('app').hidden&&$('restorePreview').hidden"));
         }
         if(verify) await verifyControls({evaluate,run,input,click,capture});
+        // Exercise the same controls with pointer and keyboard input. Select popups
+        // can keep focus after a choice and must not leave the keyboard halo behind.
+        await call('Emulation.setDeviceMetricsOverride',{width:970,height:960,deviceScaleFactor:1,mobile:false});
+        await run("advanced(true);WindowView.choose('full');window.scrollTo(0,0)");
+        const press=async(id)=>{
+            const point=await evaluate("(()=>{const r=$('"+id+"').getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2}})()");
+            for(const type of ['mousePressed','mouseReleased'])await call('Input.dispatchMouseEvent',{type,button:'left',clickCount:1,...point});
+        };
+        for(const id of ['pin','behind','autoResume','side','theme','smoothing']){
+            if(id==='theme'||id==='smoothing'){
+                await press(id);
+                assert.ok(await evaluate("document.activeElement===$('"+id+"')"),'select received pointer focus');
+                await input(id,id==='theme'?'dark':'auto');
+                for(const type of ['keyDown','keyUp'])await call('Input.dispatchKeyEvent',{type,key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
+            }else await press(id);
+            assert.equal(await evaluate("getComputedStyle($('"+id+"')).outlineStyle"),'none','mouse outline '+id);
+        }
+        await call('Input.dispatchKeyEvent',{type:'keyDown',key:'Tab',code:'Tab',windowsVirtualKeyCode:9});
+        await call('Input.dispatchKeyEvent',{type:'keyUp',key:'Tab',code:'Tab',windowsVirtualKeyCode:9});
+        assert.equal(await evaluate("getComputedStyle(document.activeElement).outlineStyle"),'solid','keyboard focus visible');
+        await press('pin');
+        await run("document.body.classList.add('native','ready');$('pilot').textContent='Pilot with a very long name';$('unread').hidden=false;$('unread').textContent='99';advanced(false)");
+        const settle=()=>evaluate("new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(()=>r(true))))");
+        for(const code of ['nl','de','fr','en']){
+            await run("Languages.select('"+code+"')");
+            for(const [layout,width] of [['full',896],['full',800],['narrow',548],['narrow',564],['compact',514],['compact',518]]){
+                await call('Emulation.setDeviceMetricsOverride',{width,height:970,deviceScaleFactor:1,mobile:false});
+                await run("WindowView.choose('"+layout+"');advanced(false)");
+                await settle();
+                const natural=await evaluate("$('app').offsetHeight");
+                await call('Emulation.setDeviceMetricsOverride',{width,height:natural,deviceScaleFactor:1,mobile:false});
+                await settle();
+                const overflow=await evaluate(`[...document.querySelectorAll('main,header,.sharebar,#columns,#tracking,.instrument,.readout,.adjust,.actions,#pilotGuide,#traffic,footer,#mini')].filter(el=>el.offsetWidth&&(el.scrollWidth>el.clientWidth+1||el.scrollHeight>el.clientHeight+1)).map(el=>[el.id||el.className||el.tagName,el.scrollWidth-el.clientWidth,el.scrollHeight-el.clientHeight])`);
+                assert.deepEqual(overflow,[],code+' '+layout+' '+width+'px');
+                assert.ok(await evaluate("document.documentElement.scrollHeight<=innerHeight&&$('closeWindow').getBoundingClientRect().right<=innerWidth+1"));
+                if(layout==='narrow'){
+                    await click('toggleList');await settle();
+                    assert.ok(await evaluate("$('aircraft').offsetWidth>0&&!$('tracking').offsetWidth"));
+                    await run("document.querySelector('.target-row:not([hidden])').click()");
+                    assert.ok(await evaluate("!$('aircraft').offsetWidth&&$('tracking').offsetWidth>0"));
+                    await click('more');
+                    for(let n=0;n<4;n++){
+                        await run("$('settingsNav').children["+n+"].click()");
+                        assert.ok(await evaluate("getComputedStyle($('advanced').children["+n+"]).visibility==='visible'"));
+                    }
+                    await click('more');
+                }
+            }
+        }
+        const setView=async(width,height)=>call('Emulation.setDeviceMetricsOverride',{width,height,deviceScaleFactor:1,mobile:false});
+        await setView(548,860);
+        await run("WindowView.choose('narrow');advanced(true);$('toggleList').click()");
+        await settle();
+        const n=await evaluate("$('traffic').children.length");
+        const visiblePilots=await evaluate(`(()=>{
+           const names=[];
+           for(let page=0;page<20;page++){
+              for(const row of $('traffic').children)if(row.offsetHeight)names.push(row.dataset.index);
+              if($('trafficPages').lastChild.disabled)break;
+              $('trafficPages').lastChild.click();
+           }
+           return names;
+        })()`);
+        assert.equal(new Set(visiblePilots).size,n,'all pilots are reachable without scrolling');
+        await run("$('toggleList').click();$('followers').innerHTML='<span>Following you</span>'+Array.from({length:15},(_,i)=>'<b>Long pilot name '+i+' <em>10 NM</em></b>').join('')");
+        await settle();
+        assert.ok(await evaluate("!$('moreFollowers').hidden&&$('followers').scrollWidth<=$('followers').clientWidth+1"));
+        await click('moreFollowers');await settle();
+        assert.equal(await evaluate("$('body').children.length"),15);
+        await click('close');
+        for(const code of ['nl','fr','de','en']){
+            await run("Languages.select('"+code+"')");
+            const heights=[];
+            for(let tab=0;tab<4;tab++){
+                await run("$('settingsNav').children["+tab+"].click()");
+                await settle();
+                heights.push(await evaluate("$('app').offsetHeight"));
+                const overflow=await evaluate("[...document.querySelectorAll('#advanced,#settingsNav,.setting,.preferences,.tools,.sharebar,.actions,header')].filter(e=>e.scrollWidth>e.clientWidth+1).map(e=>[e.id||e.className,e.scrollWidth-e.clientWidth])");
+                assert.deepEqual(overflow,[],code+' settings '+tab);
+            }
+            assert.ok(heights.every(h=>h===heights[0]),code+' settings height changes');
+        }
+        await run("advanced(false);WindowView.choose('full');$('unread').hidden=false");
+        await call('Emulation.setDeviceMetricsOverride',{width:548,height:510,deviceScaleFactor:1,mobile:false});
+        await run("WindowView.choose('narrow');show('Messages',Array.from({length:75},(_,n)=>'<p>Message '+n+'</p>').join(''))");
+        await settle();
+        const seen=await evaluate(`(()=>{
+           const texts=[];
+           for(let page=0;page<75;page++){
+              if($('dialog').offsetHeight>innerHeight)throw Error('Dialog overflow');
+              for(const p of $('body').children)if(p.offsetHeight)texts.push(p.textContent);
+              if($('dialogPages').lastChild.disabled)break;
+              $('dialogPages').lastChild.click();
+           }
+           return texts;
+        })()`);
+        assert.deepEqual(seen,Array.from({length:75},(_,n)=>'Message '+n));
+        await click('close');
         // Recreate the WebView's edge-to-edge surface at short and narrow sizes.
         await run("document.body.classList.add('native','ready');$('pilot').textContent='Pilot with a very long name';$('unread').hidden=false;$('unread').textContent='99';advanced(true)");
         for(const code of ['nl','de','fr','en']){
             await run("Languages.select('"+code+"')");
             for(const width of [922,851,640,510,491,441,390]){
                 await call('Emulation.setDeviceMetricsOverride',{width,height:300,deviceScaleFactor:1,mobile:false});
-                await run("compactView("+ (width<=510) +");window.scrollTo(0,document.body.scrollHeight)");
+                await run("WindowView.choose('"+ (width<=510?'compact':width<800?'narrow':'full') +"');window.scrollTo(0,document.body.scrollHeight)");
                 const header=await evaluate(`(()=>{
                     const el=document.querySelector('header'),close=$('closeWindow').getBoundingClientRect();
                     return {y:el.getBoundingClientRect().top,visible:close.right<=innerWidth+1&&close.width>=32,

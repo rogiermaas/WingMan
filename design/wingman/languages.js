@@ -625,6 +625,18 @@ Max IAS {} kt|Max. IAS {} kt|Max. IAS {} kt|IAS max. {} kt
 Max Mach {}|Max. Mach {}|Max. Mach {}|Mach max. {}
 Load a flight in MSFS 2024.|Laad een vlucht in MSFS 2024.|Lade einen Flug in MSFS 2024.|Chargez un vol dans MSFS 2024.
 Unwritten diagnostic parts. Save a local copy.|Niet alle gegevens zijn opgeslagen. Bewaar een lokale kopie.|Einige Daten wurden nicht gespeichert. Speichere eine lokale Kopie.|Certaines données n’ont pas été enregistrées. Conservez une copie locale.
+Window layout|Vensterindeling|Fensteransicht|Affichage
+Full|Volledig|Vollständig|Complet
+Narrow|Smal|Schmal|Étroit
+Pilots|Piloten|Piloten|Pilotes
+Back|Terug|Zurück|Retour
+Previous page|Vorige pagina|Vorherige Seite|Page précédente
+Next page|Volgende pagina|Nächste Seite|Page suivante
+App|App|App|Appli
+Show the pilot list and the radar side by side.|Toon de pilotenlijst en de radar naast elkaar.|Zeige die Pilotenliste und das Radar nebeneinander.|Affichez la liste des pilotes et le radar côte à côte.
+Keep the radar. Click Pilots to pick a different lead.|Houd de radar in beeld. Klik op Piloten om een andere leider te kiezen.|Das Radar bleibt sichtbar. Klicke auf Piloten, um einen anderen Leader zu wählen.|Gardez le radar à l’écran. Cliquez sur Pilotes pour changer de leader.
+Show the flight status and pilot instructions in a small window.|Toon de vluchtstatus en aanwijzingen in een klein venster.|Zeige Flugstatus und Hinweise in einem kleinen Fenster.|Affichez l’état du vol et les consignes dans une petite fenêtre.
+Name|Naam|Name|Nom
 Position smoothing|Positie dempen|Positionsglättung|Lissage de position
 Position history|Positiemetingen|Positionsverlauf|Historique de position
 Speed from positions|Snelheid uit posities|Tempo aus Positionen|Vitesse calculée

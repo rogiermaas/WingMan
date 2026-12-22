@@ -6,9 +6,17 @@ An installer or auto-update built with an approved runtime bundle includes the S
 
 WingMan starts in English. Open the down arrow and click the flag next to **English**. Choose **English**, **Nederlands**, **Deutsch** or **Français**. The language changes immediately. You can switch while flying without changing your pilot or flight settings. WingMan saves the choice under `HKCU\Software\WingMan\Language`. The offline HTML preview saves its own choice in the browser.
 
-The Windows interface uses Microsoft Edge WebView2. Basic controls remain available if the runtime is missing. The title bar follows System, Dark or Light. Drag the logo, the WingMan name or an empty part of the top bar to move the window. Click the version to check for updates. Use **−** to minimise or **×** to close. WingMan allows resizing without maximising. **Compact** keeps essential status visible and **Expand** restores the window. A solid, upright pin keeps WingMan on top. Click it again to release the window.
+The Windows interface uses Microsoft Edge WebView2. Basic controls remain available if the runtime is missing. The title bar follows System, Dark or Light. Drag the logo, the WingMan name or an empty part of the top bar to move the window. Click the version to check for updates. Use **−** to minimise or **×** to close. WingMan allows resizing without maximising. A solid, upright pin keeps WingMan on top. Click it again to release the window.
 
-On exit, WingMan remembers the monitor, position, width, nearby list and compact, normal or expanded view. If the screen is unavailable, the window opens on the primary display. Restoring a view never starts a flight. Windows stores this layout under `HKCU\Software\WingMan\WindowLayout`.
+Choose one of the three icons next to the pin.
+
+- **Full** puts pilots beside the radar. You can still hide the list independently.
+- **Narrow** keeps the radar and sliders. Click **Pilots** to pick someone or **Back** to return. The four settings tabs keep controls within reach.
+- **Compact** shows flight status, follow controls and pilot instructions. Choose either of the other icons to return.
+
+Drag an edge to resize. Full and Narrow use extra height for the radar and pilot list. Compact adjusts its height automatically. WingMan stops at the size needed for the controls. Settings, pilot instructions and longer dialogs make room as needed. Use the arrows to page through long lists or messages. With the list or dialog focused you can also use Page Up and Page Down. Press Tab to see keyboard focus.
+
+On exit, WingMan remembers the monitor, position, view, each view’s size, the pilot list and whether settings were open. If the screen is unavailable, the window opens on the primary display. Restoring a view never starts a flight. Windows stores this layout under `HKCU\Software\WingMan\WindowLayout`.
 
 Click **ⓘ** beside a setting for help. Hover over a toolbar control or focus it and press **F1** for details. To hide tips and info buttons, open the down arrow and turn off **Tips & info**. This choice is saved as `ShowTips`. General help remains available with **?** or **F1**, including **About Dev mode**.
 
