@@ -179,6 +179,8 @@ footer{padding:4px 14px;min-height:32px;background:var(--panel);border-top:1px s
 footer i{background:var(--live)}
 footer button{padding:1px 0;min-height:20px;font-weight:500}
 footer span span,#version{color:var(--faint)}
+/* Keep four digits and the unit in place while the relay latency changes. */
+#relay>span{min-inline-size:calc(4ch + 1.75em);justify-content:flex-end}
 #skip,#install{color:var(--blue);padding:1px 4px;text-decoration:underline}
 #countdown{color:var(--blue);font-weight:650;min-width:21px}
 #mini{display:none}

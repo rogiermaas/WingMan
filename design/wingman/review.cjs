@@ -84,6 +84,21 @@ async function main() {
         await click('more');await capture('expanded',970,795);
         await click('readHelp');assert.match(await evaluate("$('body').textContent"),/You fly.*250 knots.*270°/);await capture('read-only',970,850);await click('close');
         const snapshot=()=>evaluate("JSON.stringify([$('target-name').textContent,$('side').value,$('height').value,$('behind').value,$('theme').value,mode])");
+        async function checkLatency(code,view){
+            const positions=await evaluate(`(()=>{
+                const delay=$('relay').querySelector('span'),initial=delay.textContent;
+                const readings=['','0 ms','9 ms','24 ms','123 ms','1000 ms','9999 ms'].map(value=>{
+                    delay.textContent=value;
+                    return ['apMode','vsMode','simRate','help','version'].map(id=>{
+                        const {x,y}=$(id).getBoundingClientRect();
+                        return [x,y];
+                    });
+                });
+                delay.textContent=initial;
+                return readings;
+            })()`);
+            for(const position of positions)assert.deepEqual(position,positions[0],code+' '+view+' footer moves with latency');
+        }
         const beforeLanguage=await snapshot();
         assert.equal(await evaluate('document.documentElement.lang'),'en');
         for(const [code,label,hint] of [['nl','Volgen','Je vliegt zelf'],['de','Folgen','Du fliegst selbst'],['fr','Suivre','Vous pilotez'],['en','Follow user','You fly']]){
@@ -120,7 +135,9 @@ async function main() {
             await click('showTips');
             assert.equal(await evaluate("$('samplesInfo').title"),tip);
             assert.equal(await evaluate("localStorage.getItem('WingMan.preview.showTips')"),'1');
+            await call('Emulation.setDeviceMetricsOverride',{width:542,height:320,deviceScaleFactor:1,mobile:false});
             await run("restoreView({expanded:true,listHidden:true,compact:true})");
+            await checkLatency(code,'compact');
             assert.deepEqual(await evaluate('viewState()'),{expanded:true,listHidden:true,compact:true});
             await run("restoreView({expanded:true,listHidden:false,compact:false})");
             await click('readHelp');
@@ -128,7 +145,11 @@ async function main() {
             if(code==='nl')await capture('read-only-nl',970,870);
             await click('close');
             await capture(code,922,890);
+            await checkLatency(code,'expanded');
             await capture(code+'-narrow',640,990);
+            await run("advanced(false)");
+            await checkLatency(code,'normal');
+            await run("advanced(true)");
             await capture(code+'-phone',390,1000);
             await input('side',1);await input('side',0);
             assert.equal(await evaluate("$('follow').textContent.trim()"),label);
