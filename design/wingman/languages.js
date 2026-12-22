@@ -274,7 +274,7 @@ You fly. WingMan shows you which settings to use. It does not move the controls.
 Use this to practise flying next to a friend.|Oefen zo hoe je naast een vriend vliegt.|Übe so, neben einem Freund zu fliegen.|Entraînez-vous à voler à côté d’un ami.
 Pick a pilot. Click|Kies een piloot. Klik op|Wähle einen Piloten. Klicke auf|Choisissez un pilote. Cliquez sur
 , then|, daarna op|, dann auf|, puis sur
-at the bottom. WingMan might suggest 250 knots and a heading of 270° (west). You decide what to set.|onderaan. WingMan stelt bijvoorbeeld 250 knopen en koers 270° (west) voor. Jij kiest wat je instelt.|am unteren Rand. WingMan schlägt zum Beispiel 250 Knoten und Kurs 270° (Westen) vor. Du entscheidest, was du einstellst.|en bas. WingMan peut suggérer 250 nœuds et un cap de 270° (ouest). Vous choisissez vos réglages.
+next to Relay at the bottom of the main window. WingMan might suggest 250 knots and a heading of 270° (west). You decide what to set.|naast Server onderaan het hoofdvenster. WingMan stelt bijvoorbeeld 250 knopen en koers 270° (west) voor. Jij kiest wat je instelt.|neben Server unten im Hauptfenster. WingMan schlägt zum Beispiel 250 Knoten und Kurs 270° (Westen) vor. Du entscheidest, was du einstellst.|à côté de Serveur, en bas de la fenêtre principale. WingMan peut suggérer 250 nœuds et un cap de 270° (ouest). Vous choisissez vos réglages.
 To let WingMan fly, stop the preview, turn off Read only and click|Wil je WingMan laten vliegen? Sluit het voorbeeld, zet Alleen lezen uit en klik op|Soll WingMan fliegen? Beende die Vorschau, schalte Nur lesen aus und klicke auf|Pour laisser WingMan piloter, fermez l’aperçu, désactivez Lecture seule et cliquez sur
 Read only resets when you close WingMan. You can use Dev mode without it.|Alleen lezen gaat uit als je WingMan sluit. Je kunt Dev-modus ook zonder deze optie gebruiken.|Beim Schließen schaltet sich Nur lesen aus. Der Dev-Modus funktioniert auch ohne diese Option.|La lecture seule se désactive à la fermeture de WingMan. Le mode dev fonctionne aussi sans elle.
 Flight help|Hulp bij vliegen|Flughilfe|Aide au vol
@@ -435,6 +435,9 @@ Simulator|Simulator|Simulator|Simulateur
 Adapter|Koppeling|Schnittstelle|Interface
 Pilot assistance|Vlieghulp|Flughilfe|Assistance
 On request|Op verzoek|Auf Wunsch|Sur demande
+Open aircraft details. AP is the autopilot. V/S is vertical speed mode. A dash means no current data.|Open toestelgegevens. AP is de automatische piloot. V/S is de modus voor verticale snelheid. Een streepje betekent dat actuele gegevens ontbreken.|Flugzeugdetails öffnen. AP ist der Autopilot. V/S ist der Modus für die Vertikalgeschwindigkeit. Ein Strich bedeutet, dass aktuelle Daten fehlen.|Ouvrir les détails de l’avion. AP indique le pilote automatique. V/S indique le mode vitesse verticale. Un tiret indique l’absence de données récentes.
+Green means on. Red means off. A dash means no current data. These indicators do not change the controls.|Groen is aan. Rood is uit. Een streepje betekent dat actuele gegevens ontbreken. Deze aanduidingen veranderen niets in de cockpit.|Grün bedeutet ein, Rot bedeutet aus. Bei einem Strich fehlen aktuelle Daten. Diese Anzeigen ändern nichts im Cockpit.|Le vert indique un mode actif et le rouge un mode inactif. Un tiret indique l’absence de données récentes. Ces indicateurs ne modifient pas les commandes.
+Vertical speed mode|Verticale snelheid (V/S)|Vertikalgeschwindigkeit (V/S)|Mode vitesse verticale
 AP master|Hoofdschakelaar AP|AP-Hauptschalter|Interrupteur AP
 Connected|Verbonden|Verbunden|Connecté
 Suggested speed / heading|Advies snelheid / koers|Vorschlag Tempo / Kurs|Vitesse / cap conseillés

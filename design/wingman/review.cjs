@@ -94,6 +94,7 @@ async function main() {
             assert.equal(await evaluate("$('follow').textContent.trim()"),label);
             assert.equal(await evaluate("localStorage.getItem('WingMan.preview.language')"),code);
             assert.equal(await snapshot(),beforeLanguage);
+            assert.equal(await evaluate("$('apMode').querySelector('b').textContent"),{en:'On',nl:'Aan',de:'Ein',fr:'Activé'}[code]);
             const tip=await evaluate("$('smoothingTip').textContent");
             assert.ok(tip.startsWith({en:'More position',nl:'Meer positie',de:'Mehr Positions',fr:'Plus de mesures'}[code]));
             assert.ok(await evaluate("[document.querySelector('label[for=smoothing]'),$('smoothing'),$('samples'),$('samplesInfo')].every(el=>el.title===$('smoothingTip').textContent)"));
@@ -108,6 +109,21 @@ async function main() {
             assert.equal(await evaluate("$('follow').textContent.trim()"),label);
         }
         await capture('expanded-narrow',640,860);
+        const modes=()=>evaluate("['apMode','vsMode'].map(id=>[$(id).dataset.state,$(id).querySelector('b').textContent,getComputedStyle($(id)).color])");
+        const checkModes=async (ap,vs)=>{
+            const actual=await modes();
+            for(const [i,state] of [ap,vs].entries()){
+                const token=state==='on'?'--live':state==='off'?'--red':'--faint';
+                assert.equal(actual[i][0],state);
+                assert.equal(actual[i][2],await evaluate("(()=>{const e=document.createElement('span');e.style.color='var("+token+")';document.body.append(e);const c=getComputedStyle(e).color;e.remove();return c})()"));
+            }
+        };
+        await input('scene','ground');await checkModes('off','off');
+        await input('scene','orbit');await checkModes('on','off');
+        await capture('ap-vs',922,880);
+        await click('ap');assert.ok((await evaluate("$('body').textContent")).includes('Vertical speed mode'));await click('close');
+        await run('displayModes(null,undefined)');await checkModes('unknown','unknown');
+        await input('scene','join');await checkModes('on','on');
         await capture('phone',390,1000);
         await click('more');await click('follow');await click('compact');await capture('compact',560,240);await click('compact');
         await run("previewUpdate()");await capture('update',970,602);await click('skip');
@@ -214,7 +230,7 @@ async function verifyControls({evaluate,run,input,click,capture}) {
     await click('toggleList');await capture('focus',740,610);
     await click('toggleList');await click('sharing');assert.ok(await evaluate("$('followers').hidden"));
     await click('sharing');await click('more');await click('autoUpdate');await run('previewUpdate()');
-    assert.ok(await evaluate("$('countdown').hidden"));await click('install');assert.equal(await read('version'),'v1.1.12');
+    assert.ok(await evaluate("$('countdown').hidden"));await click('install');assert.equal(await read('version'),'v1.1.13');
     await input('theme','system');assert.equal(await evaluate('document.documentElement.dataset.tone=== (system.matches?"dark":"light")'),true);
     console.log('Passed preview interaction and alignment checks');
 }

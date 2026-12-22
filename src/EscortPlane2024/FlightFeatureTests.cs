@@ -10,6 +10,22 @@ internal static class FlightFeatureTests
     {
         var now = DateTimeOffset.UtcNow;
         var sim = new Session(now);
+        var testPanel = sim.StandardState! with { Available = true, MasterEngaged = true, VsMode = false, Vs = 1200, ReceivedAt = now };
+        check(AutopilotReadback.DisplayModes(testPanel, true, now) == (true, false),
+            "An altitude hold with a nonzero selected rate does not light the V/S lamp");
+        check(AutopilotReadback.DisplayModes(testPanel with { VsMode = true, Vs = 0 }, true, now) == (true, true),
+            "V/S can be engaged at zero feet per minute");
+        check(AutopilotReadback.DisplayModes(testPanel with { MasterEngaged = false, VsMode = true }, true, now) == (false, true),
+            "The two mode indicators are independent");
+        check(AutopilotReadback.DisplayModes(testPanel with { VsModeKnown = false }, true, now) == (true, (bool?)null)
+            && AutopilotReadback.DisplayModes(testPanel with { MasterKnown = false }, true, now) == ((bool?)null, false),
+            "An unknown switch does not turn the other switch grey");
+        (bool? Master, bool? Vertical) unknown = (null, null);
+        check(AutopilotReadback.DisplayModes(null, true, now) == unknown &&
+            AutopilotReadback.DisplayModes(testPanel, false, now) == unknown &&
+            AutopilotReadback.DisplayModes(testPanel with { Available = false }, true, now) == unknown &&
+            AutopilotReadback.DisplayModes(testPanel, true, now.AddMilliseconds(3001)) == unknown,
+            "Disconnected, unavailable and stale panels do not claim either state");
         var follower = new FollowerController(sim, log) { Settings = new(BehindNm: 1, Route: true) };
         follower.Engage(now);
         follower.Tick(now);
@@ -104,11 +120,15 @@ internal static class FlightFeatureTests
             && fcu.Block(new()) != null, "Fenix selector readback and managed heading guard");
         panel["I_FCU_HEADING_MANAGED"] = 0; panel["B_FCU_TRACK_FPA_MODE"] = 1;
         Feed(panel); check(fcu.Block(new()) != null, "Do not interpret flight path angle as V/S");
+        check(AutopilotReadback.DisplayModes(fcu.Resolve(testPanel with { MasterEngaged = false, VsMode = true }), true, now)
+            == (true, (bool?)null), "Fenix AP1 can be active while track/FPA leaves V/S unavailable");
         fields.Clear(); fcu.Select("iniBuilds A350", Define);
         check(fcu.Resolve(sim.StandardState) == null, "No stale FCU data on aircraft change");
         Feed(new() { { "INI_ALTITUDE_DIAL", 19000 }, { "INI_AIRSPEED_DIAL", 78 }, { "INI_AIRSPEED_IS_MACH", 1 }, { "INI_VVI_DIAL", 800 } });
         check(fcu.Resolve(sim.StandardState) is { Mach: .78, MachMode: true, Vs: 800, Altitude: 19000 } && fcu.Block(new()) == null,
             "iniBuilds FCU normalizes Mach and reads vertical speed");
+        check(AutopilotReadback.DisplayModes(fcu.Resolve(testPanel), true, now) == (true, false),
+            "An iniBuilds dial value alone cannot indicate V/S mode");
 
         var review = new FlightReview();
         var on = solution with { AlongErrorNm = .01, CrossErrorNm = 0, VerticalErrorFeet = -40, Mode = "FOLLOW" };

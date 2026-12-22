@@ -428,6 +428,8 @@ internal sealed partial class MainForm
             ? AircraftSpeedLimits.Ceiling(s, flight, Math.Clamp(ownData.IndicatedSpeedKnots / GuidanceController.Cas(flight.Mach, flight.AmbientPressure), .8, 1.2))
             : (s.MaxIas, "Fallback", false);
         var plan = Busy ? follower.Preview : null;
+        var indicators = AutopilotReadback.DisplayModes(reference, sim.Connected &&
+            AircraftControls.Identify(sim.OwnTitle, follower.IsPmdg) != AircraftPanel.UnsupportedPmdg, now);
         if (phase == "observing") why = follower.DataBlockReason(now) ?? "You fly. Click AP to see suggested settings.";
         var packet = new
         {
@@ -459,8 +461,8 @@ internal sealed partial class MainForm
             ownAgl = sim.Flight?.AboveGround,
             paused = sim.Paused,
             profile = follower.Adapter,
-            master = follower.IsPmdg ? sim.PmdgState?.Cmd : reference?.MasterEngaged,
-            vsMode = reference?.VsMode,
+            master = indicators.Master,
+            vsMode = indicators.Vertical,
             ap = actual.Text,
             cap = cap.Item1,
             source = cap.Item3 ? "MSFS" : s.OverrideMaxSpeed ? "Manual" : "Fallback",

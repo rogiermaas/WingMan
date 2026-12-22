@@ -160,12 +160,14 @@
   <footer>
     <button id="connection"><i></i> MSFS <span class="wide">2024</span></button>
     <span id="relay"><i></i> Relay <span>24 ms</span></span>
-    <button id="ap">AP · V/S</button>
+    <button id="ap" aria-haspopup="dialog" title="Open aircraft details. AP is the autopilot. V/S is vertical speed mode. A dash means no current data.">
+      <span id="apMode">AP <b>—</b></span><span id="vsMode">V/S <b>—</b></span><svg class="tiny" aria-hidden="true"><use href="#i-right"/></svg>
+    </button>
     <button id="simRate" title="Simulation rate and real-time catch-up estimates">1×</button>
     <button id="help" title="Context help" aria-label="Help">?</button>
     <span class="grow"></span>
     <span id="updateActions" hidden><span id="updateText"></span><time id="countdown"></time><button id="install" hidden>Update now</button><button id="skip">Skip for now</button></span>
-    <button id="version" title="Check for updates">v1.1.11</button>
+    <button id="version" title="Check for updates">v1.1.12</button>
   </footer>
 </main>
 <dialog id="dialog" aria-labelledby="dialogTitle">

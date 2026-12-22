@@ -88,7 +88,7 @@ $('devHelp').onclick=()=>{
   }
 };
 const readHelp='<p><b>You fly.</b> WingMan shows you which settings to use. It does not move the controls.</p>'+
-  '<p>Use this to practise flying next to a friend.</p><p>Pick a pilot. Click <b>Preview flight</b>, then <b>AP</b> at the bottom. WingMan might suggest 250 knots and a heading of 270° (west). You decide what to set.</p>'+
+  '<p>Use this to practise flying next to a friend.</p><p>Pick a pilot. Click <b>Preview flight</b>, then <b>AP</b> next to Relay at the bottom of the main window. WingMan might suggest 250 knots and a heading of 270° (west). You decide what to set.</p>'+
   '<p>To let WingMan fly, stop the preview, turn off Read only and click <b>Follow user</b>.</p>'+
   '<p>Read only resets when you close WingMan. You can use Dev mode without it.</p>';
 $('readHelp').onclick=()=>show('Read only',readHelp);
@@ -202,8 +202,7 @@ function renderDesktop(s,g,p){
   $('limits').innerHTML='IAS <b>'+p.min+'–'+p.max+' kt</b> '+safe(p.source)+icon('right');
   text('redline',p.source+' limit · '+p.max+' kt');
   text('circleRule',yes('circleBelow')?'Resume above '+fmt(number('circleHeight')+100)+' ft AGL':'How circling works');
-  text('ap',live.master==null?'AP —':!live.master?'AP off':live.vsMode?'AP · V/S':'AP on');
-  $('ap').title=live.ap;
+  displayModes(live.master,live.vsMode);
   $('connection').innerHTML='<i></i> MSFS'+(live.sim?'':' offline');
   $('connection').classList.toggle('offline',!live.sim);
   $('relay').classList.toggle('offline',!live.relay);
@@ -268,7 +267,9 @@ function startDesktop(){
   $('messages').onclick=()=>{send('read');show('Messages',live.messages.map(m=>'<p>'+safe(m)+'</p>').join('')||'<p>No messages this session.</p>')};
   $('ap').onclick=$('connection').onclick=()=>show('Aircraft & connection',
     pair('Simulator',live.sim?'Connected':'Offline')+pair('Adapter',safe(live.profile))+
-    pair('Pilot assistance',yes('assist')?'On request':'Off')+pair('AP master',safe($('ap').textContent))+
+    pair('Pilot assistance',yes('assist')?'On request':'Off')+pair('AP master','<span id="apModeDetail">'+modeState(live.master)+'</span>')+
+    pair('Vertical speed mode','<span id="vsModeDetail">'+modeState(live.vsMode)+'</span>')+
+    '<p>Green means on. Red means off. A dash means no current data. These indicators do not change the controls.</p>'+
     '<p>'+safe(live.ap)+'</p>'+(live.plan?pair('Suggested speed / heading',fmt(live.plan.ias)+' kt / '+heading(live.plan.magneticHeading))+
       pair('Suggested altitude / V/S',fmt(live.plan.altitudeFeet)+' ft / '+sign(live.plan.verticalSpeedFpm)+' ft/min')+
       '<p>'+safe(live.plan.limit)+'</p>':'')+pair('Relay',safe($('relay').textContent))+

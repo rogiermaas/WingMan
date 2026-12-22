@@ -16,9 +16,13 @@ The Windows interface uses Microsoft Edge WebView2. Basic controls remain availa
 
 ### Want to fly yourself?
 
-Open the down arrow and turn on **Read only**. Pick a pilot, click **Preview flight**, then click **AP** at the bottom. WingMan might suggest 250 knots and a heading of 270° (west). You decide what to set. WingMan does not move the controls. This is useful when you want to practise flying next to a friend.
+Open the down arrow and turn on **Read only**. Pick a pilot, click **Preview flight**, then click **AP** next to **Relay** at the bottom of the main window. WingMan might suggest 250 knots and a heading of 270° (west). You decide what to set. WingMan does not move the controls. This is useful when you want to practise flying next to a friend.
 
 To let WingMan fly, stop the preview, turn off **Read only** and click **Follow user**. Read only resets when you close WingMan. You can use Dev mode without it.
+
+### Check AP and V/S
+
+The button next to **Relay** shows the autopilot (AP) and vertical speed mode (V/S) separately. Green means on. Red means off. A grey dash means the reading is missing, unavailable or more than three seconds old. A selected climb rate does not mean V/S is active. Click the button to see aircraft details. This does not change any cockpit setting.
 
 ## Formation and route
 

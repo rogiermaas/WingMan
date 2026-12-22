@@ -61,6 +61,19 @@ function prefs() {
   return {height,right,behind,autoVs:yes('autoVs'),altitude:yes('alt'),maxVs:number('maxVs')||1500,
     max,min:number('minIas'),source};
 }
+function modeState(value){return value===true?'On':value===false?'Off':'—'}
+function displayModes(ap,vs){
+  for(const [id,value] of [['apMode',ap],['vsMode',vs]]){
+    const tag=modeState(value), state=tag==='—'?'unknown':tag.toLowerCase();
+    const el=$(id);
+    if(el.dataset.state!==state){
+      el.dataset.state=state;
+      el.querySelector('b').textContent=tag;
+    }
+    const detail=$(id+'Detail');
+    if(detail&&detail.dataset.state!==state){detail.dataset.state=state;detail.textContent=tag}
+  }
+}
 function writeLog(line) {
   const clock=new Date().toLocaleTimeString('en-GB');
   if(messages.at(0)?.line===line) return;
@@ -285,7 +298,7 @@ function render(){
   text('redline',Number.isFinite(p.max)?p.source+' limit · '+p.max+' kt':'Review limits');
   text('circleRule',yes('circleBelow')&&Number.isFinite(number('circleHeight'))?'Resume above '+fmt(number('circleHeight')+100)+' ft AGL':'How circling works');
   // Readback is a cockpit observation. Changing a WingMan option cannot change the reported mode.
-  text('ap',s.ground?'AP off':s.vs===0?'AP · ALT':'AP · V/S');
+  displayModes(!s.ground,!s.ground&&!s.orbit);
 }
 function scenario(){
   const which=$('scene').value;
@@ -441,7 +454,7 @@ $('circleRule').onclick=()=>show('Circling','<p>At or below '+fmt(number('circle
 $('ap').onclick=$('connection').onclick=()=>{
   const {s}=latest;
   show('Aircraft & connection',pair('Simulator','MSFS 2024 · Demo')+pair('Adapter','Standard SimConnect')+
-    pair('AP master',s.ground?'Off':'Engaged')+pair('Autothrottle',s.ground?'Off':'Armed')+
+    pair('AP master',modeState(!s.ground))+pair('Vertical speed mode',modeState(!s.ground&&!s.orbit))+pair('Autothrottle',s.ground?'Off':'Armed')+
     (s.ground?'':pair('Selected speed',s.orbit?'200 kt':s.atCap?'317 kt':'260 kt')+
       pair('Selected heading',s.orbit?'117°':'032°')+
       pair('Selected altitude',s.orbit?'1,500 ft':s.climbCap===0?'10,000 ft':'12,000 ft')+
@@ -458,7 +471,7 @@ $('scan').onclick=()=>{
 };
 function finishUpdate(){
   clearInterval(updateTimer);updateTimer=undefined;
-  $('updateActions').hidden=true;text('version','v1.1.12');writeLog('Update completed in the demo. No files changed.');
+  $('updateActions').hidden=true;text('version','v1.1.13');writeLog('Update completed in the demo. No files changed.');
 }
 function previewUpdate(){
   clearInterval(updateTimer);$('updateActions').hidden=false;
@@ -479,7 +492,7 @@ $('check').onclick=$('version').onclick=()=>{
   text('check','Checking…');$('check').disabled=$('version').disabled=true;
   setTimeout(()=>{
     text('check','Check for updates');$('check').disabled=$('version').disabled=false;
-    if($('version').textContent==='v1.1.12'){writeLog('No updates found.');return}
+    if($('version').textContent==='v1.1.13'){writeLog('No updates found.');return}
     previewUpdate();
   },600);
 };

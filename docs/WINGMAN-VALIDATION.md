@@ -1,3 +1,9 @@
+# WingMan 1.1.12 local validation
+
+22 December 2026. All 391 offline Windows checks and ten instrument tests passed. The interface checks verified AP and V/S labels, colours, a mixed state and unavailable data. The Windows preview ran on the second display. The cockpit was not operated.
+
+The locally saved Working Title 787 instrument code dated 17 September 2026 distinguishes HDG SEL from HDG HOLD. The select director tracks the selected heading, while the hold director captures magnetic heading once bank falls below one degree. In that snapshot the Boeing event manager maps `AP_HDG_HOLD_ON` to selected heading or track, depending on `L:XMLVAR_TRK_MODE_ACTIVE`. The two MCP indicators `L:AP_HEADING_SELECT_ACTIVE` and `L:AP_HEADING_LOCK_ACTIVE` also cover their track equivalents. See the [generic Microsoft event names](https://docs.flightsimulator.com/msfs2024/retail/programming-apis/key-events/aircraft-autopilot-and-flight-assistance-events/). A change in the selected heading alone does not confirm the active lateral mode. This finding has not been tested against the current simulator. No heading mode command was added.
+
 # WingMan 1.1.11 validation
 
 22 December 2026. All flight inputs were synthetic. No live simulator controls were used.

@@ -384,3 +384,13 @@ svg.flag{width:20px;height:12px;stroke:none;fill:none;border-radius:2px;backgrou
  #etaDetail{min-width:0}
  .stats strong{font-size:15px}
 }
+
+footer #ap{border:1px solid var(--line);border-radius:5px;padding:2px 6px;gap:7px;min-height:23px}
+#ap span{gap:4px;font-weight:650}
+#vsMode{padding-left:7px;border-left:1px solid var(--line)}
+#ap b{font-weight:550}
+#ap [data-state=on],#body .pair [data-state=on]{color:var(--live)}
+#ap [data-state=off],#body .pair [data-state=off]{color:var(--red)}
+#ap [data-state=unknown],#body .pair [data-state=unknown]{color:var(--faint)}
+#ap svg{color:var(--sub)}
+footer #ap:hover{border-color:var(--blue)}

@@ -9,6 +9,17 @@ internal sealed record AutopilotReadback(double Ias, double Mach, double Heading
     public bool AtArmKnown { get; init; } = true;
     public bool MasterEngaged { get; init; }
     public bool AltitudeHold { get; init; }
+    public bool MasterKnown { get; init; } = true;
+    public bool VsModeKnown { get; init; } = true;
+
+    // These are independent feedback lamps. A selected V/S (even zero) is
+    // neither proof of V/S mode nor a reason to clear it.
+    internal static (bool? Master, bool? Vertical) DisplayModes(AutopilotReadback? read, bool connected, DateTimeOffset now)
+    {
+        if (!connected || read is not { Available: true } || now < read.ReceivedAt ||
+            now - read.ReceivedAt > TimeSpan.FromSeconds(3)) return (null, null);
+        return (read.MasterKnown ? read.MasterEngaged : null, read.VsModeKnown ? read.VsMode : null);
+    }
     public string AutothrottleStatus => !AtArmKnown ? "Autothrottle arm state unavailable. Check the aircraft switches."
         : AtArmed ? "Autothrottle armed."
         : AtArmSource == "Generic SimConnect" ? "Simulator does not report autothrottle armed. Check the aircraft switches."

@@ -515,7 +515,10 @@ internal sealed class SimConnectManager(Diagnostics log) : IDisposable, IFollowe
                     Recorder?.Observe(DateTimeOffset.UtcNow, 1, Enumerable.Range(0, 12).Select(i => F64(p, 40 + 8 * i)).ToArray());
                     var standardReadback = new AutopilotReadback(F64(p, 40), F64(p, 48), F64(p, 56), F64(p, 64), F64(p, 72),
                         F64(p, 80) != 0, F64(p, 88) != 0, F64(p, 96) != 0, F64(p, 104) != 0, DateTimeOffset.UtcNow)
-                    { MasterEngaged = F64(p, 120) == 1, AltitudeHold = F64(p, 128) == 1 };
+                    {
+                        MasterEngaged = F64(p, 120) == 1, AltitudeHold = F64(p, 128) == 1,
+                        MasterKnown = F64(p, 120) is 0 or 1, VsModeKnown = F64(p, 88) is 0 or 1
+                    };
                     Standard.State = StandardAutopilot.ResolveAutothrottle(standardReadback, OwnTitle, WorkingTitle787Detected, F64(p, 112));
                     log.Write("standard_ap_telemetry", Standard.State);
                 }

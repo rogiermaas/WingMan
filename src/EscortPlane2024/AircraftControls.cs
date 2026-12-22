@@ -103,6 +103,10 @@ internal sealed class AirbusPanel
             Available = true,
             Vs = values[10],
             VsMode = values[11] == 0 && standard.VsMode,
+            MasterKnown = values[5] == 1 || values[6] == 1 ||
+                (standard.MasterKnown && values[5] == 0 && values[6] == 0),
+            VsModeKnown = standard.VsModeKnown && values[11] is 0 or 1 &&
+                values[Kind == AircraftPanel.Fenix ? 20 : 15] == 0,
             ReceivedAt = received < standard.ReceivedAt ? received : standard.ReceivedAt
         };
     }
