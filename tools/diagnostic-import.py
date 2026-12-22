@@ -19,6 +19,7 @@ LIMIT = 16 << 20
 WIDTHS = (0,15,33,36,11,21,14,9,5,21,21,22,12,6)
 AIRCRAFT = ("Standard","787-10","PMDG 737-800","PMDG NG3","Fenix A321","Fenix","iniBuilds","787","737","A321")
 AXES = ("unknown","IAS","Mach","Heading","Altitude","VS","AP","AT","VS mode")
+BOEING_LAMPS = ("hdgSel","hdgHold","track","lnavArmed","vnavArmed","flch","vsFpa","altHold")
 
 # One SSH connection. Only acknowledge the exact bytes that are safe on disk.
 # There is no remote URL, shell command or filename supplied by an uploader.
@@ -206,6 +207,12 @@ def analyse(directory):
         for row in obj.get("events",[]):
             group["events"]+=1
             group["aircraft"].add(AIRCRAFT[int(row[1])])
+            if row[2]==5 and row[1] in (1,7) and int(row[16]) & 256:
+                # Counts are observed packets, not commands or time spent in a mode.
+                lamps=group.setdefault("boeing787",dict(packets=0,**dict.fromkeys(BOEING_LAMPS,0)))
+                lamps["packets"]+=1
+                for bit,label in enumerate(BOEING_LAMPS,9):
+                    if int(row[16]) & (1<<bit): lamps[label]+=1
             if row[2]==7 and row[4] in range(1,len(AXES)) and row[6] in range(5):
                 axis=group["commands"].setdefault(AXES[int(row[4])],dict(sent=0,matched=0,timeouts=0,failed=0,superseded=0,ms=[]))
                 axis[("sent","matched","timeouts","failed","superseded")[int(row[6])]]+=1

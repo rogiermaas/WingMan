@@ -19,6 +19,27 @@ internal sealed partial class DevReport
     internal bool Rolling { get; private set; }
     internal int Events => events.Count;
     internal bool ProbeFenix => model is 4 or 5 or 9;
+    // Independent of the control and guidance channels. Each position maps to
+    // one bit in the numeric flight-context flags, in the order listed here.
+    internal static readonly string[] BoeingTrace = [
+        "AP_HEADING_SELECT_ACTIVE", "AP_HEADING_LOCK_ACTIVE", "XMLVAR_TRK_MODE_ACTIVE",
+        "AP_LNAV_ARMED", "AP_VNAV_ARMED", "AP_FLCH_ACTIVE", "AP_VS_ACTIVE", "AP_ALT_HOLD_ACTIVE"
+    ];
+    private DateTimeOffset boeingAt;
+    private int boeingBits, reportedBoeingBits;
+    internal void ObserveBoeing(DateTimeOffset now, ReadOnlySpan<double> lamps)
+    {
+        boeingBits = 0;
+        if (model is not (1 or 7) || lamps.Length != BoeingTrace.Length) return;
+        int flags = 1 << 8; // A packet arrived. Zeros alone do not prove a mode is off.
+        for (int i = 0; i < lamps.Length; i++)
+        {
+            if (lamps[i] is not (0 or 1)) return;
+            if (lamps[i] == 1) flags |= 1 << (9 + i);
+        }
+        boeingBits = flags;
+        boeingAt = now;
+    }
     internal string AircraftName => model switch
     {
         1 => "Boeing 787-10",
@@ -36,6 +57,7 @@ internal sealed partial class DevReport
     private void ClearCockpit()
     {
         bytes = model = serial = 0; aircraft = null; lastPanel = default; Rolling = false;
+        boeingBits = reportedBoeingBits = 0;
         nextMotion = default; lastLead = default; lastSource = default;
         events.Clear(); previous.Clear(); commands.Clear();
     }
@@ -56,6 +78,7 @@ internal sealed partial class DevReport
         };
         if (aircraft == title && code == model) return;
         aircraft = title; model = code;
+        boeingBits = reportedBoeingBits = 0;
         commands.Clear(); previous.Clear(); lastPanel = default;
     }
     private static double Clean(double value) => double.IsFinite(value) && Math.Abs(value) <= 1e10 ? Math.Round(value, 4) : Missing;

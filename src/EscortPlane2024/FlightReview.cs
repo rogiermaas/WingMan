@@ -58,17 +58,21 @@ internal sealed partial class DevReport
         Identify(sim.OwnTitle, sim.Pmdg737Identified, native?.OwnDetails[1]);
         Feedback(now, follower.Readback);
         if (Stream != null) RecordContext(now, sim, follower);
-        if (now < next) return;
+        int lamps = now >= boeingAt && now - boeingAt <= TimeSpan.FromSeconds(2) ? boeingBits : 0;
+        if (now < next && lamps == reportedBoeingBits) return;
+        reportedBoeingBits = lamps;
         if (started == default) started = now;
-        next = now.AddSeconds(1);
         var own = sim.Own; var f = sim.Flight; var t = sim.Focus; var g = follower.Preview; var r = follower.Readback;
         var settings = follower.Settings;
         int flags = (settings.Speed ? 1 : 0) | (settings.Heading ? 2 : 0) | (settings.Altitude ? 4 : 0) | (settings.VerticalSpeed ? 8 : 0) |
             (settings.Route ? 16 : 0) | (settings.Assist ? 32 : 0) | (settings.AutoSmoothing ? 64 : 0) | (ReadOnly ? 128 : 0);
         Event(now, 5, [f.IndicatedAltitude,f.MagneticHeading,f.Mach,f.TrueAirspeed,f.AboveGround,f.OnGround,
             f.Flaps,f.Gear,f.BarberPoleIas??Missing,f.BarberPoleMach??Missing,g?.MagneticHeading??Missing,
-            g?.AltitudeFeet??Missing,g?.Mach??Missing,flags,(now-own.ReceivedAt).TotalMilliseconds,
+            g?.AltitudeFeet??Missing,g?.Mach??Missing,flags | lamps,(now-own.ReceivedAt).TotalMilliseconds,
             (now-f.ReceivedAt).TotalMilliseconds,r==null?Missing:(now-r.ReceivedAt).TotalMilliseconds,sim.Paused?1:0]);
+        // A mode change may emit an extra context event, never an extra flight sample.
+        if (now < next) return;
+        next = now.AddSeconds(1);
         const double unknown = -99999;
         double[] row = [
             (now-started).TotalSeconds, f.SimRate, sim.Paused ? 1 : 0,

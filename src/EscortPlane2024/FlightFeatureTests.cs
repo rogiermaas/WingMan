@@ -209,6 +209,30 @@ internal static class FlightFeatureTests
         report.Observe(now, 1, new double[12]);
         report.Observe(now, 4, new double[8]);
         check(report.AircraftName == "Boeing 787-10", "787-10 recording profile");
+        var jet = new Session(now) { OwnTitle = "787-10" };
+        var idle = new FollowerController(jet, log);
+        var lampsReport = new DevReport { ReadOnly = true };
+        lampsReport.Identify(jet.OwnTitle, false);
+        lampsReport.ObserveBoeing(now, [0,1,0,1,1,0,0,0]);
+        lampsReport.Record(now, jet, idle, 0);
+        lampsReport.ObserveBoeing(now.AddMilliseconds(120), [1,0,1,0,0,1,1,1]);
+        lampsReport.Record(now.AddMilliseconds(120), jet, idle, 0);
+        lampsReport.Record(now.AddMilliseconds(160), jet, idle, 0);
+        int[] LampFlags() => JsonSerializer.Deserialize<ReportEnvelope>(lampsReport.Json(), RelayClient.Json)!
+            .Events.Where(row => row[2] == 5 && row.Length == 21).Select(row => (int)row[16]).ToArray();
+        var observed = LampFlags();
+        check(observed.Length == 2 && observed[0] >> 8 == 53 && observed[1] >> 8 == 459 &&
+            (observed[1] & 128) != 0 && lampsReport.Count == 1 && jet.Outputs.Count == 0 && jet.ModeRequests == 0,
+            "787 lamp changes preserve settings without extra flight samples, a lead or autopilot commands");
+        lampsReport.Record(now.AddSeconds(3), jet, idle, 0);
+        check((LampFlags()[^1] >> 8) == 0, "Expired 787 indications do not persist");
+        lampsReport.ObserveBoeing(now.AddSeconds(4), [0,0,double.NaN,0,0,0,0,0]);
+        lampsReport.Record(now.AddSeconds(4), jet, idle, 0);
+        check((LampFlags()[^1] >> 8) == 0, "Incomplete 787 data does not claim a panel reading");
+        lampsReport.ObserveBoeing(now.AddSeconds(5), [1,0,0,0,0,0,0,0]);
+        jet.OwnTitle = "Fenix A321";
+        lampsReport.Record(now.AddSeconds(5), jet, idle, 0);
+        check((LampFlags()[^1] >> 8) == 0, "Aircraft change clears 787 diagnostic flags");
         report.Identify("PMDG 737-800 PRIVATE", true);
         var raw = new byte[Pmdg737.DataSize]; raw[654] = 3; raw[453] = 1;
         report.ObserveMcp(Pmdg737.Decode(raw, now)!);
@@ -281,7 +305,11 @@ internal static class FlightFeatureTests
             check(JsonSerializer.Deserialize<MainForm.Options>(JsonSerializer.Serialize(enabled)) == enabled,
                 "A single Dev mode setting persists with flight options on restart");
             var stream = report.Stream = new DiagnosticStream(folder, sender: Send);
-            now = now.AddSeconds(1); sim.Refresh(now, 1); report.Record(now, sim, controller, 2);
+            now = now.AddSeconds(1); sim.Refresh(now, 1);
+            sim.OwnTitle = "787-10";
+            report.Identify(sim.OwnTitle, false);
+            report.ObserveBoeing(now, [1,0,0,0,1,0,0,0]);
+            report.Record(now, sim, controller, 2);
             stream.Tick(now.AddSeconds(11), bad, "token"); await stream.Idle;
             var first = Directory.GetFiles(folder).Single();
             check(stream.Count == 1 && ids.Count == 0 && stream.Used > 0, "Untrusted relay cannot receive queued diagnostics");
@@ -289,6 +317,8 @@ internal static class FlightFeatureTests
             using (var file = File.OpenRead(first))
             using (var gzip = new GZipStream(file, CompressionMode.Decompress))
                 part = JsonSerializer.Deserialize<DiagnosticPart>(gzip, RelayClient.Json)!;
+            check(part.Events.Any(r => r[1] == 1 && r[2] == 5 && r.Length == 21 && (int)r[16] >> 8 == 35),
+                "Compressed auto-send parts contain 787 HDG SEL and VNAV lamp observations");
             check(part.Samples.Length == 1 && part.Samples[0][17] == 2 && part.Events.Any(r => r[2] == 10 && r.Length == 21)
                 && part.Events.Any(r => r[2] == 11 && r.Length == 22) && part.Events.Any(r => r[2] == 12 && r.Length == 12),
                 "Only new rows after consent, with settings, motion and lead timing");

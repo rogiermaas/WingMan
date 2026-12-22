@@ -1,6 +1,8 @@
 # WingMan 1.1.12 local validation
 
-22 December 2026. All 408 offline Windows checks and ten instrument tests passed. The interface checks verified AP and V/S labels, colours, a mixed state and unavailable data. The Windows preview ran on the second display. The loopback relay received 20 samples. No live simulator was used.
+22 December 2026. All 413 offline Windows checks and ten instrument tests passed. The interface checks verified AP and V/S labels, colours, a mixed state and unavailable data. The Windows preview ran on the second display. The loopback relay received 20 samples. No live simulator was used.
+
+Synthetic 787 diagnostics captured eight panel indications and changes between one-second samples without a selected lead or cockpit commands. Tests checked compressed parts, expiry, invalid readings and switching aircraft.
 
 Read only produced pilot targets without selector writes or mode requests. The tests covered missing cockpit support, stale data, a stall warning and restoration of the automatic checks after leaving Read only. The interface showed IAS or Mach, heading rounded through north, signed V/S and the selected axes. Compact mode, Dutch instructions and reduced motion were checked with synthetic inputs.
 

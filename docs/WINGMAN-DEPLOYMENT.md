@@ -104,6 +104,8 @@ Missing numeric values use -99999. The server-issued pilot ID is separate from a
 
 ### Schema 2 cockpit events
 
+Starting with 1.1.12, type 5 in both report formats keeps the eight original settings bits. In the same field (column 17), bit 8 marks a fresh stock 787 instrument packet. Bits 9–16 record HDG SEL, HDG HOLD, TRK, LNAV armed, VNAV armed, FLCH, V/S–FPA and ALT HOLD lamp values in order. These are observations. A zero can indicate an unavailable variable. Changes emit additional context events between one-second samples. The importer counts packets containing each indication. Counts do not measure duration or prove button presses.
+
 Each numeric event starts with elapsed milliseconds, aircraft code and event type. Elapsed time is relative to the same start as the sample series. An unchanged panel is repeated after five seconds. Retention is limited to two hours, 90,000 events or 10 MiB of event JSON, whichever is reached first. An event records an observation or request, never proof that a particular physical control caused a change.
 
 Aircraft codes are 0 generic, 1 Boeing 787-10, 2 PMDG 737-800, 3 PMDG 737 NG3, 4 Fenix A321, 5 other Fenix, 6 iniBuilds, 7 other 787, 8 unidentified 737, 9 A321 without recognised vendor. No aircraft title or livery is transmitted in this report.
