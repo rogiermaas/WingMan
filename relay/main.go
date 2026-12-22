@@ -345,6 +345,13 @@ func (h *hub) positionSample(p *peer, t *telemetry, observer bool) error {
 	if age < -1000 || age > 2000 {
 		return errors.New("Telemetry expired or clock changed; reconnect")
 	}
+	// The join timestamp includes serialization and network delay. A position
+	// cannot be newer than its age at the sender, even on a faster connection.
+	// Tighten this peer's estimate only downward, never reviving old samples.
+	if latest := now.UnixMilli() - int64(t.SampleAgeMs); sampleTime > latest {
+		p.clockOffset -= sampleTime - latest
+		sampleTime = latest
+	}
 	p.sequence = t.Sequence
 	p.sample = t.SampleTimeMs
 	h.mu.Lock()

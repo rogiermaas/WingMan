@@ -286,6 +286,30 @@ func TestClockSkewAndStaleSamples(t *testing.T) {
 		t.Fatal("Invalid units accepted")
 	}
 }
+func TestSlowJoinDoesNotDatePositionsInTheFuture(t *testing.T) {
+	h := newHub("")
+	p := &peer{id: "id", room: "test", send: make(chan any, 8), done: make(chan struct{}), clockOffset: 500}
+	h.rooms[p.room] = &room{members: map[string]*member{p.id: {ID: p.id, Share: true, Online: true, peer: p}}}
+	sample := testSample(1)
+	sample.SampleTimeMs -= 40
+	sample.SampleAgeMs = 40
+	if err := h.sample(p, sample); err != nil {
+		t.Fatal(err)
+	}
+	packet := (<-p.send).(map[string]any)
+	sentAt := packet["serverTimeMs"].(int64)
+	if sentAt > p.last.UnixMilli()-40 {
+		t.Fatalf("slow join advanced the position by %d ms", sentAt-(p.last.UnixMilli()-40))
+	}
+	// A correction for join latency must never move a delayed sample forward.
+	old := testSample(2)
+	old.SampleTimeMs -= 2300
+	p.sample = 0
+	if h.sample(p, old) == nil {
+		t.Fatal("join delay masked an expired position")
+	}
+}
+
 func TestSignedPublishAndDownloadDuringTelemetry(t *testing.T) {
 	dir := t.TempDir()
 	source := filepath.Join(dir, "source")
