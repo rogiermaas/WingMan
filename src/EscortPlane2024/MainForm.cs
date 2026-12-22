@@ -256,6 +256,7 @@ internal sealed partial class MainForm : Form
         FormClosing += async (_, e) =>
         {
             if (closing) { e.Cancel = !finishedClosing; return; }
+            SaveWindow();
             CaptureUpdateHandoff();
             var summary=review.Summary();
             log.Write("session_ended",new {summary.Seconds,summary.Interruptions,summary.Stops});
@@ -281,6 +282,7 @@ internal sealed partial class MainForm : Form
             if (messageWindow != null) messageWindow.Dispose(); else messageHistory.Dispose();
         };
         sim.Follower.Settings = Settings(); RefreshUi();
+        RestoreWindow();
     }
     private FormationSettings Settings() => new((double)behind.Value, lateral.Feet / FormationGeometry.FeetPerNm, vertical.Feet / FormationGeometry.FeetPerNm,
         (double)minIas.Value, (double)maxIas.Value, (double)maxMach.Value, (double)maxVs.Value,

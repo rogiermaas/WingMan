@@ -1,5 +1,5 @@
 param(
-    [string]$Version = '1.1.12',
+    [string]$Version = '1.1.13',
     [string]$SigningKey = (Join-Path $env:LOCALAPPDATA 'WingManPublisher\update-private.pem'),
     [string]$RuntimeBundle,
     [switch]$SkipPublish

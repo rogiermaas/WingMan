@@ -173,7 +173,6 @@ input[type=range]::-moz-range-thumb{width:4px;height:19px;border:0;border-radius
 #samples{width:46px}
 .setting select{width:77px}
 #maxMach{width:60px}
-.detail{width:100%;padding:3px 0;justify-content:start;color:var(--blue);font-weight:500;font-size:11.5px;text-align:left;white-space:normal;min-height:23px}
 .system{grid-column:1/-1;border-top:1px solid var(--rule);display:flex;align-items:center;gap:6px;font-size:12px;padding:7px 13px;flex-wrap:wrap;justify-content:space-between}
 .system button{padding:4px 8px;background:var(--field);border:1px solid var(--line);font-size:12px}
 footer{padding:4px 14px;min-height:32px;background:var(--panel);border-top:1px solid var(--line);gap:17px;font-size:11.5px;color:var(--sub)}
@@ -429,4 +428,41 @@ footer #ap:hover{border-color:var(--blue)}
  #pilotGuide{flex-wrap:wrap}
  #pilotNotice{flex-wrap:wrap;gap:3px 8px}
  #guideValues{flex-basis:100%}
+}
+
+/* Explain each control without adding a separate row. */
+#advanced h3{display:flex;align-items:baseline;justify-content:space-between;gap:4px;flex-wrap:wrap}
+#advanced h3 small{font-size:11px;color:var(--sub);font-weight:500;line-height:1.3;font-variant-numeric:tabular-nums}
+.settingName,.withInfo{display:flex;align-items:center;min-width:0;gap:2px}
+.settingName>label,.preferences label{min-width:0;white-space:normal}
+#app .infoButton{width:21px;min-width:21px;min-height:23px;padding:2px;flex:none;border:0;background:transparent;color:var(--sub)}
+#app .infoButton svg{width:14px;height:14px}
+#app .infoButton:hover,#app .infoButton:focus-visible{background:var(--picked);color:var(--blue)}
+#app #devHelp.sharing{color:var(--live)}
+.noTips .infoButton,.noTips #etaTitle svg,.noTips #quickInfo{display:none!important}
+#quickInfo{position:fixed;z-index:5;gap:5px;border:1px solid var(--line);box-shadow:0 2px 6px var(--shade);background:var(--panel);color:var(--ink);font-size:12px;max-width:92vw;white-space:normal}
+#quickInfo svg{color:var(--blue);width:15px;height:15px}
+#advanced .system{display:flex;flex-direction:column;align-items:stretch;gap:7px}
+.preferences,.tools{display:grid;align-items:center;column-gap:9px;row-gap:5px}
+.preferences{grid-template-columns:1fr 1.16fr .77fr 1.37fr .83fr}
+.tools{grid-template-columns:repeat(4,minmax(0,1fr))}
+.system .withInfo>button:first-child{flex:1;min-width:0}
+.system .withInfo label input{flex-shrink:0}
+.compact .actions .withInfo{order:2}
+.compact .actions .withInfo .infoButton{order:3}
+@media(max-width:850px){
+ .preferences{grid-template-columns:repeat(3,minmax(0,1fr))}
+ .preferences .withInfo:has(#dev){grid-column:span 2}
+ .system .withInfo{grid-column:auto}
+ .system .withInfo>button:first-child{padding:4px}
+}
+@media(max-width:730px){
+ .preferences,.tools{grid-template-columns:repeat(2,minmax(0,1fr));gap:4px 6px}
+ .preferences .withInfo:has(#language){grid-column:1/-1}
+ .preferences .withInfo:has(#dev){grid-column:auto}
+ .preferences .withInfo,.tools .withInfo{font-size:11px}
+}
+@media(max-width:510px){
+ .actions .withInfo{grid-area:2/1}
+ .compact .actions .withInfo{display:none}
 }

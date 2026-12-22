@@ -135,39 +135,44 @@
   </section>
   <div id="advanced" hidden>
     <section>
-      <h3>Flight control</h3>
+      <h3>Flight control <small id="sampleReading"></small></h3>
       <div class="setting"><label for="autoVs">Automatic V/S</label><input id="autoVs" type="checkbox" checked></div>
       <div class="setting"><label for="maxVs">Max V/S</label><div><input id="maxVs" type="number" min="100" max="6000" step="100" value="1500"> ft/min</div></div>
       <div class="setting"><label for="smoothing">Smoothing</label><div><select id="smoothing" aria-describedby="smoothingTip"><option value="auto">Auto</option><option value="manual">Manual</option></select><input id="samples" aria-describedby="smoothingTip" aria-label="Manual smoothing samples" type="number" min="3" max="30" step="1" value="5" hidden></div></div>
       <span id="smoothingTip" hidden>More position samples smooth out jumps. Fewer give a faster response. Auto uses fewer up close and more at a distance.</span>
-      <button id="samplesInfo" class="detail"></button>
+      <button id="samplesInfo" type="button"></button>
       <div class="setting"><label for="assist">Auto AP / A/T / V/S</label><input id="assist" type="checkbox"></div>
     </section>
     <section>
-      <h3>Airspeed</h3>
+      <h3>Airspeed <small id="speedReading"></small></h3>
       <div class="setting"><label for="minIas">Minimum IAS</label><div><input id="minIas" type="number" value="190" min="40" max="599"> kt</div></div>
       <div class="setting"><label for="manual">Manual maximum</label><input id="manual" type="checkbox"></div>
       <div class="setting" id="manualValues"><label for="maxIas">IAS / Mach</label><div><input id="maxIas" type="number" min="41" max="600" value="320" disabled><input id="maxMach" aria-label="Mach cap" type="number" min="0.20" max="0.95" step="0.01" value="0.78" disabled></div></div>
-      <button id="redline" class="detail"></button>
+      <button id="redline" type="button"></button>
       <div class="setting"><label for="ceiling">Altitude ceiling</label><div><input id="ceiling" type="number" min="1000" max="45000" step="100" value="45000"> ft</div></div>
     </section>
     <section>
-      <h3>Circling</h3>
+      <h3>Circling <small id="circleReading"></small></h3>
       <div class="setting"><label for="circleBelow">Circle below threshold</label><input id="circleBelow" type="checkbox"></div>
       <div class="setting"><label for="circleHeight">Lead height (AGL)</label><div><input id="circleHeight" type="number" min="500" max="20000" step="100" value="1000" disabled> ft</div></div>
       <div class="setting"><label for="circleIas">Circle IAS</label><div><input type="number" id="circleIas" min="40" max="600" value="200"> kt</div></div>
-      <button id="circleRule" class="detail"></button>
+      <button id="circleRule" type="button"></button>
       <div class="setting"><label for="holdLast" title="Continue on estimated lead data for up to 45 seconds. Available with Auto-resume and Route off.">Last course · 45 s</label><input type="checkbox" id="holdLast" disabled></div>
     </section>
     <section class="system">
+      <div class="preferences">
       <button id="language" type="button" aria-haspopup="dialog" title="Language" aria-label="Language"><span id="currentLanguage"></span><svg class="tiny"><use href="#i-down"/></svg></button>
       <label><input id="autoUpdate" type="checkbox" checked>Automatic updates</label>
       <div class="dev"><label title="You fly. WingMan shows you which settings to use. It does not move the controls."><input id="observeOnly" type="checkbox">Read only</label><button id="readHelp" title="How to fly yourself" aria-label="About Read only"><svg><use href="#i-info"/></svg></button></div>
       <div class="dev"><label title="Automatically send flight diagnostics to the developer"><input type="checkbox" id="dev">Dev mode · auto-send</label><button id="devHelp" title="What is recorded?" aria-label="About Dev mode"><svg><use href="#i-info"/></svg></button></div>
+      <label><input id="showTips" type="checkbox" checked>Tips &amp; info</label>
+      </div>
+      <div class="tools">
       <button id="check">Check for updates</button>
       <button id="scan">Scan MSFS</button>
       <button id="diagnostics">Traffic diagnostics</button>
       <button id="locateRuntime">SimConnect</button>
+      </div>
     </section>
   </div>
   <footer>
@@ -180,7 +185,7 @@
     <button id="help" title="Context help" aria-label="Help">?</button>
     <span class="grow"></span>
     <span id="updateActions" hidden><span id="updateText"></span><time id="countdown"></time><button id="install" hidden>Update now</button><button id="skip">Skip for now</button></span>
-    <button id="version" title="Check for updates">v1.1.12</button>
+    <button id="version" title="Check for updates">v1.1.13</button>
   </footer>
 </main>
 <dialog id="dialog" aria-labelledby="dialogTitle">
@@ -190,6 +195,7 @@
 <script src="formation.js"></script>
 <script src="app.js"></script>
 <script src="languages.js"></script>
+<script src="hints.js"></script>
 <script src="desktop.js"></script>
 </body>
 </html>

@@ -78,7 +78,7 @@ $('devHelp').onclick=()=>{
     '<div id="queueRow" hidden><p id="queueSummary" role="status"></p></div>':'<p>Preview only. No data leaves this page.</p>')+
   '<p>Dev mode sends flight data to the developer. It stays on after updates and on your next flight. You can fly alone.</p>'+
   '<p>Live traffic comes first. If the connection slows down, uploads wait. They speed up when you park.</p>'+
-  '<p>Offline? WingMan saves up to 16 MiB and tries again later. Turning Dev mode off deletes unsent data.</p>'+
+  '<p>Offline? WingMan keeps up to 128 MiB and retries later. When full, recording pauses. Turning Dev mode off deletes unsent data.</p>'+
   '<p>Reports leave out names, pilot IDs, GPS positions and IP addresses. The web server logs your connection IP separately. Reports expire after 14 days.</p>'+
   '<details><summary>What is recorded?</summary><p>App version, aircraft type, settings, flight data, movement of the other plane, delays and errors. WingMan records what it asks your plane to do and how it responds. Each pilot records their own controls. It sends no log files.</p><p>Optional copies cover up to 2 hours of recent samples and stay on your PC.</p></details>'+
   (live?'<button id="saveReport" class="choice" type="button">Save recent samples locally</button>':''));
@@ -93,7 +93,8 @@ const readHelp='<p><b>You fly.</b> WingMan shows you which settings to use. It d
   '<p>To let WingMan fly, stop the preview, turn off Read only and click <b>Follow user</b>.</p>'+
   '<p>Read only resets when you close WingMan. You can use Dev mode without it.</p>';
 $('readHelp').onclick=()=>show('Read only',readHelp);
-$('help').onclick=()=>show('Flight help',
+$('help').onclick=()=>{
+  show('Flight help',
   '<p><b>Who is flying?</b> Check the status beside the button. In Read only, you fly.</p>'+
   '<details><summary>How to use Read only</summary>'+readHelp+'</details>'+
   '<p>A flashing message shows a step to take in the cockpit. If following stopped, check the cockpit before you start again.</p>'+
@@ -101,7 +102,10 @@ $('help').onclick=()=>show('Flight help',
   '<p>Click <b>ETA</b> to see how long it may take. A missing time does not mean following stopped.</p>'+
   '<p><b>Path misses slot</b> (Off course) means you will pass beside the square. <b>Gap not closing</b> (No closure) means the gap is shrinking by less than 2 ft per second or is getting wider.</p>'+
   '<p>Open <b>Formation</b> and choose <b>Follow route</b> to fly the same turns. Click a slider and use the arrow keys for small changes. Press 0 to centre a slider.</p>'+
-  '<p>With WingMan active, press <b>Esc</b> to stop following. Check the autopilot, throttle and climb rate. Their settings stay in place.</p>');
+  '<p>With WingMan active, press <b>Esc</b> to stop following. Check the autopilot, throttle and climb rate. Their settings stay in place.</p>'+
+  '<button class="choice" id="devDetails">About Dev mode</button>');
+  $('devDetails').onclick=$('devHelp').onclick;
+};
 $('simRate').onclick=()=>{
   const {s,g,p}=latest;
   const choices=Formation.catchUp(s,g,p,live?live.ownAgl:14000);
@@ -147,7 +151,6 @@ function details(){
   $('helpMore').onclick=$('help').onclick;
 }
 $('state').onclick=$('times').onclick=$('etaDetail').onclick=details;
-document.addEventListener('keydown',e=>{if(e.key==='F1'){e.preventDefault();$('help').click()}});
 
 
 // Native host. Only this branch subscribes to the WebView message channel.
@@ -256,10 +259,10 @@ function renderDesktop(s,g,p){
     busy?(s.orbit?'Circling ':routeMode?'Following route · ':'Following ')+s.name:live.canFollow?'Ready to follow':'Follow off';
   text('phase',phase);text('why',live.why);$('state').title=phase+' · '+live.why;
   $('state').dataset.kind=warning||wait||live.holding||live.remembered?'warn':mode==='active'?'good':'';
-  text('samplesInfo',live.samples?live.samples+' samples · '+live.span.toFixed(1)+' s':'How smoothing works');
+  text('sampleReading',live.samples?live.samples+' samples · '+live.span.toFixed(1)+' s':'');
   $('limits').innerHTML='IAS <b>'+p.min+'–'+p.max+' kt</b> '+safe(p.source)+icon('right');
-  text('redline',p.source+' limit · '+p.max+' kt');
-  text('circleRule',yes('circleBelow')?'Resume above '+fmt(number('circleHeight')+100)+' ft AGL':'How circling works');
+  text('speedReading',p.source+' · '+p.max+' kt');
+  text('circleReading',yes('circleBelow')?'Resume above '+fmt(number('circleHeight')+100)+' ft AGL':'');
   displayModes(live.master,live.vsMode);
   renderPilotGuide(live);
   $('connection').innerHTML='<i></i> MSFS'+(live.sim?'':' offline');
@@ -283,8 +286,18 @@ function renderDesktop(s,g,p){
   $('install').disabled=$('skip').disabled=live.checking;
   if($('dialog').open&&$('dialog').dataset.review&&performance.now()-lastReview>=1000){$('body').innerHTML=analysis();lastReview=performance.now()}
 }
+function restoreView(view){
+  if(!view)return;
+  advanced(!!view.expanded);
+  compactView(!!view.compact);
+  if($('columns').classList.contains('no-list')!==!!view.listHidden)$('toggleList').click();
+}
+function viewState(){
+  return {compact:$('app').classList.contains('compact'),expanded:!$('advanced').hidden,
+    listHidden:$('columns').classList.contains('no-list')};
+}
 function syncDesktop(packet){
-  if(!live)Languages.select(packet.language);
+  if(!live){Languages.select(packet.language);Hints.set(packet.showTips!==false);restoreView(packet.view)}
   live=packet;mode=live.mode;
   refreshRecorder();
   const o=live.options;routeMode=o.route;trackUp=o.trackUp;
@@ -346,14 +359,21 @@ function startDesktop(){
   $('samplesInfo').onclick=()=>show('Position smoothing',pair('Position history',live.samples+' samples · '+live.span.toFixed(1)+' s')+
     pair('Speed from positions',live.speedCheck==null?'—':fmt(live.speedCheck)+' kt')+
     '<p>WingMan uses fewer positions up close to react faster. Farther away, it uses more to smooth out small jumps.</p><p>At 10 updates per second it uses 3 positions up to 0.5 NM, 5 up to 2 NM, 8 up to 10 NM and 12 beyond. It uses fewer in turns or with slower updates.</p>');
-  new ResizeObserver(()=>{
-    const size={compact:$('app').classList.contains('compact'),height:$('app').offsetHeight};
+  function reportSize(){
+    const size={...viewState(),height:$('app').offsetHeight};
     const stamp=JSON.stringify(size);
     if(live&&stamp!==lastSize){lastSize=stamp;send('size',size)}
-  }).observe($('app'));
-  window.chrome.webview.addEventListener('message',e=>syncDesktop(e.data));
+  }
+  for(const id of ['compact','more','toggleList','limits'])$(id).addEventListener('click',reportSize);
+  new ResizeObserver(reportSize).observe($('app'));
+  window.chrome.webview.addEventListener('message',e=>{
+    syncDesktop(e.data);
+    // Initial layout may have finished before the first native packet.
+    if(!lastSize)reportSize();
+  });
   send('ready');
 }
+Hints.init(isNative?value=>send('showTips',value):null);
 Languages.init(isNative?code=>send('language',code):null);
 if(isNative)startDesktop();
 else{scenario();if(location.hash==='#update')previewUpdate()}

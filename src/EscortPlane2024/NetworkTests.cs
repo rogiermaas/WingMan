@@ -163,7 +163,11 @@ internal static class NetworkTests
                 var test = new FollowerTests.Session(began);
                 var report = new DevReport();
                 var testFolder = Path.Combine(UserPreferences.DataRoot, "probe-" + Guid.NewGuid().ToString("N"));
-                if (diagnosticParts) report.Stream = new DiagnosticStream(testFolder);
+                // Force the first batch through the plain JSON fallback. The final
+                // one uses gzip. Both go through the real loopback HTTP client.
+                int attempts = 0;
+                if (diagnosticParts) report.Stream = new DiagnosticStream(testFolder, compressor: bytes =>
+                    ++attempts == 1 ? throw new IOException("Synthetic compression failure") : DiagnosticStream.Gzip(bytes));
                 var controller = new FollowerController(test, log);
                 report.Record(began, test, controller, 42);
                 report.Identify("FNX_321", false);

@@ -98,6 +98,31 @@ async function main() {
             const tip=await evaluate("$('smoothingTip').textContent");
             assert.ok(tip.startsWith({en:'More position',nl:'Meer positie',de:'Mehr Positions',fr:'Plus de mesures'}[code]));
             assert.ok(await evaluate("[document.querySelector('label[for=smoothing]'),$('smoothing'),$('samples'),$('samplesInfo')].every(el=>el.title===$('smoothingTip').textContent)"));
+            assert.ok(await evaluate("!document.querySelector('.detail') && document.querySelectorAll('#advanced .setting .infoButton').length===12"));
+            await click('devHelp');
+            assert.ok((await evaluate("$('body').textContent")).includes(code==='fr'?'128 Mio':'128 MiB'));
+            await click('close');
+            const vs=await evaluate("yes('autoVs')");
+            await click('autoVsHelp');
+            assert.equal(await evaluate("$('body').textContent"),await evaluate("Languages.translate('Let WingMan adjust your climb or descent to reach the selected height.')"));
+            assert.equal(await evaluate("yes('autoVs')"),vs);
+            await click('close');await click('samplesInfo');
+            assert.equal(await evaluate("$('dialogTitle').textContent"),await evaluate("Languages.translate('Position smoothing')"));
+            await click('close');await click('showTips');
+            await input('side',1);await input('side',0);
+            assert.equal(await evaluate("localStorage.getItem('WingMan.preview.showTips')"),'0');
+            await run("Languages.select('de');Languages.select('"+code+"')");
+            assert.ok(await evaluate("!document.querySelector('main [title],main svg title') && [...document.querySelectorAll('.infoButton')].every(el=>!el.getClientRects().length)"));
+            if(code==='nl')await capture('no-tips-nl',922,850);
+            await run("document.body.dispatchEvent(new KeyboardEvent('keydown',{key:'F1',bubbles:true}))");
+            assert.ok(await evaluate("$('dialog').open && !!$('devDetails')"));
+            await click('close');
+            await click('showTips');
+            assert.equal(await evaluate("$('samplesInfo').title"),tip);
+            assert.equal(await evaluate("localStorage.getItem('WingMan.preview.showTips')"),'1');
+            await run("restoreView({expanded:true,listHidden:true,compact:true})");
+            assert.deepEqual(await evaluate('viewState()'),{expanded:true,listHidden:true,compact:true});
+            await run("restoreView({expanded:true,listHidden:false,compact:false})");
             await click('readHelp');
             assert.ok((await evaluate("$('body').textContent")).includes(hint));
             if(code==='nl')await capture('read-only-nl',970,870);
@@ -216,17 +241,17 @@ async function verifyControls({evaluate,run,input,click,capture}) {
     await click('presets');await click('savePreset');await input('side',0);await click('presets');
     await run("document.querySelector('[data-preset=\"0\"]').click()");assert.equal(await read('sideValue'),'−300 ft');await input('side',0);
     await click('more');await click('circleBelow');
-    assert.match(await read('circleRule'),/1,100 ft AGL/);
-    await input('circleHeight',1500);assert.match(await read('circleRule'),/1,600 ft AGL/);
+    assert.match(await read('circleReading'),/1,100 ft AGL/);
+    await input('circleHeight',1500);assert.match(await read('circleReading'),/1,600 ft AGL/);
     await click('circleBelow');
     for(const [i,n] of [[0,3],[1,5],[2,3],[3,8],[4,12]]){
-        await pick(i);assert.match(await read('samplesInfo'),/^3 samples/);
-        await click('follow');assert.match(await read('samplesInfo'),new RegExp('^'+n+' samples'));
+        await pick(i);assert.match(await read('sampleReading'),/^3 samples/);
+        await click('follow');assert.match(await read('sampleReading'),new RegExp('^'+n+' samples'));
         if(i===4) {
             assert.match(await read('eta'),/^01:/);
             await capture('distant',970,805);
-            await input('smoothing','manual');await input('samples',7);assert.match(await read('samplesInfo'),/^7 samples/);
-            await click('manual');await input('maxMach','0.45');assert.match(await read('redline'),/Mach/);
+            await input('smoothing','manual');await input('samples',7);assert.match(await read('sampleReading'),/^7 samples/);
+            await click('manual');await input('maxMach','0.45');assert.match(await read('speedReading'),/Mach/);
             await capture('manual-narrow',640,883);await click('manual');await input('smoothing','auto');
         }
         await click('follow');
@@ -237,7 +262,7 @@ async function verifyControls({evaluate,run,input,click,capture}) {
     await click('more');await input('scene','stable');assert.equal(await read('eta'),'00:00');
     assert.equal(await read('trendRate'),'Steady range');
     await input('scene','ahead');assert.equal(await read('eta'),'—');assert.equal(await read('phase'),'Ahead hold');
-    await input('scene','turn');assert.match(await read('samplesInfo'),/^5 samples/);assert.equal(await read('eta'),'—');
+    await input('scene','turn');assert.match(await read('sampleReading'),/^5 samples/);assert.equal(await read('eta'),'—');
     await input('scene','timing');assert.equal(await read('eta'),'00:45');
     assert.equal(await evaluate('latest.speed.count'),10); // 9 intervals with jitter span exactly 1.10 s
     assert.ok(await evaluate('latest.speed.span<=1.10001'));

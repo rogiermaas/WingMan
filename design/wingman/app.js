@@ -146,7 +146,7 @@ function draw(s,g,p) {
   const trail=xy(65/units,0);
   let marks='<path d="M0 0 L'+trail.join(' ')+'" stroke="#76d2fc" stroke-width="1" stroke-dasharray="3 4" opacity=".65"/>';
   if(routeMode&&s.path?.length>1&&!s.orbit)
-    marks+='<polyline points="'+s.path.map(pair=>xy(...pair).join(',')).join(' ')+'" stroke="var(--mint)" stroke-width="1.7" fill="none" opacity=".86"><title>Recorded lead track</title></polyline>';
+    marks+='<polyline points="'+s.path.map(pair=>xy(...pair).join(',')).join(' ')+'" stroke="var(--mint)" stroke-width="1.7" fill="none" opacity=".86">'+(yes('showTips')?'<title>Recorded lead track</title>':'')+'</polyline>';
   if(s.orbit){
     marks+='<circle r="'+s.radius*nm*units+'" stroke="var(--mint)" stroke-width="1.5" stroke-dasharray="5 4"/>';
   } else if(!s.routeBuilding && !s.unknown) {
@@ -155,7 +155,7 @@ function draw(s,g,p) {
     marks+='<rect x="'+(a-side/2)+'" y="'+(b-side/2)+'" width="'+side+'" height="'+side+'" rx="3" stroke="var(--mint)" stroke-width="1.7" stroke-dasharray="4 2" fill="#65d79e19"/>';
   }
   if(moving && Math.hypot(x-u,y-v)>11){
-    marks+='<path d="M'+x+' '+y+' L'+u+' '+v+'" stroke="var(--gold)" stroke-width="1.5"/><circle cx="'+u+'" cy="'+v+'" r="4" stroke="var(--gold)" stroke-width="1.5" fill="#112639"><title>Your relative position in 10 s</title></circle>';
+    marks+='<path d="M'+x+' '+y+' L'+u+' '+v+'" stroke="var(--gold)" stroke-width="1.5"/><circle cx="'+u+'" cy="'+v+'" r="4" stroke="var(--gold)" stroke-width="1.5" fill="#112639">'+(yes('showTips')?'<title>Your relative position in 10 s</title>':'')+'</circle>';
   }
   $('marks').innerHTML=marks+jet(0,0,s.track,'var(--cyan)',26)+jet(x,y,g.track,'var(--gold)',23);
   text('scale',scale+' NM');
@@ -293,10 +293,10 @@ function render(){
   if(yes('observeOnly')&&mode==='active'){phase='Read only · '+s.name;why='No commands sent'}
   if(s.rate>1){phase='Manual · '+s.rate+'×';why='Return to 1× to follow';kind='warn'}
   text('phase',phase);text('why',why);$('state').dataset.kind=kind;$('state').title=phase+' · '+why+' · Flight details';
-  text('samplesInfo',smoothing?smoothing.count+' samples · '+smoothing.span.toFixed(1)+' s at '+hz+' Hz'+(s.turning?' · Turn':''):'Waiting for positions');
+  text('sampleReading',smoothing?smoothing.count+' samples · '+smoothing.span.toFixed(1)+' s':'');
   $('limits').innerHTML='IAS <b>'+(Number.isFinite(p.min+p.max)?p.min+'–'+p.max:'—')+' kt</b> '+p.source+icon('right');
-  text('redline',Number.isFinite(p.max)?p.source+' limit · '+p.max+' kt':'Review limits');
-  text('circleRule',yes('circleBelow')&&Number.isFinite(number('circleHeight'))?'Resume above '+fmt(number('circleHeight')+100)+' ft AGL':'How circling works');
+  text('speedReading',Number.isFinite(p.max)?p.source+' · '+p.max+' kt':'Review limits');
+  text('circleReading',yes('circleBelow')&&Number.isFinite(number('circleHeight'))?'Resume above '+fmt(number('circleHeight')+100)+' ft AGL':'');
   // Readback is a cockpit observation. Changing a WingMan option cannot change the reported mode.
   displayModes(!s.ground,!s.ground&&!s.orbit);
   // Illustration only. The Windows client always uses the flight computer's solution.
@@ -342,12 +342,13 @@ $('toggleList').onclick=()=>{
   const hide=$('columns').classList.toggle('no-list');
   $('toggleList').setAttribute('aria-expanded',!hide);$('toggleList').querySelector('span').textContent=hide?'Show list':'Hide list';
 };
-$('compact').onclick=()=>{
-  const compact=$('app').classList.toggle('compact');
+function compactView(compact){
+  $('app').classList.toggle('compact',compact);
   $('compact').innerHTML=icon(compact?'expand':'compact')+'<span>'+(compact?'Expand':'Compact')+'</span>';
   $('compact').title=compact?'Expand window':'Compact view';
-  if(!compact)render();
-};
+  $('compact').setAttribute('aria-label',$('compact').title);
+}
+$('compact').onclick=()=>{compactView(!$('app').classList.contains('compact'));render()};
 $('sharing').onchange=()=>{
   $('followers').hidden=!yes('sharing');$('private').hidden=yes('sharing');
   writeLog(yes('sharing')?'Your aircraft is followable.':'Sharing off. Observer position still sent to the relay.');
@@ -375,7 +376,7 @@ for(const id of ['height','side']){
     if(e.key==='0'){e.preventDefault();input.value=0;render()}
   };
 }
-for(const input of document.querySelectorAll('#advanced input:not(#autoUpdate),#tracking input,#smoothing')){
+for(const input of document.querySelectorAll('#advanced input:not(#autoUpdate,#showTips),#tracking input,#smoothing')){
   input.oninput=render;
   if(input.type==='number'){
     input.required=true;

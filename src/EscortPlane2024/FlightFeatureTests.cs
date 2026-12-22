@@ -9,6 +9,17 @@ internal static class FlightFeatureTests
     internal static void Run(Diagnostics log, Action<bool, string> check)
     {
         var now = DateTimeOffset.UtcNow;
+        var savedLayout = new WindowLayout("DISPLAY2", 140, 80, 96, 922, true, true, true);
+        check(savedLayout.Position(new Rectangle(-1920, 40, 1920, 1040), new Size(526, 240), 96) == new Point(-1780,120),
+            "A monitor left of the primary display keeps its work-area offset");
+        check(savedLayout.Position(new Rectangle(0, 0, 1600, 900), new Size(860, 670), 144) == new Point(210,120),
+            "Restored window position follows the current display scale");
+        check((savedLayout with { X = int.MaxValue, Y = -100 }).Position(new Rectangle(0,0,1200,850),
+            new Size(930, 810), 96) == new Point(270,0), "Out-of-bounds window positions keep the title bar on screen");
+        check(WindowLayout.Fit(new Rectangle(20,40,480,330), new Size(820,550), new Point(900,900)) == new Point(20,40),
+            "On smaller displays a restored oversized window remains reachable");
+        check(JsonSerializer.Deserialize<WindowLayout>(JsonSerializer.Serialize(savedLayout)) == savedLayout,
+            "Compact mode preserves the expanded settings and hidden list independently");
         var sim = new Session(now);
         var testPanel = sim.StandardState! with { Available = true, MasterEngaged = true, VsMode = false, Vs = 1200, ReceivedAt = now };
         check(AutopilotReadback.DisplayModes(testPanel, true, now) == (true, false),
@@ -348,6 +359,26 @@ internal static class FlightFeatureTests
             stream = new DiagnosticStream(folder, sender: Send);
             await stream.FinishAsync(discard: true);
             check(!Directory.EnumerateFiles(folder).Any(), "Withdrawing consent clears queued parts");
+            check(DiagnosticStream.Limit == 128 * 1024 * 1024, "Dev mode reserves a 128 MiB queue");
+            stream = new DiagnosticStream(folder, sender: Send, compressor: _ => throw new InvalidDataException());
+            stream.Add(now, false, [0,4,8,2,1]);
+            stream.Tick(now.AddSeconds(11), null, null); await stream.Idle;
+            var rawPath = Directory.GetFiles(folder, "*.json").Single();
+            var raw = JsonSerializer.Deserialize<DiagnosticPart>(File.ReadAllBytes(rawPath), RelayClient.Json)!;
+            check(!stream.Blocked && stream.Count == 1 && raw.Events.Single().SequenceEqual(new double[] {0,4,8,2,1}),
+                "Compression failure silently preserves every value as plain JSON");
+            await stream.FinishAsync();
+            File.Move(rawPath, rawPath + ".writing");
+            stream = new DiagnosticStream(folder, sender: Send);
+            allowed = false;
+            stream.Tick(now.AddSeconds(15), host, "key"); await stream.Idle;
+            check(File.Exists(rawPath) && stream.Count == 2 && ids.Last() == raw.Receipt && stream.Sent == 0,
+                "Plain JSON survives an interrupted rename, restart and missing receipt");
+            allowed = true;
+            for (int i = 0; i < 2; i++) { stream.Tick(now.AddSeconds(18 + i), host, "key"); await stream.Idle; }
+            check(stream.Count == 0 && stream.Sent == 2 && stream.Used == 0 && !Directory.EnumerateFiles(folder).Any(),
+                "Plain JSON is cleared only after matching receipts");
+            await stream.FinishAsync();
             var began = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             string? interrupted = null;
             stream = new DiagnosticStream(folder, sender: async (uri, key, id, data, ct) =>

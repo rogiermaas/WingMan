@@ -1,3 +1,15 @@
+# WingMan 1.1.13 local validation
+
+22 December 2026. All 422 offline Windows checks and ten instrument tests passed. No live flight or simulator control was used. The four UI languages passed layout checks at 390, 640 and 922 pixels. The Windows preview reopened on the second screen across three starts with a separate test profile. The check covered the saved position, compact and expanded views, the nearby list and hidden tips. Read only guidance was visible in Compact using a simulated packet.
+
+The loopback relay received 20 flight samples. An injected compressor failure caused an ordinary JSON upload, followed by a gzip upload. The checks cover missing acknowledgements, partial rename recovery, the closing reserve, reconnecting and matching receipts. The relay accepts both encodings and writes normalized gzip. Reusing the compressor produced byte-identical results in the compatibility test.
+
+Five synthetic half-hour runs with the 1.1.12 recorder, compression and no uploads used roughly 1.28 MiB/h solo, 2.79 MiB/h with 10 Hz lead telemetry, and 4.18 MiB/h under continuous simulated panel changes. With 127 MiB available before the reserve, that projects to about 99, 46 and 30 hours respectively. The queue rounds file sizes to 4 KiB. Actual usage varies. These are storage projections and do not measure real aircraft.
+
+Go validation included host counters, a loopback socket, reset handling and daily retention. The relay built for Linux amd64. Three alternating local Windows benchmark pairs ran 750 iterations each on four Go processors. For a synthetic part with 10 samples and 160 events, median allocated bytes per decode and normalization fell from 1,414,577 to 323,062 with a reusable gzip writer. This metric describes allocation volume per operation. Live server memory and throughput require separate measurements.
+
+The importer tests covered the first read, overlapping polls, an incomplete JSON line, bounds, stale data and the 24-hour chart. An SSH compatibility check with the old relay returned no metrics and no errors. Live collection from the new Linux service is pending deployment.
+
 # WingMan 1.1.12 local validation
 
 22 December 2026. All 413 offline Windows checks and ten instrument tests passed. The interface checks verified AP and V/S labels, colours, a mixed state and unavailable data. The Windows preview ran on the second display. The loopback relay received 20 samples. No live simulator was used.

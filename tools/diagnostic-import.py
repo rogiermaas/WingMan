@@ -1,4 +1,4 @@
-"""Pull only WingMan diagnostic reports over an existing SSH host alias."""
+"""Import WingMan diagnostics and resource counters over one SSH connection."""
 import argparse
 import base64
 import gzip
@@ -57,6 +57,31 @@ for name in sorted(os.listdir('.')):
         else: print('kept',flush=True)
     except FileNotFoundError:
         sys.exit(3)
+# Resource metrics are independent of flight reports. An older relay has no
+# history. Never delete or acknowledge monitor files via this channel.
+try:
+    now=int(time.time())
+    cutoff=max(MONITOR_SINCE,now-86400)
+    for date in sorted({time.strftime('%Y-%m-%d',time.gmtime(t)) for t in (cutoff,now)}):
+        path='/var/lib/wingman/monitor/'+date+'.jsonl'
+        if not os.path.exists(path): continue
+        with os.fdopen(os.open(path,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK),'rb') as f:
+            s=os.fstat(f.fileno())
+            if not stat.S_ISREG(s.st_mode) or s.st_size>1048576: continue
+            start=max(0,s.st_size-(max(0,now-cutoff)//60+3)*512)
+            if start:
+                f.seek(start)
+                f.readline()
+            for line in f:
+                if len(line)>512 or not line.endswith(b'\n'): continue
+                try:
+                    row=json.loads(line.decode('ascii'))
+                    if cutoff<row['Unix']<=now:
+                        print('metric '+json.dumps(row,separators=(',',':')))
+                except (KeyError,ValueError,TypeError):
+                    print('metric-error')
+except OSError:
+    print('metric-error')
 print('done',flush=True)
 """.replace("PATTERN",repr(NAME))
 
@@ -136,10 +161,96 @@ def store(directory,name,stamp,digest,data):
     validate(name,saved)
 
 
+METRIC_FIELDS = {'Unix','Pilots','RelayCPU','HostCPU','RelayRSS','HostUsed','HostRAM',
+                 'RelayIn','RelayOut','HostIn','HostOut'}
+
+
+def valid_metric(row, now):
+    return (type(row) is dict and set(row)==METRIC_FIELDS and
+            all(type(v) in (float,int) and 0<=v<=2**60 for v in row.values()) and
+            all(type(v) is int for k,v in row.items() if not k.endswith("CPU")) and
+            row['Unix']<=now+120 and row['HostCPU']<=100 and row['RelayCPU']<=101 and
+            0<row['HostUsed']<=row['HostRAM'] and row['RelayRSS']>0)
+
+
+def history(base, now):
+    try:
+        path=base/'server-monitor.json'
+        if path.stat().st_size>1048576: return []
+        rows=json.loads(path.read_bytes())
+        return [r for r in rows if valid_metric(r,now) and r['Unix']>now-86400]
+    except (OSError,ValueError,TypeError):
+        return []
+
+
+def monitor_page(rows, now):
+    def when(stamp):
+        return time.strftime('%d-%m %H:%M',time.localtime(stamp))
+    def number(x,unit):
+        if unit=='%': return f'{x:.3f}'.replace('.',',')+' %'
+        if unit=='MiB': return f'{x/1048576:.1f}'.replace('.',',')+' MiB'
+        if unit=='B/s':
+            for suffix in ('B/s','KiB/s','MiB/s','GiB/s'):
+                if x<1024 or suffix=='GiB/s': return f'{x:.1f}'.replace('.',',')+' '+suffix
+                x/=1024
+        return str(x)
+    def line(key):
+        high=max(1,max(row[key] for row in rows))
+        path=[]
+        last=0
+        for row in rows:
+            x=(row['Unix']-now+86400)/144
+            y=34-32*row[key]/high
+            # Keep gaps visible, even if the relay stopped for only a few minutes.
+            if row['Unix']-last>90: path.append(f'M{x:.1f},{y:.1f}h0.5')
+            else: path.append(f'L{x:.1f},{y:.1f}')
+            last=row['Unix']
+        return '<svg viewBox="0 0 602 36" preserveAspectRatio="none" aria-hidden="true"><path d="'+''.join(path)+'"/></svg>'
+    def section(title, fields):
+        html='<section><h2>'+title+'</h2><table><thead><tr><th>Meting</th><th>Laatste</th><th>Piek</th><th>Afgelopen 24 uur</th></tr></thead><tbody>'
+        for key,label,unit in fields:
+            peak=max(rows,key=lambda row:row[key])
+            html+=('<tr><th>'+label+'</th><td>'+number(rows[-1][key],unit)+'</td><td title="'+when(peak['Unix'])+'">'+
+                   number(peak[key],unit)+'</td><td>'+line(key)+'</td></tr>')
+        return html+'</tbody></table></section>'
+    page="""<!doctype html><html lang="nl"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="refresh" content="900"><title>WingMan · Servermonitor</title>
+<style>
+*{box-sizing:border-box}body{margin:0 auto;padding:32px 4%;max-width:1120px;font:15px/1.45 'Segoe UI',sans-serif;background:#0a1322;color:#edf5ff;font-variant-numeric:tabular-nums}
+header{display:flex;align-items:baseline;justify-content:space-between;flex-wrap:wrap}strong{color:#7fe0c8}h1{font-size:26px;margin:0}h2{font-size:18px;margin:0 0 10px}
+section{padding:18px 20px;margin-top:16px;border:1px solid #293c53;border-radius:12px;background:#101f32}p,small,thead{color:#adc1db}
+table{width:100%;border-collapse:collapse;table-layout:fixed}td,th{padding:5px;text-align:right;font-weight:500;white-space:nowrap}th:first-child{text-align:left}
+tbody tr{border-top:1px solid #23354b}th:last-child{width:43%}td:nth-child(2){color:#7fe0c8}svg{display:block;width:100%;height:34px;background:repeating-linear-gradient(90deg,#304159 0 1px,transparent 1px 25%)}
+path{fill:none;stroke:#7fe0c8;stroke-width:1.75;vector-effect:non-scaling-stroke}section+section path{stroke:#80bbff}
+@media(max-width:710px){body{padding:14px 8px;font-size:12px}section{padding:10px;overflow:auto}table{min-width:450px}th:last-child{width:32%}}
+</style><header><h1>WingMan · Servermonitor</h1><small>Opgehaald op """+when(now)+'</small></header>'
+    if not rows:
+        return page+'<section><h2>Nog geen metingen</h2><p>De monitor wacht op de eerste gegevens van de WingMan-server. De pc controleert elk kwartier.</p></section></html>'
+    latest=rows[-1]
+    stale=' · Verouderde meting' if now-latest['Unix']>1200 else ''
+    page+=f'<p><strong>Laatste meting om {when(latest["Unix"])}{stale}</strong> · {len(rows)} meetpunten · Lokale tijd</p>'
+    page+=section('WingMan-server',[('Pilots','Piloten',''),('RelayCPU','CPU','%'),('RelayRSS','Geheugen','MiB'),
+                    ('RelayIn','Ontvangen','B/s'),('RelayOut','Verzonden','B/s')])
+    page+=section('Hele VPS · '+number(latest['HostRAM'],'MiB')+' RAM',[('HostCPU','CPU','%'),('HostUsed','In gebruik','MiB'),
+                    ('HostIn','Ontvangen','B/s'),('HostOut','Verzonden','B/s')])
+    return page+"""<p>CPU is een percentage van alle processorkernen samen. Geheugen van WingMan is het RAM dat het proces gebruikt. De VPS toont totaal min beschikbaar.</p>
+<p>CPU en verkeer zijn minuutgemiddelden. WingMan telt gegevens op de verbindingen met de relay. De VPS telt alle netwerkinterfaces behalve lokaal verkeer via loopback. De grafieken hebben elk een eigen schaal. Wijs een piekwaarde aan voor het tijdstip.</p></html>"""
+
+
+def save_monitor(base, rows, now):
+    dedup={r['Unix']:r for r in rows if valid_metric(r,now) and r['Unix']>now-86400}
+    rows=[dedup[k] for k in sorted(dedup)[-1440:]]
+    atomic(base/'server-monitor.json',json.dumps(rows,separators=(',',':')).encode())
+    atomic(base/'server-monitor.html',monitor_page(rows,now).encode())
+    return rows[-1]['Unix'] if rows else None
+
+
 def pull(directory,host,remove):
     if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*",host):
         raise ValueError("use an SSH host alias")
-    code=base64.b64encode(REMOTE.encode()).decode()
+    rows=history(directory.parent,int(time.time()))
+    since=max((r['Unix'] for r in rows),default=0)
+    code=base64.b64encode(REMOTE.replace('MONITOR_SINCE',str(since)).encode()).decode()
     command=["ssh","-T","-o","BatchMode=yes","-o","StrictHostKeyChecking=yes","-o","ConnectTimeout=12",
              "-o","ServerAliveInterval=20","-o","ServerAliveCountMax=2",host,
              "python3 -c \"import base64;exec(base64.b64decode('"+code+"'))\""]
@@ -152,8 +263,16 @@ def pull(directory,host,remove):
         try:
             while True:
                 header=proc.stdout.readline(512)
-                if header==b"done\n": break
+                if header.rstrip(b"\r\n")==b"done": break
                 if not header: raise RuntimeError("SSH interrupted")
+                if header.startswith(b'metric'):
+                    try:
+                        point=json.loads(header[7:])
+                        if not valid_metric(point,int(time.time())): raise ValueError("invalid point")
+                        rows.append(point)
+                    except (ValueError,TypeError):
+                        results["monitorError"]=True
+                    continue
                 name,stamp,digest,size=json.loads(header)
                 if not re.fullmatch(NAME,name) or not 0<size<=LIMIT or not re.fullmatch("[a-f0-9]{64}",digest):
                     raise ValueError("invalid header")
@@ -180,6 +299,10 @@ def pull(directory,host,remove):
         finally:
             proc.stdin.close()
         if proc.wait(timeout=10): raise RuntimeError("SSH failed")
+    try:
+        results["lastServerSample"]=save_monitor(directory.parent,rows,int(time.time()))
+    except OSError:
+        results["monitorError"]=True
     return results
 
 

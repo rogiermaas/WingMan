@@ -15,6 +15,8 @@ const Languages=(()=>{
   const exact=new Map(),templates=[],original=new WeakMap();
   let active='',index=0,save;
   const attributes=['title','aria-label','aria-valuetext','placeholder'];
+  const mutedTitles=new WeakMap();
+  let tips=true;
   // {} stands for a value inserted by the view, such as a time or a pilot name.
   for(const entry of catalogue().trim().split(/\r?\n/)){
     const row=entry.split('|'),key=row[0];
@@ -53,6 +55,11 @@ const Languages=(()=>{
     if(!value)return;
     const key=attr||'text',saved=original.get(node),old=saved?.[key];
     const source=old?.shown===value?old.source:value;
+    if(attr==='title'&&!tips){
+      mutedTitles.set(node,source);
+      node.removeAttribute('title');
+      return;
+    }
     let shown;
     if((node.id==='state'&&attr==='title')||(node.id==='times'&&attr==='title'&&source.includes(' · '))){
       shown=source.split(' · ').map(translate).join(' · ');
@@ -94,7 +101,23 @@ const Languages=(()=>{
     document.documentElement.lang=code;
     $('currentLanguage').innerHTML=badge(code);
     visit(document.documentElement);
-    if(index)watcher.observe(document.documentElement,{subtree:true,childList:true,characterData:true,attributeFilter:attributes});
+    watch();
+  }
+  function watch(){
+    if(index||!tips)watcher.observe(document.documentElement,{subtree:true,childList:true,characterData:!!index,attributeFilter:index?attributes:['title']});
+  }
+  function setTips(on){
+    if(on===tips)return;
+    watcher.disconnect();
+    tips=on;
+    for(const node of document.querySelectorAll('body *')){
+      if(on&&mutedTitles.has(node)){
+        node.setAttribute('title',mutedTitles.get(node));
+        mutedTitles.delete(node);
+      }
+      if(node.hasAttribute('title'))apply(node,'title');
+    }
+    watch();
   }
   function init(persist){
     let initial='en';
@@ -111,10 +134,47 @@ const Languages=(()=>{
       $('body').querySelector('[aria-pressed=true]').focus();
     };
   }
-  return {init,select,translate};
+  return {init,select,translate,setTips};
   // English | Nederlands | Deutsch | Français
   function catalogue(){return `
 Language|Taal|Sprache|Langue
+Tips & info|Tips en info|Tipps und Info|Astuces et infos
+Simulation rate|Simulatiesnelheid|Simulationsrate|Vitesse de simulation
+Let WingMan adjust your climb or descent to reach the selected height.|Laat WingMan je stijg- of daalsnelheid aanpassen om de gekozen hoogte te bereiken.|WingMan passt die Steig- oder Sinkrate an die gewählte Höhe an.|WingMan règle la vitesse de montée ou de descente pour atteindre l’altitude choisie.
+Limit how fast you climb or descend, in feet per minute.|Begrens hoe snel je stijgt of daalt, in voet per minuut.|Begrenze die Steig- und Sinkrate in Fuß pro Minute.|Limitez la vitesse de montée et de descente en pieds par minute.
+At the start, WingMan can turn on AP, arm A/T and select V/S. Check the modes in the cockpit.|Bij de start kan WingMan AP inschakelen, A/T gereedzetten en V/S kiezen. Controleer de standen in de cockpit.|Beim Start kann WingMan AP einschalten, A/T scharf schalten und V/S wählen. Prüfe die Modi im Cockpit.|Au départ, WingMan peut activer AP, armer A/T et sélectionner V/S. Vérifiez les modes dans le cockpit.
+Set the lowest indicated speed WingMan may request. Choose a value for your aircraft.|Stel de laagste aangewezen snelheid in die WingMan mag vragen. Kies een waarde die bij je toestel past.|Lege die kleinste angezeigte Geschwindigkeit fest, die WingMan anfordern darf. Wähle sie passend zum Flugzeug.|Réglez la vitesse indiquée minimale que WingMan peut demander. Adaptez-la à votre avion.
+Use your own speed limits instead of the limit reported by MSFS.|Gebruik je eigen snelheidsgrenzen in plaats van de limiet van MSFS.|Verwende eigene Geschwindigkeitsgrenzen anstelle des MSFS-Limits.|Utilisez vos propres limites de vitesse à la place de celle de MSFS.
+WingMan uses the lower of the two limits at your current altitude.|WingMan gebruikt de laagste van de twee grenzen op je huidige hoogte.|WingMan verwendet auf deiner aktuellen Höhe den niedrigeren der beiden Grenzwerte.|WingMan utilise la plus basse des deux limites à votre altitude actuelle.
+Set the highest altitude WingMan may request. A lower aircraft limit still applies.|Stel de hoogste hoogte in die WingMan mag vragen. Een lagere toestellimiet blijft gelden.|Lege die größte Höhe fest, die WingMan anfordern darf. Eine niedrigere Flugzeuggrenze bleibt gültig.|Réglez l’altitude maximale que WingMan peut demander. Si la limite de l’avion est plus basse, elle reste prioritaire.
+Circle when the lead is low. Resume following when the lead climbs clear of the threshold.|Cirkel als de leider laag vliegt. Hervat het volgen zodra de leider voldoende is gestegen.|Kreise bei geringer Höhe des Leaders. Folge wieder, sobald er hoch genug gestiegen ist.|Volez en cercle si le leader est bas. Reprenez le suivi lorsqu’il est remonté suffisamment.
+Use the lead’s height above the ground below it. Following can resume 100 ft above this setting.|Gebruik de hoogte van de leider boven het terrein onder hem. Volgen kan 100 ft boven deze grens hervatten.|Es gilt die Höhe des Leaders über dem Boden unter ihm. Der Folgeflug kann 100 ft über diesem Wert weitergehen.|La hauteur du leader est mesurée par rapport au sol sous son avion. Le suivi peut reprendre 100 ft au-dessus de ce seuil.
+Choose your indicated speed while circling. Speed limits still apply.|Kies je aangewezen snelheid tijdens het cirkelen. De snelheidsgrenzen blijven gelden.|Wähle die angezeigte Geschwindigkeit beim Kreisen. Die Geschwindigkeitsgrenzen gelten weiterhin.|Choisissez votre vitesse indiquée en cercle. Les limites de vitesse restent actives.
+Change the language now. WingMan remembers it on this PC.|Wijzig de taal direct. WingMan onthoudt de keuze op deze pc.|Ändere die Sprache sofort. WingMan merkt sie sich auf diesem PC.|Changez la langue immédiatement. WingMan la mémorise sur ce PC.
+A new update starts after 60 seconds. Choose Update now or Skip for now during the countdown.|Een update start na 60 seconden. Tijdens het aftellen kun je direct bijwerken of de update overslaan.|Ein Update startet nach 60 Sekunden. Während des Countdowns kannst du sofort aktualisieren oder das Update überspringen.|La mise à jour démarre après 60 secondes. Pendant le décompte, vous pouvez la lancer immédiatement ou la reporter.
+Show tooltips and info buttons. You can always open Help with F1.|Toon tooltips en infoknoppen. Met F1 kun je altijd de hulp openen.|Zeige Kurzinfos und Infotasten. Mit F1 öffnest du jederzeit die Hilfe.|Affichez les infobulles et les boutons d’aide. La touche F1 ouvre toujours l’aide.
+Check now, even when automatic updates are off.|Zoek nu naar updates, ook als automatisch bijwerken uitstaat.|Suche jetzt nach Updates, auch wenn automatische Updates aus sind.|Vérifiez maintenant, même si les mises à jour automatiques sont désactivées.
+Refresh nearby aircraft now. WingMan also scans automatically.|Ververs de lijst met toestellen in de buurt. WingMan zoekt ook automatisch.|Aktualisiere die Liste der Flugzeuge in der Nähe. WingMan sucht auch automatisch.|Actualisez la liste des avions proches. WingMan les recherche aussi automatiquement.
+Check how many aircraft WingMan sees and how much of the route it has recorded.|Bekijk hoeveel toestellen WingMan ziet en hoeveel van de route is vastgelegd.|Prüfe, wie viele Flugzeuge WingMan sieht und wie viel der Route erfasst wurde.|Vérifiez le nombre d’avions détectés et la longueur de la route enregistrée.
+Choose SimConnect.dll manually if WingMan cannot find it.|Kies SimConnect.dll zelf als WingMan het bestand niet kan vinden.|Wähle SimConnect.dll manuell, falls WingMan die Datei nicht findet.|Choisissez SimConnect.dll manuellement si WingMan ne le trouve pas.
+Let nearby WingMan pilots see and follow you. The relay still needs your position for discovery when off.|Laat WingMan-piloten in de buurt je zien en volgen. Als dit uitstaat, gebruikt de server je positie nog om anderen te vinden.|Erlaube WingMan-Piloten in der Nähe, dich zu sehen und dir zu folgen. Zur Suche braucht der Server weiterhin deine Position.|Autorisez les pilotes WingMan proches à vous voir et à vous suivre. Même si vous désactivez cette option, le serveur utilise votre position pour la recherche.
+Resume following the same pilot when fresh flight data returns. A manual stop stays in effect.|Hervat het volgen van dezelfde piloot zodra er weer actuele gegevens zijn. Als je zelf stopt, blijft volgen uit.|Folge demselben Piloten wieder, sobald aktuelle Daten vorliegen. Ein manueller Stopp bleibt wirksam.|Reprenez le suivi du même pilote dès le retour des données. Un arrêt manuel reste en vigueur.
+Set the distance behind the lead in nautical miles. In Route mode the distance follows the turns.|Stel de afstand achter de leider in zeemijlen in. In de routemodus telt de afstand door de bochten mee.|Lege den Abstand zum Leader in Seemeilen fest. Im Routenmodus wird er entlang der Kurven gemessen.|Réglez la distance derrière le leader en milles marins. En mode Route, elle est mesurée le long des virages.
+Adjust speed to reach and keep your chosen position.|Pas de snelheid aan om je gekozen positie te bereiken en vast te houden.|Passe die Geschwindigkeit an, um deine gewünschte Position zu erreichen und zu halten.|Adaptez la vitesse pour rejoindre et garder la position choisie.
+Adjust magnetic heading to fly towards your chosen position.|Pas de magnetische koers aan om naar je gekozen positie te vliegen.|Passe den magnetischen Kurs an, um zur gewählten Position zu fliegen.|Ajustez le cap magnétique pour rejoindre la position choisie.
+Match the lead’s height plus the offset you set with the vertical slider.|Volg de hoogte van de leider met het hoogteverschil van de verticale schuif.|Folge der Höhe des Leaders mit dem am senkrechten Regler eingestellten Versatz.|Suivez l’altitude du leader avec le décalage choisi sur le curseur vertical.
+Choose light or dark colours, or follow Windows automatically.|Kies licht of donker of volg automatisch de Windows-instelling.|Wähle hell, dunkel oder automatisch die Windows-Einstellung.|Choisissez le thème clair ou sombre, ou suivez automatiquement Windows.
+Review messages from this session.|Lees de meldingen uit deze sessie terug.|Lies die Meldungen dieser Sitzung nach.|Consultez les messages de cette session.
+Keep WingMan visible over other windows.|Houd WingMan boven andere vensters.|Halte WingMan über anderen Fenstern sichtbar.|Gardez WingMan au-dessus des autres fenêtres.
+Switch between the full window and a small strip of flight information.|Wissel tussen het volledige venster en een smalle balk met vluchtgegevens.|Wechsle zwischen dem ganzen Fenster und einer schmalen Leiste mit Flugdaten.|Passez de la fenêtre complète à une petite barre de données de vol.
+Show or hide the list without closing your settings.|Toon of verberg de lijst zonder je instellingen te sluiten.|Blende die Liste ein oder aus. Die Einstellungen bleiben geöffnet.|Affichez ou masquez la liste sans fermer vos réglages.
+Use the star to keep this WingMan pilot at the top of the list.|Zet deze WingMan-piloot met de ster bovenaan de lijst.|Markiere diesen WingMan-Piloten mit dem Stern, damit er oben in der Liste steht.|Utilisez l’étoile pour placer ce pilote WingMan en haut de la liste.
+Use the arrow keys for small changes. Press 0 to centre the slider.|Gebruik de pijltjestoetsen voor kleine stappen. Druk op 0 om de schuif te centreren.|Nutze die Pfeiltasten für kleine Schritte. Mit 0 zentrierst du den Regler.|Utilisez les flèches pour de petits ajustements. Appuyez sur 0 pour centrer le curseur.
+Start or stop guidance for the selected pilot. In Read only, you fly.|Start of stop het volgen van de gekozen piloot. Bij Alleen lezen vlieg je zelf.|Starte oder stoppe den Folgeflug. Im Modus Nur lesen fliegst du selbst.|Démarrez ou arrêtez le suivi du pilote choisi. En lecture seule, vous pilotez.
+Choose which MSFS aircraft appear. WingMan pilots stay on the list.|Kies welke MSFS-toestellen je ziet. WingMan-piloten blijven in de lijst.|Wähle, welche MSFS-Flugzeuge erscheinen. WingMan-Piloten bleiben in der Liste.|Choisissez les avions MSFS à afficher. Les pilotes WingMan restent dans la liste.
+Open or close flight controls, speed limits and app preferences.|Toon of verberg de besturing, snelheidsgrenzen en appinstellingen.|Blende Flugsteuerung, Geschwindigkeitsgrenzen und App-Einstellungen ein oder aus.|Affichez ou masquez les commandes de vol, les limites de vitesse et les préférences.
+Skip this version for the rest of this session.|Sla deze versie voor de rest van deze sessie over.|Überspringe diese Version für den Rest der Sitzung.|Ignorez cette version pour le reste de la session.
+Download the update now and restart WingMan when it is ready.|Download de update nu en herstart WingMan zodra die klaar is.|Lade das Update jetzt herunter und starte WingMan danach neu.|Téléchargez la mise à jour et redémarrez WingMan dès qu’elle est prête.
 WingMan · Formation preview|WingMan · Voorbeeld van formatievlucht|WingMan · Formationsvorschau|WingMan · Aperçu du vol en formation
 Preview|Voorbeeld|Vorschau|Aperçu
 Sample data|Voorbeeldgegevens|Beispieldaten|Données fictives
@@ -338,7 +398,7 @@ On|Aan|Ein|Activé
 Preview only. No data leaves this page.|Voorbeeld. Deze pagina verzendt niets.|Vorschau. Diese Seite sendet keine Daten.|Aperçu. Cette page n’envoie rien.
 Dev mode sends flight data to the developer. It stays on after updates and on your next flight. You can fly alone.|Dev-modus stuurt vluchtgegevens naar de ontwikkelaar. Hij blijft aan na updates en bij je volgende vlucht. Je kunt ook alleen vliegen.|Der Dev-Modus sendet Flugdaten an den Entwickler. Er bleibt nach Updates und beim nächsten Flug aktiv. Du kannst allein fliegen.|Le mode dev envoie les données de vol au développeur. Il reste actif après les mises à jour et au prochain vol. Vous pouvez voler seul.
 Live traffic comes first. If the connection slows down, uploads wait. They speed up when you park.|Liveverkeer gaat voor. Bij vertraging wacht de verzending. Op de grond gaat die sneller zodra je stilstaat.|Live-Daten haben Vorrang. Bei langsamer Verbindung wartet der Versand. Im Stand am Boden wird er schneller.|Le trafic en direct passe en premier. Si la connexion ralentit, l’envoi attend. Il s’accélère à l’arrêt au sol.
-Offline? WingMan saves up to 16 MiB and tries again later. Turning Dev mode off deletes unsent data.|Offline? WingMan bewaart tot 16 MiB en probeert het later opnieuw. Zet je Dev-modus uit, dan wist WingMan onverzonden gegevens.|Offline? WingMan speichert bis zu 16 MiB und versucht es später erneut. Beim Abschalten werden ungesendete Daten gelöscht.|Hors ligne ? WingMan garde jusqu’à 16 Mio et réessaie plus tard. Désactiver le mode dev efface les données non envoyées.
+Offline? WingMan keeps up to 128 MiB and retries later. When full, recording pauses. Turning Dev mode off deletes unsent data.|Offline? WingMan bewaart tot 128 MiB en probeert het later opnieuw. Bij een volle wachtrij pauzeert de opname. Dev-modus uitzetten wist onverzonden gegevens.|Offline? WingMan speichert bis zu 128 MiB und versucht es später erneut. Bei vollem Speicher pausiert die Aufnahme. Beim Abschalten werden ungesendete Daten gelöscht.|Hors ligne ? WingMan garde jusqu’à 128 Mio et réessaie plus tard. L’enregistrement s’arrête si la file est pleine. Désactiver le mode dev efface les données non envoyées.
 Reports leave out names, pilot IDs, GPS positions and IP addresses. The web server logs your connection IP separately. Reports expire after 14 days.|Rapporten bevatten geen namen, piloot-ID’s, gps-posities of IP-adressen. De webserver registreert je IP-adres apart. Rapporten vervallen na 14 dagen.|Berichte enthalten keine Namen, Piloten-IDs, GPS-Positionen oder IP-Adressen. Der Webserver protokolliert die IP separat. Berichte verfallen nach 14 Tagen.|Les rapports excluent les noms, identifiants de pilote, positions GPS et adresses IP. Le serveur web journalise l’adresse IP séparément. Les rapports expirent après 14 jours.
 App version, aircraft type, settings, flight data, movement of the other plane, delays and errors. WingMan records what it asks your plane to do and how it responds. Each pilot records their own controls. It sends no log files.|Appversie, toesteltype, instellingen, vluchtgegevens, beweging van het andere toestel, vertragingen en fouten. WingMan legt opdrachten en reacties van je toestel vast. Iedere piloot registreert de eigen bediening. Er worden geen logbestanden verstuurd.|App-Version, Flugzeugtyp, Einstellungen, Flugdaten, Bewegung des anderen Flugzeugs, Verzögerungen und Fehler. WingMan erfasst Befehle und die Reaktion deines Flugzeugs. Jeder Pilot erfasst seine eigene Steuerung. Es werden keine Protokolldateien gesendet.|Version, type d’avion, réglages, données de vol, mouvement de l’autre avion, délais et erreurs. WingMan enregistre ses commandes et les réactions de votre avion. Chaque pilote enregistre ses propres commandes. Aucun fichier journal n’est envoyé.
 Optional copies cover up to 2 hours of recent samples and stay on your PC.|Een eigen kopie bevat tot 2 uur aan recente metingen en blijft op je pc.|Eine eigene Kopie enthält bis zu 2 Stunden aktueller Messwerte und bleibt auf deinem PC.|Une copie facultative couvre jusqu’à 2 heures de mesures récentes et reste sur votre PC.

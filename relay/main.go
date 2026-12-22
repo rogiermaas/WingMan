@@ -12,6 +12,7 @@ import (
 	"github.com/gorilla/websocket"
 	"log"
 	"math"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -607,6 +608,7 @@ func main() {
 	releases := flag.String("releases", "./releases", "Signed release directory")
 	cert := flag.String("tls-cert", "", "Optional TLS certificate PEM")
 	key := flag.String("tls-key", "", "Optional TLS private key PEM")
+	monitor := flag.String("monitor", "", "Private Linux resource history directory (disabled when empty)")
 	flag.Parse()
 	h := newHub(*releases)
 	h.reports = *reports
@@ -644,11 +646,19 @@ func main() {
 		server.Shutdown(ctx)
 	}()
 	log.Printf("WingMan relay protocol %d listening on %s", protocol, *listen)
-	var err error
+	listener, err := net.Listen("tcp", server.Addr)
+	if err != nil {
+		log.Fatal(err)
+	}
+	if *monitor != "" {
+		totals := new(traffic)
+		listener = countedListener{listener, totals}
+		go h.monitorResources(*monitor, totals)
+	}
 	if *cert != "" {
-		err = server.ListenAndServeTLS(*cert, *key)
+		err = server.ServeTLS(listener, *cert, *key)
 	} else {
-		err = server.ListenAndServe()
+		err = server.Serve(listener)
 	}
 	if err != nil && err != http.ErrServerClosed {
 		log.Fatal(err)

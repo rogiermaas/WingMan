@@ -9,12 +9,12 @@
     <AssemblyName>WingMan</AssemblyName>
     <Product>WingMan</Product>
     <ApplicationIcon>../../assets/branding/WingMan.ico</ApplicationIcon>
-    <Version>1.1.12</Version>
+    <Version>1.1.13</Version>
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4402.50" />
-    <EmbeddedResource Include="../../design/wingman/index.html;../../design/wingman/style.css;../../design/wingman/formation.js;../../design/wingman/app.js;../../design/wingman/languages.js;../../design/wingman/desktop.js" LogicalName="ui.%(Filename)%(Extension)" />
+    <EmbeddedResource Include="../../design/wingman/index.html;../../design/wingman/style.css;../../design/wingman/formation.js;../../design/wingman/app.js;../../design/wingman/languages.js;../../design/wingman/hints.js;../../design/wingman/desktop.js" LogicalName="ui.%(Filename)%(Extension)" />
     <EmbeddedResource Include="../../assets/branding/wingman-48.png" LogicalName="ui.logo" />
     <EmbeddedResource Include="update-public.pem" LogicalName="update-public.pem" />
     <EmbeddedResource Include="../../assets/branding/wingman-logo-concept.png" LogicalName="wingman-logo.png" />

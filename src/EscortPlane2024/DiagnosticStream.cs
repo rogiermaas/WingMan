@@ -16,11 +16,12 @@ internal sealed record DiagnosticPart(int Schema, string Version, string Session
 // worker touches files or the network. A slow relay must not delay guidance.
 internal sealed class DiagnosticStream
 {
-    internal const int Limit = 16 * 1024 * 1024;
-    private static readonly Regex Filename = new(@"^part-[0-9a-f]{32}-[0-9]{9}\.json\.gz$", RegexOptions.CultureInvariant);
-    private static readonly HttpClient Http = new(new HttpClientHandler { AllowAutoRedirect = false }) { Timeout = TimeSpan.FromSeconds(8) };
+    internal const int Limit = 128 * 1024 * 1024;
+    private static readonly Regex Filename = new(@"^part-[0-9a-f]{32}-[0-9]{9}\.json(?:\.gz)?$", RegexOptions.CultureInvariant);
+    private static readonly HttpClient Http = new(new HttpClientHandler { AllowAutoRedirect = false }) { Timeout = TimeSpan.FromSeconds(20) };
     private readonly string folder;
     private readonly int budget;
+    private readonly Func<byte[], byte[]> compress;
     private readonly string session = Guid.NewGuid().ToString("N");
     private readonly List<double[]> samples = [], events = [];
     private readonly ConcurrentQueue<DiagnosticPart> pending = new();
@@ -50,9 +51,10 @@ internal sealed class DiagnosticStream
     internal string Status => status;
     internal Task Idle => worker;
     internal DiagnosticStream(string folder, int budget = Limit,
-        Func<Uri, string, string, byte[], CancellationToken, Task<bool>>? sender = null)
+        Func<Uri, string, string, byte[], CancellationToken, Task<bool>>? sender = null, Func<byte[], byte[]>? compressor = null)
     {
         this.folder = folder; this.budget = budget; deliver = sender ?? PostAsync;
+        compress = compressor ?? Gzip;
     }
     internal static bool Trusted(Uri server) => server.IsAbsoluteUri && server.UserInfo.Length == 0 &&
         (server.IsLoopback && Program.DemoMode || server.Scheme == "https" && server.IsDefaultPort &&
@@ -103,7 +105,7 @@ internal sealed class DiagnosticStream
         if (loaded) return;
         Directory.CreateDirectory(folder);
         if (new DirectoryInfo(folder).Attributes.HasFlag(FileAttributes.ReparsePoint)) throw new IOException();
-        foreach (var temp in new DirectoryInfo(folder).EnumerateFiles("part-*.json.gz.writing"))
+        foreach (var temp in new DirectoryInfo(folder).EnumerateFiles("part-*.json*.writing"))
         {
             if (temp.Attributes.HasFlag(FileAttributes.ReparsePoint) || !Filename.IsMatch(temp.Name[..^8])) continue;
             // A completed flush can survive an interrupted rename. Quarantine
@@ -112,7 +114,7 @@ internal sealed class DiagnosticStream
             if (!File.Exists(target) && ValidFile(temp, target)) File.Move(temp.FullName, target);
             else File.Move(temp.FullName, temp.FullName + ".incomplete-" + Guid.NewGuid().ToString("N"));
         }
-        var files = new DirectoryInfo(folder).EnumerateFiles("part-*.json.gz")
+        var files = new DirectoryInfo(folder).EnumerateFiles("part-*.json*")
            .Where(f => Filename.IsMatch(f.Name) && !f.Attributes.HasFlag(FileAttributes.ReparsePoint))
            .OrderBy(f => f.LastWriteTimeUtc).ThenBy(f => f.Name, StringComparer.Ordinal).ToArray();
         disk.Clear(); used = 0;
@@ -126,21 +128,22 @@ internal sealed class DiagnosticStream
         try
         {
             using var input = file.OpenRead();
-            using var gzip = new GZipStream(input, CompressionMode.Decompress);
+            bool zipped = finalPath.EndsWith(".gz", StringComparison.Ordinal);
+            using var gzip = zipped ? new GZipStream(input, CompressionMode.Decompress) : null;
             var bytes = new byte[256 * 1024 + 1];
-            int n = gzip.ReadAtLeast(bytes, bytes.Length, false);
+            int n = ((Stream?)gzip ?? input).ReadAtLeast(bytes, bytes.Length, false);
             if (n == bytes.Length) return false;
             var part = JsonSerializer.Deserialize<DiagnosticPart>(bytes.AsSpan(0, n), RelayClient.Json);
             return part is { Schema: 3, Samples: not null, Events: not null } &&
-                Path.GetFileName(finalPath) == "part-" + part.Receipt + ".json.gz";
+                Path.GetFileName(finalPath) == "part-" + part.Receipt + (zipped ? ".json.gz" : ".json");
         }
         catch (Exception ex) when (ex is JsonException or InvalidDataException) { return false; }
     }
-    internal static byte[] Encode(DiagnosticPart part)
+    internal static byte[] Gzip(byte[] bytes)
     {
         using var buffer = new MemoryStream();
         using (var gz = new GZipStream(buffer, CompressionLevel.Fastest, true))
-            JsonSerializer.Serialize(gz, part, RelayClient.Json);
+            gz.Write(bytes);
         return buffer.ToArray();
     }
     private void Persist()
@@ -148,9 +151,16 @@ internal sealed class DiagnosticStream
         Load();
         while (pending.TryPeek(out var part))
         {
-            var payload = Encode(part);
+            // Serialize once. A codec failure must never drop the original
+            // rows or affect a later batch, and is distinct from a disk error.
+            var raw = JsonSerializer.SerializeToUtf8Bytes(part, RelayClient.Json);
+            byte[] payload;
+            try { payload = compress(raw); }
+            catch (Exception ex) when (ex is IOException or InvalidDataException or NotSupportedException
+                or InvalidOperationException or TypeInitializationException or DllNotFoundException or EntryPointNotFoundException)
+            { payload = raw; }
             if (used + Cost(payload.Length) > budget) { blocked = true; status = "Queue full · recording paused"; return; }
-            var path = Path.Combine(folder, "part-" + part.Receipt + ".json.gz");
+            var path = Path.Combine(folder, "part-" + part.Receipt + (payload == raw ? ".json" : ".json.gz"));
             var temp = path + ".writing";
             using (var f = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None))
             {
@@ -175,7 +185,7 @@ internal sealed class DiagnosticStream
             if (!disk.TryPeek(out var file)) { if (!blocked) status = "Ready"; return; }
             if (policy == UploadPolicy.Paused) { if (!blocked) status = "Waiting for stable ping"; return; }
             if (now < nextUpload || now < retry) return;
-            var id = file.Name[5..^8];
+            var id = file.Name[5..file.Name.IndexOf('.', 5)];
             if (file.Length > 256 * 1024 || file.Attributes.HasFlag(FileAttributes.ReparsePoint)) throw new IOException();
             byte[] data = await File.ReadAllBytesAsync(file.FullName, cancel);
             cancel.ThrowIfCancellationRequested();
@@ -227,7 +237,7 @@ internal sealed class DiagnosticStream
         using var req = new HttpRequestMessage(HttpMethod.Post, new Uri(address, "/v1/diagnostics/parts"));
         req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", key);
         req.Content = new Paced(data, policy == UploadPolicy.Parked);
-        req.Content.Headers.ContentType = new MediaTypeHeaderValue("application/gzip");
+        req.Content.Headers.ContentType = new MediaTypeHeaderValue(data is [0x1f, 0x8b, ..] ? "application/gzip" : "application/json");
         using var response = await Http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, cancel);
         return response.StatusCode is HttpStatusCode.OK or HttpStatusCode.Created &&
             response.Headers.TryGetValues("WingMan-Receipt", out var values) && values.SequenceEqual([id]);

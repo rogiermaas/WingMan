@@ -14,6 +14,51 @@ import (
 	"time"
 )
 
+func BenchmarkPart(b *testing.B) {
+	v := diagnosticPart{3, "1.1.13", strings.Repeat("c", 32), 0, false, [][]float64{}, [][]float64{}}
+	for i := 0; i < 10; i++ {
+		v.Samples = append(v.Samples, make([]float64, 24))
+	}
+	for i := 0; i < 160; i++ {
+		row := make([]float64, 22)
+		row[0], row[1], row[2], row[3] = float64(i*60), 4, 11, 245.5+float64(i)/10
+		v.Events = append(v.Events, row)
+	}
+	var buf bytes.Buffer
+	z := gzip.NewWriter(&buf)
+	json.NewEncoder(z).Encode(v)
+	z.Close()
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		if part, _ := decodePart(bytes.NewReader(buf.Bytes())); part == nil {
+			b.Fatal("invalid fixture")
+		}
+	}
+}
+
+func TestNormalizedPartsMatchAcrossUploads(t *testing.T) {
+	// Pre-1.1.13 relays used a fresh writer for every part. Retried parts must
+	// still compare byte-for-byte, even after another pilot used the buffer.
+	for i, size := range []int{1, 1500, 3, 0, 1} {
+		v := diagnosticPart{3, "1.1.12", strings.Repeat("a", 32), i, true, [][]float64{}, [][]float64{}}
+		for j := 0; j < size; j++ {
+			row := make([]float64, 24)
+			row[0], row[1] = float64(j), float64(j*i)
+			v.Samples = append(v.Samples, row)
+		}
+		raw, _ := json.Marshal(v)
+		var legacy bytes.Buffer
+		writer, _ := gzip.NewWriterLevel(&legacy, gzip.BestSpeed)
+		writer.Write(raw)
+		writer.Close()
+		part, normalized := decodePartJSON(bytes.NewReader(raw))
+		if part == nil || !bytes.Equal(legacy.Bytes(), normalized) {
+			t.Fatalf("different normalized data on upload %d", i)
+		}
+	}
+}
+
 func TestParts(t *testing.T) {
 	h := newHub(t.TempDir())
 	h.reports = t.TempDir()
@@ -31,6 +76,7 @@ func TestParts(t *testing.T) {
 		row[2] = float64(i + 10)
 		v.Events = append(v.Events, row)
 	}
+	plain := false
 	send := func(key string, expected int, custom []byte) {
 		t.Helper()
 		var b bytes.Buffer
@@ -41,9 +87,19 @@ func TestParts(t *testing.T) {
 			json.NewEncoder(z).Encode(v)
 		}
 		z.Close()
+		media := "application/gzip"
+		if plain {
+			media = "application/json"
+			b.Reset()
+			if custom == nil {
+				json.NewEncoder(&b).Encode(v)
+			} else {
+				b.Write(custom)
+			}
+		}
 		r := httptest.NewRequest("POST", "/v1/diagnostics/parts", &b)
 		r.Header.Set("Authorization", "Bearer "+key)
-		r.Header.Set("Content-Type", "application/gzip")
+		r.Header.Set("Content-Type", media)
 		res := httptest.NewRecorder()
 		p.nextPart = time.Time{}
 		h.routes().ServeHTTP(res, r)
@@ -59,6 +115,10 @@ func TestParts(t *testing.T) {
 	send(p.reportKey, 400, []byte(`{"name":"unwanted"}`))
 	send(p.reportKey, 201, nil)
 	send(p.reportKey, 200, nil)
+	plain = true
+	send(p.reportKey, 200, nil)
+	send(p.reportKey, 400, append(bytes.Repeat([]byte(" "), maxPart), '{'))
+	send(p.reportKey, 400, []byte(`{"name":"unwanted"}`))
 	v.Samples[0][1] = 2
 	send(p.reportKey, 409, nil)
 	v.Part = 1
@@ -71,6 +131,8 @@ func TestParts(t *testing.T) {
 	v.Samples = [][]float64{}
 	v.Final = true
 	send(p.reportKey, 201, nil)
+	plain = false
+	send(p.reportKey, 200, nil)
 	if p.reported {
 		t.Fatal("stream consumed manual consent key")
 	}

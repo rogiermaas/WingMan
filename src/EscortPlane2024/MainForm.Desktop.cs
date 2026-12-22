@@ -51,6 +51,7 @@ internal sealed partial class MainForm
     private string appearance = "system";
     private static string UiLanguage(string? code) => code is "nl" or "de" or "fr" ? code : "en";
     private string language = UiLanguage(UserPreferences.Get("Language"));
+    private bool showTips = UserPreferences.Get("ShowTips") != "0";
     private WebView2? desktop;
     private DateTimeOffset nextDesktop;
     private Size normalSize;
@@ -145,6 +146,18 @@ internal sealed partial class MainForm
     private async Task CaptureDesktop(string path)
     {
         var web = desktop!.CoreWebView2;
+        if (Program.DemoMode && Environment.GetEnvironmentVariable("WINGMAN_TEST_VIEW") is string testView)
+        {
+            var before = await web.ExecuteScriptAsync("({...viewState(),tips:yes('showTips')})");
+            if (testView == "expand") await web.ExecuteScriptAsync("$('more').click();$('showTips').click();$('toggleList').click()");
+            if (testView == "compact") await web.ExecuteScriptAsync("$('compact').click()");
+            await Task.Delay(500);
+            var after = await web.ExecuteScriptAsync("({...viewState(),tips:yes('showTips')})");
+            log.Write("preview_layout", new { before, after, Left, Top, Width, Height, DeviceDpi, Screen.FromControl(this).DeviceName });
+            using var image = File.Create(path);
+            await web.CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Png, image);
+            return;
+        }
         foreach (var (suffix, script) in new (string, string)[]{
             ("","document.querySelector('.target-row')?.click();$('behind').value=0.1;saveOptions()"),
             ("-settings","$('theme').value='dark';$('theme').onchange();$('more').click();$('height').value=51;$('side').value=-30;$('observeOnly').click()"),
@@ -181,6 +194,7 @@ internal sealed partial class MainForm
             .Replace("<script src=\"formation.js\"></script>", "<script>" + Read("formation.js") + "</script>")
             .Replace("<script src=\"app.js\"></script>", "<script>" + Read("app.js") + "</script>")
             .Replace("<script src=\"languages.js\"></script>", "<script>" + Read("languages.js") + "</script>")
+            .Replace("<script src=\"hints.js\"></script>", "<script>" + Read("hints.js") + "</script>")
             .Replace("<script src=\"desktop.js\"></script>", "<script>" + Read("desktop.js") + "</script>");
     }
     private async Task OpenDesktop(Control legacy)
@@ -232,8 +246,14 @@ internal sealed partial class MainForm
                         desktopReady = true; legacy.Visible = footer.Visible = compactPanel.Visible = false;
                         var scale = DeviceDpi / 96d;
                         var work = Screen.FromControl(this).WorkingArea;
-                        MinimumSize = new(640, 450);
-                        ClientSize = new(Math.Min(work.Width - 24, (int)(922 * scale)), Math.Min(work.Height - 60, (int)(530 * scale)));
+                        int preferredWidth = Math.Clamp(savedWindow?.NormalWidth ?? 922, 640, 4096);
+                        var normal = new Size(Math.Min(work.Width - 24, (int)(preferredWidth * scale)),
+                            Math.Min(work.Height - 60, (int)(530 * scale)));
+                        desktopCompact = savedWindow?.Compact == true;
+                        MinimumSize = desktopCompact ? new(500, 180) : new(640, 450);
+                        if (desktopCompact) normalSize = normal;
+                        ClientSize = desktopCompact ? new((int)(510 * scale), (int)(180 * scale)) : normal;
+                        if (savedWindow != null) Location = savedWindow.Position(work, Size, DeviceDpi);
                         desktop.Visible = true; desktop.BringToFront();
                         if (offer != null && automaticUpdates.Checked) installAt = DateTimeOffset.UtcNow.AddSeconds(60);
                         if (!Program.DemoMode && multiplayerFilter.Value != 0) SearchMsfsAircraft();
@@ -259,6 +279,8 @@ internal sealed partial class MainForm
         if (action == "size")
         {
             bool small = value.GetProperty("compact").GetBoolean();
+            desktopExpanded = value.GetProperty("expanded").GetBoolean();
+            listHidden = value.GetProperty("listHidden").GetBoolean();
             if (small != desktopCompact)
             {
                 if (small) { normalSize = ClientSize; MinimumSize = new(500, 180); }
@@ -273,14 +295,22 @@ internal sealed partial class MainForm
                 var h = Math.Min(work.Height - 60, Math.Clamp(value.GetProperty("height").GetInt32(), 145, 1400) * factor);
                 var size = new Size(Math.Min(work.Width - 24, (int)Math.Ceiling(w)), (int)Math.Ceiling(h));
                 if (ClientSize != size) ClientSize = size;
-                if (Bottom > work.Bottom) Top = Math.Max(work.Top, work.Bottom - Height);
-                if (Right > work.Right) Left = Math.Max(work.Left, work.Right - Width);
+                var location = !receivedLayout && savedWindow != null ? savedWindow.Position(work, Size, DeviceDpi)
+                    : WindowLayout.Fit(work, Size, Location);
+                if (Location != location) Location = location;
                 if (!small) normalSize = Size.Empty;
             }
+            receivedLayout = true;
             return;
         }
         if (action == "stop") { StopRelayFollowing(); return; }
         if (action == "read") { unreadMessages = 0; return; }
+        if (action == "showTips")
+        {
+            showTips = value.GetBoolean();
+            UserPreferences.Put("ShowTips", showTips ? "1" : "0");
+            return;
+        }
         if (action == "language")
         {
             language = UiLanguage(value.GetString());
@@ -482,7 +512,11 @@ internal sealed partial class MainForm
                 now - reference.ReceivedAt <= TimeSpan.FromSeconds(3),
             plan = plan == null ? null : new { plan.Ias, plan.Mach, plan.MagneticHeading, plan.AltitudeFeet, plan.VerticalSpeedFpm, plan.Limit },
             age = Busy && sim.Focus.Latest is { } sample ? (int?)Math.Max(0, (now - sample.SourceTime).TotalMilliseconds) : null,
-            theme = appearance, language,
+            theme = appearance, language, showTips,
+            view = !receivedLayout && savedWindow != null ? new
+            {
+                compact = savedWindow.Compact, expanded = savedWindow.Expanded, listHidden = savedWindow.ListHidden
+            } : null,
             version = ApplicationUpdates.Version,
             sim = sim.Connected,
             relay = relay.Connected,

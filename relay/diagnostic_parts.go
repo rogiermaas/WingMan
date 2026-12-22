@@ -12,6 +12,7 @@ import (
 	"regexp"
 	"runtime"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -33,13 +34,24 @@ type diagnosticPart struct {
 	Events  [][]float64 `json:"events"`
 }
 
+// Each new BestSpeed writer allocates over a MiB. Share the scratch
+// buffers between uploads and allow the runtime to drop them when idle.
+var partWriters = sync.Pool{New: func() any {
+	z, _ := gzip.NewWriterLevel(io.Discard, gzip.BestSpeed)
+	return z
+}}
+
 func decodePart(r io.Reader) (*diagnosticPart, []byte) {
 	zip, err := gzip.NewReader(r)
 	if err != nil {
 		return nil, nil
 	}
 	defer zip.Close()
-	raw, err := io.ReadAll(io.LimitReader(zip, maxPart+1))
+	return decodePartJSON(zip)
+}
+
+func decodePartJSON(r io.Reader) (*diagnosticPart, []byte) {
+	raw, err := io.ReadAll(io.LimitReader(r, maxPart+1))
 	if err != nil || len(raw) > maxPart || bytes.Contains(raw, []byte("null")) {
 		return nil, nil
 	}
@@ -63,7 +75,12 @@ func decodePart(r io.Reader) (*diagnosticPart, []byte) {
 	}
 	// Never retain user-supplied gzip headers, names or extra data.
 	var b bytes.Buffer
-	writer, _ := gzip.NewWriterLevel(&b, gzip.BestSpeed)
+	writer := partWriters.Get().(*gzip.Writer)
+	writer.Reset(&b)
+	defer func() {
+		writer.Reset(io.Discard)
+		partWriters.Put(writer)
+	}()
 	if _, err = writer.Write(data); err != nil || writer.Close() != nil {
 		return nil, nil
 	}
@@ -128,7 +145,12 @@ func (h *hub) acceptPart(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(403)
 		return
 	}
-	if r.Header.Get("Content-Type") != "application/gzip" {
+	decode := decodePart
+	switch r.Header.Get("Content-Type") {
+	case "application/gzip":
+	case "application/json":
+		decode = decodePartJSON
+	default:
 		w.WriteHeader(415)
 		return
 	}
@@ -139,8 +161,8 @@ func (h *hub) acceptPart(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(429)
 		return
 	}
-	_ = http.NewResponseController(w).SetReadDeadline(time.Now().Add(10 * time.Second))
-	part, body := decodePart(http.MaxBytesReader(w, r.Body, maxPart))
+	_ = http.NewResponseController(w).SetReadDeadline(time.Now().Add(18 * time.Second))
+	part, body := decode(http.MaxBytesReader(w, r.Body, maxPart))
 	if part == nil {
 		w.WriteHeader(400)
 		return

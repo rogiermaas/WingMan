@@ -8,6 +8,10 @@ WingMan starts in English. Open the down arrow and click the flag next to **Engl
 
 The Windows interface uses Microsoft Edge WebView2. Basic controls remain available if the runtime is missing. In the top bar choose System, Dark or Light. Compact keeps essential status visible and Expand restores the window. The pin keeps WingMan on top.
 
+On exit, WingMan remembers the monitor, position, width, nearby list and compact, normal or expanded view. If the screen is unavailable, the window opens on the primary display. Restoring a view never starts a flight. Windows stores this layout under `HKCU\Software\WingMan\WindowLayout`.
+
+Click **ⓘ** beside a setting for help. Hover over a toolbar control or focus it and press **F1** for details. To hide tips and info buttons, open the down arrow and turn off **Tips & info**. This choice is saved as `ShowTips`. General help remains available with **?** or **F1**, including **About Dev mode**.
+
 1. Open **Pilot name**, enter a display name and save. WingMan connects to the relay automatically and reconnects after interruptions. MSFS does not supply the local Xbox gamertag.
 2. Select a live lead within 100 NM. Use **+ Live MSFS** or **+ All MSFS** to include simulator traffic. Scans run every five seconds. The down arrow opens more settings including **Scan MSFS**.
 3. Enable **Followable** to let others choose you. The bar shows followers and their range when data is fresh. On an updated relay, the star beside a pilot saves their installation ID as a favourite. Favourites appear first and survive display-name changes.
@@ -90,7 +94,7 @@ Turn on **Dev mode · auto-send** under the down arrow. The switch sends diagnos
 
 Each pilot records their own cockpit. No lead is required. Open **ⓘ** to check panel reception, queued data or save recent samples. A PMDG 737 needs its NG3 SDK broadcast. Panel reception does not verify control. Try one selector at a time when checking a new aircraft.
 
-WingMan saves a small, compressed part every 10 seconds or sooner. It sends these parts through the official relay. Live traffic comes first. If your connection slows down, uploads wait. They speed up when you park. A private queue under `%LOCALAPPDATA%\WingMan\diagnostic-parts` keeps unconfirmed parts through updates. The limit is 16 MiB including reserved space. If the queue fills, recording pauses and a warning appears. A crash can lose the current unsaved interval. The optional local copy covers up to two hours of recent flight and panel data. It stays on your PC.
+WingMan saves a small part every 10 seconds or sooner. It tries gzip first. If compression fails, it sends the same data as ordinary JSON over HTTPS. It sends these parts through the official relay. Live traffic comes first. If your connection slows down, uploads wait. They speed up when you park. A private queue under `%LOCALAPPDATA%\WingMan\diagnostic-parts` keeps unconfirmed parts through updates. The limit is 128 MiB. WingMan warns at 96 MiB and reserves 1 MiB to finish recording. If the queue fills, new measurements pause. Old parts stay until the server confirms receipt or you turn Dev mode off. Recording resumes as space becomes available. A crash can lose the current unsaved interval. The optional local copy covers up to two hours of recent flight and panel data. It stays on your PC.
 
 Reports include the app version, aircraft family, settings, flight and cockpit readings, selected lead motion, timing, responses and faults. A random recording number groups the parts. Reports omit names, pilot IDs, coordinates, IP addresses and raw files. Web access logs record the connection IP separately. The developer collects reports over SSH. Verified imports are removed from the relay. Reports expire after 14 days.
 
