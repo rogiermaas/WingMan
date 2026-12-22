@@ -94,6 +94,9 @@ async function main() {
             assert.equal(await evaluate("$('follow').textContent.trim()"),label);
             assert.equal(await evaluate("localStorage.getItem('WingMan.preview.language')"),code);
             assert.equal(await snapshot(),beforeLanguage);
+            const tip=await evaluate("$('smoothingTip').textContent");
+            assert.ok(tip.startsWith({en:'More position',nl:'Meer positie',de:'Mehr Positions',fr:'Plus de mesures'}[code]));
+            assert.ok(await evaluate("[document.querySelector('label[for=smoothing]'),$('smoothing'),$('samples'),$('samplesInfo')].every(el=>el.title===$('smoothingTip').textContent)"));
             await click('readHelp');
             assert.ok((await evaluate("$('body').textContent")).includes(hint));
             if(code==='nl')await capture('read-only-nl',970,870);

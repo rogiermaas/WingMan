@@ -131,7 +131,7 @@ internal sealed partial class MainForm : Form
         var options = new BufferedFlowLayoutPanel { Dock = DockStyle.Fill, Padding = new(8), AutoScroll = true, FlowDirection = FlowDirection.TopDown, WrapContents = false };
         options.Controls.Add(Row(Label("IAS min / max (kt)"), minIas, maxIas));
         options.Controls.Add(Row(Label("Max Mach"), maxMach, Label("Max V/S (ft/min)"), maxVs));
-        options.Controls.Add(Row(Label("Smoothing samples (5–30)"), smoothing));
+        options.Controls.Add(Row(Label("Smoothing samples (3–30)"), smoothing));
         options.Controls.Add(Label("More samples smooth multiplayer motion. Consistent turns use the latest five samples.\nBrief freezes and jumps hold MCP values; longer gaps can wait for automatic resume."));
         options.Controls.Add(Label("You control AP master, heading/speed modes and autothrottle. Automatic V/S allows altitude hold at the requested height and selects V/S for another climb or descent."));
         options.Controls.Add(Label("Stop following leaves your autopilot's last settings in place.\nReview speed limits for your aircraft. No automatic takeoff or landing."));
@@ -139,6 +139,7 @@ internal sealed partial class MainForm : Form
         layout.Controls.Add(Row(engage, stop), 0, 4); layout.Controls.Add(state, 0, 5);
         Controls.Add(layout); stop.BackColor = Color.MistyRose; engage.BackColor = Color.Honeydew;
         InitializeFormationScreen(layout);
+        buttonHelp.SetToolTip(smoothing, "More position samples smooth out jumps. Fewer give a faster response.");
         buttonHelp.SetToolTip(connect, "Connect to MSFS, or disconnect and stop following.");
         buttonHelp.SetToolTip(feed, "Find nearby aircraft and keep their positions updated. Pausing updates also stops following.");
         buttonHelp.SetToolTip(watch, "Look for the exact player name entered here. Then use Start following when ready.");

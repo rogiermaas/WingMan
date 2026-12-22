@@ -387,6 +387,7 @@ That height is above your limit or the aircraft limit.|Deze hoogte ligt boven je
 You are passing the square at a different speed or angle.|Je passeert het vierkant met een andere snelheid of richting.|Du passierst das Quadrat mit anderem Tempo oder Kurs.|Vous passez sur le carré à une vitesse ou un angle différent.
 The lead is behind you. Check the current guidance status before changing course.|De leider vliegt achter je. Controleer de volgstatus voordat je van koers verandert.|Der Leader ist hinter dir. Prüfe vor dem Kurswechsel den Flugstatus.|Le leader est derrière vous. Vérifiez le suivi avant de changer de cap.
 Click for details.|Klik voor uitleg.|Für Details klicken.|Cliquez pour les détails.
+More position samples smooth out jumps. Fewer give a faster response. Auto uses fewer up close and more at a distance.|Meer positiemetingen dempen sprongen. Met minder metingen reageert WingMan sneller. Auto gebruikt er dichtbij minder en ver weg meer.|Mehr Positionswerte glätten Sprünge. Mit weniger Werten reagiert WingMan schneller. Auto nutzt in der Nähe weniger und in der Ferne mehr.|Plus de mesures de position atténuent les sauts. Avec moins de mesures, WingMan réagit plus vite. Le mode auto en utilise moins de près et plus de loin.
 How smoothing works|Zo werkt demping|So funktioniert die Glättung|Comprendre le lissage
 How circling works|Zo werkt cirkelen|So funktioniert das Kreisen|Comprendre le vol en cercle
 Review limits|Controleer limieten|Grenzen prüfen|Vérifier les limites

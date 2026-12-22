@@ -125,7 +125,8 @@
       <h3>Flight control</h3>
       <div class="setting"><label for="autoVs">Automatic V/S</label><input id="autoVs" type="checkbox" checked></div>
       <div class="setting"><label for="maxVs">Max V/S</label><div><input id="maxVs" type="number" min="100" max="6000" step="100" value="1500"> ft/min</div></div>
-      <div class="setting"><label for="smoothing">Smoothing</label><div><select id="smoothing"><option value="auto">Auto</option><option value="manual">Manual</option></select><input id="samples" aria-label="Manual smoothing samples" type="number" min="3" max="30" step="1" value="5" hidden></div></div>
+      <div class="setting"><label for="smoothing">Smoothing</label><div><select id="smoothing" aria-describedby="smoothingTip"><option value="auto">Auto</option><option value="manual">Manual</option></select><input id="samples" aria-describedby="smoothingTip" aria-label="Manual smoothing samples" type="number" min="3" max="30" step="1" value="5" hidden></div></div>
+      <span id="smoothingTip" hidden>More position samples smooth out jumps. Fewer give a faster response. Auto uses fewer up close and more at a distance.</span>
       <button id="samplesInfo" class="detail"></button>
       <div class="setting"><label for="assist">Auto AP / A/T / V/S</label><input id="assist" type="checkbox"></div>
     </section>

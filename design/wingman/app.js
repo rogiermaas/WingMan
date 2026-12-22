@@ -3,6 +3,8 @@
 const isNative=document.body.classList.contains('native');
 let live=null,routeMode=false;
 const $=id=>document.getElementById(id);
+for(const control of [document.querySelector('label[for="smoothing"]'),$('smoothing'),$('samples'),$('samplesInfo')])
+  control.title=$('smoothingTip').textContent;
 const {nm,rad,kt,clamp,step,offset,duration,sampleWindow,geometry,orbitRadius,cas}=Formation;
 const number=id=>$(id).valueAsNumber, yes=id=>$(id).checked, fmt=n=>Math.round(n).toLocaleString('en-US');
 const text=(id,value)=>$(id).textContent=value;
