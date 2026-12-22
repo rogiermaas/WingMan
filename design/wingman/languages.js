@@ -33,15 +33,21 @@ const Languages=(()=>{
     const value=exact.get(s);
     if(value)return value[index];
     if(s.endsWith(' Click for details.'))return translate(s.slice(0,-' Click for details.'.length))+' '+translate('Click for details.');
-    if(s.startsWith('Waiting to resume: '))return translate('Waiting to resume')+' · '+translate(s.slice(19));
+    if(s.startsWith('Help · '))return translate('Help')+' · '+translate(s.slice('Help · '.length));
+    if(s.startsWith('Commands stopped. ')&&s.endsWith('.'))return translate('Commands stopped.')+' '+translate(s.slice('Commands stopped. '.length,-1))+'.';
+    if(s.startsWith('Waiting to resume: '))return translate('Waiting to resume')+' · '+translate(s.slice('Waiting to resume: '.length));
+    if(s.startsWith('Continuing with last lead data: '))return translate('Continuing from the last known lead data.')+' '+translate(s.slice('Continuing with last lead data: '.length));
     if(/^(speed|heading|altitude)(, (heading|altitude))+$/.test(s))return s.split(', ').map(translate).join(', ');
     if(s.includes(' Stop following to change mode.'))return s.split(' Stop following to change mode.').map(translate).join(' '+translate('Stop following to change mode.'));
     const message=/^(\d\d:\d\d:\d\d\s{3})(.+?)\s{3}(.+)$/.exec(s);
     if(message)return message[1]+translate(message[2])+'   '+translate(message[3]);
     for(const entry of templates){
-      if(!s.startsWith(entry.start)||(!entry.start&&s.includes(' · ')))continue;
+      if(!s.startsWith(entry.start)||(s.includes(' · ')&&!entry.start.includes(' · ')))continue;
       const match=entry.pattern.exec(s);
-      if(match){let i=0;return entry.row[index].replace(/\{\}/g,()=>match[++i])}
+      if(match){
+        if(entry.row[0].startsWith('{} command not confirmed'))match[1]=translate(match[1]);
+        let i=0;return entry.row[index].replace(/\{\}/g,()=>match[++i]);
+      }
     }
     for(const separator of [' · ','  '])if(s.includes(separator))
       return s.split(separator).map(translate).join(separator);
@@ -65,7 +71,7 @@ const Languages=(()=>{
       shown=source.split(' · ').map(translate).join(' · ');
     }else if(node.parentElement?.id==='target-detail'||(attr==='title'&&node.classList.contains('target-row'))){
       const cut=source.lastIndexOf(' · ')+3;
-      shown=cut>2?source.slice(0,cut)+translate(source.slice(cut)):source;
+      shown=cut>2?source.slice(0,cut)+translate(source.slice(cut)):translate(source);
     }else shown=source.replace(/\S(?:[\s\S]*\S)?/,s=>translate(s));
     if(shown===value)return;
     const cache=saved||{};
@@ -157,7 +163,7 @@ Check now, even when automatic updates are off.|Zoek nu naar updates, ook als au
 Refresh nearby aircraft now. WingMan also scans automatically.|Ververs de lijst met toestellen in de buurt. WingMan zoekt ook automatisch.|Aktualisiere die Liste der Flugzeuge in der Nähe. WingMan sucht auch automatisch.|Actualisez la liste des avions proches. WingMan les recherche aussi automatiquement.
 Check how many aircraft WingMan sees and how much of the route it has recorded.|Bekijk hoeveel toestellen WingMan ziet en hoeveel van de route is vastgelegd.|Prüfe, wie viele Flugzeuge WingMan sieht und wie viel der Route erfasst wurde.|Vérifiez le nombre d’avions détectés et la longueur de la route enregistrée.
 Choose SimConnect.dll manually if WingMan cannot find it.|Kies SimConnect.dll zelf als WingMan het bestand niet kan vinden.|Wähle SimConnect.dll manuell, falls WingMan die Datei nicht findet.|Choisissez SimConnect.dll manuellement si WingMan ne le trouve pas.
-Let nearby WingMan pilots see and follow you. The relay still needs your position for discovery when off.|Laat WingMan-piloten in de buurt je zien en volgen. Als dit uitstaat, gebruikt de server je positie nog om anderen te vinden.|Erlaube WingMan-Piloten in der Nähe, dich zu sehen und dir zu folgen. Zur Suche braucht der Server weiterhin deine Position.|Autorisez les pilotes WingMan proches à vous voir et à vous suivre. Même si vous désactivez cette option, le serveur utilise votre position pour la recherche.
+Your name is visible while connected. Turn this on to share your aircraft and let others follow you. When off, only the relay receives your position.|Je naam is zichtbaar zolang je verbonden bent. Zet dit aan om je toestel te delen en anderen je te laten volgen. Als dit uitstaat, krijgt alleen de server je positie.|Solange du verbunden bist, ist dein Name sichtbar. Aktiviere diese Option, damit andere dein Flugzeug sehen und dir folgen können. Sonst erhält nur der Server deine Position.|Votre nom reste visible tant que vous êtes connecté. Activez cette option pour montrer votre avion et permettre aux autres de vous suivre. Sinon, seul le serveur reçoit votre position.
 Resume following the same pilot when fresh flight data returns. A manual stop stays in effect.|Hervat het volgen van dezelfde piloot zodra er weer actuele gegevens zijn. Als je zelf stopt, blijft volgen uit.|Folge demselben Piloten wieder, sobald aktuelle Daten vorliegen. Ein manueller Stopp bleibt wirksam.|Reprenez le suivi du même pilote dès le retour des données. Un arrêt manuel reste en vigueur.
 Set the distance behind the lead in nautical miles. In Route mode the distance follows the turns.|Stel de afstand achter de leider in zeemijlen in. In de routemodus telt de afstand door de bochten mee.|Lege den Abstand zum Leader in Seemeilen fest. Im Routenmodus wird er entlang der Kurven gemessen.|Réglez la distance derrière le leader en milles marins. En mode Route, elle est mesurée le long des virages.
 Adjust speed to reach and keep your chosen position.|Pas de snelheid aan om je gekozen positie te bereiken en vast te houden.|Passe die Geschwindigkeit an, um deine gewünschte Position zu erreichen und zu halten.|Adaptez la vitesse pour rejoindre et garder la position choisie.
@@ -216,10 +222,11 @@ Expand window|Venster uitklappen|Fenster erweitern|Agrandir la fenêtre
 Followable|Volgbaar|Mir folgen lassen|Suivi autorisé
 Following you|Volgen jou|Folgen dir|Vous suivent
 No followers|Geen volgers|Niemand folgt dir|Personne ne vous suit
-Only the relay receives your position for discovery.|Alleen de server krijgt je positie om toestellen te vinden.|Nur der Server erhält deine Position für die Suche.|Seul le serveur reçoit votre position pour la recherche.
+Only your name is visible to other pilots.|Andere piloten zien alleen je naam.|Andere Piloten sehen nur deinen Namen.|Les autres pilotes ne voient que votre nom.
 Hide list|Lijst verbergen|Liste ausblenden|Masquer la liste
 Show list|Lijst tonen|Liste anzeigen|Afficher la liste
 Nearby aircraft|In de buurt|In der Nähe|Avions proches
+Pilots & traffic|Piloten & verkeer|Piloten & Verkehr|Pilotes et trafic
 Sort by pilot name or distance|Sorteer op naam of afstand|Nach Name oder Entfernung sortieren|Trier par nom ou distance
 Range ↑|Afstand ↑|Abstand ↑|Distance ↑
 Name ↑|Naam ↑|Name ↑|Nom ↑
@@ -543,6 +550,81 @@ WingMan looks for nearby planes automatically. It needs a position to follow one
 Airspeed limits|Snelheidsgrenzen|Geschwindigkeitsgrenzen|Limites de vitesse
 Active limit|Actieve limiet|Aktuelle Grenze|Limite active
 WingMan uses the speed limit from MSFS when available. In Manual, set knots and Mach separately. WingMan compares them at your air pressure and uses the lower speed. Set minimum speed separately.|WingMan gebruikt de MSFS-limiet als die bekend is. Stel bij Handmatig knopen en Mach apart in. WingMan vergelijkt ze bij de huidige luchtdruk en kiest de laagste snelheid. Stel de minimumsnelheid apart in.|WingMan nutzt das MSFS-Limit, wenn verfügbar. Bei Manuell stellst du Knoten und Mach getrennt ein. WingMan vergleicht sie beim aktuellen Luftdruck und nutzt den niedrigeren Wert. Lege das Minimum separat fest.|WingMan utilise la limite MSFS si elle est disponible. En mode manuel, réglez séparément les nœuds et le Mach. WingMan les compare à la pression actuelle et retient la vitesse la plus basse. Réglez le minimum séparément.
+Position · requested / used|Metingen · gevraagd / gebruikt|Messwerte · angefordert / genutzt|Mesures · demandées / utilisées
+Speed check|Snelheidscontrole|Geschwindigkeitsprüfung|Contrôle de la vitesse
+GS from positions|Grondsnelheid uit posities|Tempo aus Positionen|Vitesse sol d’après les positions
+Speed source|Bron van de snelheid|Quelle|Source de la vitesse
+WingMan GS|Grondsnelheid via WingMan|Geschwindigkeit über Grund via WingMan|Vitesse sol fournie par WingMan
+Position estimate|Berekend uit posities|Aus Positionen berechnet|Calculée à partir des positions
+Waiting for motion|Wachten op beweging|Warte auf Bewegung|En attente de mouvement
+0.5–2 NM|0,5–2 NM|0,5–2 NM|0,5–2 NM
+1 sample|1 meting|1 Messwert|1 mesure
+Demo|Voorbeeld|Vorschau|Aperçu
+Standard SimConnect|Standaard SimConnect|Standard-SimConnect|SimConnect standard
+Last course|Laatste koers|Letzter Kurs|Dernier cap
+auto-send|automatisch verzenden|automatisch senden|envoi auto
+Recovering airspeed|Snelheid herstellen|Fahrt aufnehmen|Reprise de vitesse
+Signal lost. Commands stopped. Waiting for the same lead.|Signaal weg. Opdrachten gestopt. Wachten op dezelfde leider.|Signal verloren. Befehle gestoppt. Warte auf denselben Leader.|Signal perdu. Commandes interrompues. En attente du même leader.
+Signal lost. Commands stopped. Resume manually.|Signaal weg. Opdrachten gestopt. Hervat het volgen handmatig.|Signal verloren. Befehle gestoppt. Starte die Verfolgung manuell neu.|Signal perdu. Commandes interrompues. Reprenez le suivi manuellement.
+Fresh data from Albatross. Following resumed.|Nieuwe gegevens van Albatross. Volgen hervat.|Neue Daten von Albatross. Verfolgung fortgesetzt.|Nouvelles données d’Albatross. Suivi repris.
+Signal restored. Following remains off.|Signaal hersteld. Volgen blijft uit.|Signal wieder da. Verfolgung bleibt aus.|Signal rétabli. Le suivi reste désactivé.
+Commands stopped.|Opdrachten gestopt.|Befehle gestoppt.|Commandes interrompues.
+AP not confirmed. Check cockpit.|AP niet bevestigd. Controleer de cockpit.|AP nicht bestätigt. Prüfe das Cockpit.|AP non confirmé. Vérifiez le poste de pilotage.
+AT not confirmed. Check cockpit.|A/T niet bevestigd. Controleer de cockpit.|A/T nicht bestätigt. Prüfe das Cockpit.|A/T non confirmé. Vérifiez le poste de pilotage.
+VERTICAL not confirmed. Check cockpit.|V/S niet bevestigd. Controleer de cockpit.|V/S nicht bestätigt. Prüfe das Cockpit.|V/S non confirmé. Vérifiez le poste de pilotage.
+Waiting for VERTICAL|Wachten op de V/S-modus|Warte auf V/S-Modus|En attente du mode V/S
+Waiting for AT|Wachten op A/T|Warte auf A/T|En attente de l’A/T
+waiting for V/S|wachten op V/S|warte auf V/S|en attente du mode V/S
+Waiting for valid ground speed from MSFS|Wachten op een geldige grondsnelheid van MSFS|Warte auf gültige Geschwindigkeit über Grund von MSFS|En attente d’une vitesse sol valide de MSFS
+Waiting for valid ground track from MSFS|Wachten op een geldige grondkoers van MSFS|Warte auf gültigen Kurs über Grund von MSFS|En attente d’une route sol valide de MSFS
+Waiting for valid indicated airspeed from MSFS|Wachten op een geldige IAS van MSFS|Warte auf gültige IAS von MSFS|En attente d’une IAS valide de MSFS
+Waiting for valid vertical speed from MSFS|Wachten op een geldige verticale snelheid van MSFS|Warte auf gültige Vertikalgeschwindigkeit von MSFS|En attente d’une vitesse verticale valide de MSFS
+Waiting for valid heading from MSFS|Wachten op een geldige koers van MSFS|Warte auf gültigen Steuerkurs von MSFS|En attente d’un cap valide de MSFS
+Preparing formation follow|Volgen in formatie voorbereiden|Formationsflug wird vorbereitet|Préparation du vol en formation
+Lead stopped sharing|De leider deelt geen vluchtgegevens meer|Der Leader teilt keine Flugdaten mehr|Le leader ne partage plus ses données de vol
+Lead disconnected|Verbinding met de leider verbroken|Verbindung zum Leader getrennt|Leader déconnecté
+Lead is paused or not at 1x simulation speed|De leider heeft de sim gepauzeerd of vliegt niet op 1×|Der Leader pausiert oder fliegt nicht mit 1×|Le simulateur du leader est en pause ou n’est pas à 1×
+Previous lead did not become available after the update|De vorige leider is na de update niet beschikbaar gekomen|Der bisherige Leader war nach dem Update nicht verfügbar|Le leader précédent n’est pas redevenu disponible après la mise à jour
+Aircraft changed after the update — select the lead again|Toestel gewijzigd na de update. Kies de leider opnieuw.|Flugzeug nach dem Update gewechselt. Wähle den Leader erneut.|Avion changé après la mise à jour. Sélectionnez à nouveau le leader.
+Could not start following — resolve the displayed condition and try again|Volgen lukt nog niet. Los het getoonde probleem op en probeer opnieuw.|Verfolgung nicht möglich. Behebe das angezeigte Problem und versuche es erneut.|Suivi impossible. Corrigez le problème indiqué et réessayez.
+Stop the camera experiment before engaging|Stop eerst de cameratest|Beende zuerst den Kameratest|Arrêtez d’abord le test de la caméra
+Review speed limits for this aircraft, then enable Follow user|Controleer de snelheidsgrenzen voor dit toestel en klik op Volgen|Prüfe die Geschwindigkeitsgrenzen und klicke auf Folgen|Vérifiez les limites de vitesse de cet avion, puis cliquez sur Suivre
+Right offset resumes when following.|De zijdelingse afstand wordt hersteld bij het volgen.|Beim Folgen gilt wieder der seitliche Abstand.|Le décalage latéral sera rétabli à la reprise du suivi.
+Circle IAS {} kt is capped at {} kt.|De cirkelsnelheid van {} kt wordt begrensd op {} kt.|Die Kreisfluggeschwindigkeit von {} kt wird auf {} kt begrenzt.|La vitesse en cercle de {} kt est limitée à {} kt.
+FCU readback|FCU-gegevens|FCU-Rückmeldung|Lecture du FCU
+FCU readback expired|FCU-gegevens verouderd|FCU-Rückmeldung veraltet|Données du FCU périmées
+Unsupported FCU control|FCU-bediening niet ondersteund|FCU-Bedienung nicht unterstützt|Commande FCU non prise en charge
+Release the FCU button first|Laat eerst de FCU-knop los|Lass zuerst die FCU-Taste los|Relâchez d’abord le bouton du FCU
+Release FCU button|Laat de FCU-knop los|Lass die FCU-Taste los|Relâchez le bouton du FCU
+MSFS speed limit|Snelheidsgrens van MSFS|MSFS-Geschwindigkeitsgrenze|Limite de vitesse de MSFS
+MSFS traffic|MSFS-verkeer|MSFS-Verkehr|Trafic MSFS
+Downloading SimConnect...|SimConnect downloaden…|SimConnect wird heruntergeladen…|Téléchargement de SimConnect…
+SimConnect installed.|SimConnect is geïnstalleerd.|SimConnect wurde installiert.|SimConnect est installé.
+SimConnect {} downloaded and verified. It is available the next time WingMan starts.|SimConnect {} is gedownload en gecontroleerd. Het is beschikbaar bij de volgende start van WingMan.|SimConnect {} wurde heruntergeladen und geprüft. Es ist beim nächsten Start von WingMan verfügbar.|SimConnect {} a été téléchargé et vérifié. Il sera disponible au prochain démarrage de WingMan.
+WebView2 unavailable. Using basic controls.|WebView2 is niet beschikbaar. De basisbediening is actief.|WebView2 nicht verfügbar. Einfache Bedienung ist aktiv.|WebView2 est indisponible. Les commandes de base sont actives.
+Preview only|Alleen voorbeeld|Nur Vorschau|Aperçu uniquement
+Connected to MSFS|Verbonden met MSFS|Mit MSFS verbunden|Connecté à MSFS
+Disconnected from MSFS|Geen verbinding met MSFS|Verbindung zu MSFS getrennt|Déconnecté de MSFS
+Connected to WingMan Server|Verbonden met de WingMan-server|Mit dem WingMan-Server verbunden|Connecté au serveur WingMan
+Connecting to WingMan Server|Verbinden met de WingMan-server|Verbindung zum WingMan-Server wird hergestellt|Connexion au serveur WingMan
+Cannot form a follow loop; choose an aircraft ahead of you|Een volgkring is niet mogelijk. Kies een toestel voor je.|Eine Verfolgung im Kreis ist nicht möglich. Wähle ein Flugzeug vor dir.|Suivi en boucle impossible. Choisissez un avion devant vous.
+Selected lead is not sharing|De gekozen leider deelt geen vluchtgegevens|Der gewählte Leader teilt keine Flugdaten|Le leader sélectionné ne partage pas ses données
+Relay closed the connection|De server heeft de verbinding verbroken|Der Server hat die Verbindung getrennt|Le serveur a fermé la connexion
+Server pilot limit reached|De server heeft het maximumaantal piloten bereikt|Der Server ist voll|Le nombre maximal de pilotes est atteint
+Connection lost: {}|Verbinding verbroken · {}|Verbindung getrennt · {}|Connexion perdue · {}
+Minimize|Minimaliseren|Minimieren|Réduire
+Close WingMan|WingMan sluiten|WingMan schließen|Fermer WingMan
+Restore preview|Voorbeeld herstellen|Vorschau wiederherstellen|Rétablir l’aperçu
+1× in {}|1× over {}|1× in {}|1× dans {}
+Radius {} NM|Straal {} NM|Radius {} NM|Rayon de {} NM
+{} ft above lead ground|{} ft boven de grond onder de leider|{} ft über Grund beim Leader|{} ft au-dessus du sol sous le leader
+Altitude capped at {} ft; requested height is unreachable|Hoogte begrensd op {} ft. De gekozen hoogte is onbereikbaar.|Höhe auf {} ft begrenzt. Die gewählte Höhe ist nicht erreichbar.|Altitude limitée à {} ft. La hauteur choisie est inaccessible.
+{} command not confirmed — aircraft may require a custom interface or pilot changed the selector|Geen bevestiging voor {}. Mogelijk is een speciale koppeling nodig of is de instelling handmatig gewijzigd.|Keine Bestätigung für {}. Möglicherweise ist eine spezielle Schnittstelle nötig oder die Einstellung wurde manuell geändert.|Commande non confirmée pour {}. L’avion peut exiger une interface spéciale ou le réglage a été modifié manuellement.
+vs|V/S|V/S|V/S
+Max IAS {} kt|Max. IAS {} kt|Max. IAS {} kt|IAS max. {} kt
+Max Mach {}|Max. Mach {}|Max. Mach {}|Mach max. {}
+Load a flight in MSFS 2024.|Laad een vlucht in MSFS 2024.|Lade einen Flug in MSFS 2024.|Chargez un vol dans MSFS 2024.
+Unwritten diagnostic parts. Save a local copy.|Niet alle gegevens zijn opgeslagen. Bewaar een lokale kopie.|Einige Daten wurden nicht gespeichert. Speichere eine lokale Kopie.|Certaines données n’ont pas été enregistrées. Conservez une copie locale.
 Position smoothing|Positie dempen|Positionsglättung|Lissage de position
 Position history|Positiemetingen|Positionsverlauf|Historique de position
 Speed from positions|Snelheid uit posities|Tempo aus Positionen|Vitesse calculée
@@ -563,6 +645,8 @@ Selected-value readback unavailable.|Ingestelde waarden niet beschikbaar.|Einges
 You cannot follow yourself.|Je kunt jezelf niet volgen.|Du kannst dir nicht selbst folgen.|Vous ne pouvez pas vous suivre.
 No data|Geen gegevens|Keine Daten|Aucune donnée
 Live|Live|Live|En direct
+In app|In app|In App|En ligne
+Connected to WingMan. No live position available.|Verbonden met WingMan. Geen actuele positie beschikbaar.|Mit WingMan verbunden. Keine aktuelle Position verfügbar.|Connecté à WingMan. Aucune position disponible.
 Unavailable|Niet beschikbaar|Nicht verfügbar|Indisponible
 Unknown|Onbekend|Unbekannt|Inconnu
 Available|Beschikbaar|Verfügbar|Disponible

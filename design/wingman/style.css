@@ -39,13 +39,23 @@ h2,h3,p{margin:0}h2{font-size:15px;line-height:20px;letter-spacing:-.25px;font-w
 .demo button{min-height:25px;border:1px solid var(--line);padding:3px 8px}
 main{background:var(--bg);border:1px solid var(--line);border-radius:12px;box-shadow:0 9px 28px var(--shade);overflow:hidden}
 header,.brand,.sharebar,#followers,#followers b,.trackHead,.listTitle,.actions,.adjust,footer,#mini{display:flex;align-items:center}
-header{height:47px;gap:4px;padding:0 10px 0 14px;background:var(--panel);border-bottom:1px solid var(--rule)}
-.brand{font-size:17px;line-height:1;letter-spacing:-.6px;font-weight:710;gap:8px;margin-right:10px}
+header{height:44px;gap:3px;padding:0 0 0 14px;user-select:none;background:var(--panel);border-bottom:1px solid var(--rule)}
+.brand{font-size:16px;line-height:1;letter-spacing:-.3px;font-weight:710;gap:7px;margin-right:4px}
+header .grow{align-self:stretch;min-width:16px}
+header #version{font-weight:500;letter-spacing:0;font-size:11px;padding-inline:0;color:var(--sub)}
+.windowKeys{display:flex;margin-left:6px;align-self:stretch}
+.windowKeys button{width:42px;padding:0;border-radius:0;color:var(--ink);outline-offset:-3px}
+.windowKeys svg{width:22px;height:22px;stroke-width:1.15}
+.windowKeys button:first-child{border-left:1px solid var(--line)}
+#closeWindow:hover{background:#c42b1c;color:white}
+#closeWindow:active{background:#a42219}
 .brand img{border-radius:6px}
 header button,.picker,#toggleList{font-size:12px;color:var(--sub);min-height:29px}
 #pilot,#miniName{max-width:130px;text-overflow:ellipsis;overflow:hidden}
-#identity{color:var(--ink)}#identity svg{color:var(--sub)}
+#identity{min-width:0;color:var(--ink)}#identity svg{color:var(--sub)}
+#pin[aria-pressed=false] svg{transform:rotate(45deg)}
 #pin[aria-pressed=true]{color:var(--blue);background:var(--picked)}
+#pin[aria-pressed=true] svg{fill:currentColor}
 #unread{background:var(--picked);border-radius:4px;padding:1px 5px;color:var(--blue);font-size:11px}
 .picker{padding:0 4px 0 7px;gap:1px;border-radius:5px}
 .picker select{background:transparent;border:0;font:inherit;font-weight:550;padding:0 2px}
@@ -77,7 +87,7 @@ option{background:var(--panel);color:var(--ink)}
 .target-row[data-kind=msfs] .symbol{color:var(--faint)}
 .target-row svg{width:20px;height:20px}
 .target-row span{min-width:0}
-.target-row b,.target-row small{display:block;overflow:hidden;text-overflow:ellipsis;font-size:13px;font-weight:600}
+.target-row b,.target-row small{display:block;min-block-size:1lh;overflow:hidden;text-overflow:ellipsis;font-size:13px;font-weight:600}
 .target-row small{color:var(--sub);font-size:11px;font-weight:450}
 .target-row span:last-child{text-align:right}
 .target-row span:last-child b{font-size:12px}
@@ -178,7 +188,7 @@ input[type=range]::-moz-range-thumb{width:4px;height:19px;border:0;border-radius
 footer{padding:4px 14px;min-height:32px;background:var(--panel);border-top:1px solid var(--line);gap:17px;font-size:11.5px;color:var(--sub)}
 footer i{background:var(--live)}
 footer button{padding:1px 0;min-height:20px;font-weight:500}
-footer span span,#version{color:var(--faint)}
+footer span span{color:var(--faint)}
 /* Keep four digits and the unit in place while the relay latency changes. */
 #relay>span{min-inline-size:calc(4ch + 1.75em);justify-content:flex-end}
 #skip,#install{color:var(--blue);padding:1px 4px;text-decoration:underline}
@@ -187,6 +197,9 @@ footer span span,#version{color:var(--faint)}
 .compact{max-width:510px}
 .compact #columns,.compact .sharebar,.compact #limits,.compact #identity,.compact #more,.compact #advanced,.compact header .wide{display:none}
 .compact header{height:39px}
+.compact #compact span{display:none}
+.compact :is(#pin,#review,#messages,#compact){padding-inline:4px}
+.compact .windowKeys button{width:33px}
 .compact #mini{display:flex;justify-content:space-between;padding:8px 13px 0;gap:4px;font-size:12px}
 .compact #mini b{font-size:14px}
 #miniEta{color:var(--blue);font-weight:600}
@@ -209,7 +222,8 @@ dialog>div:first-child{display:flex;align-items:center;justify-content:space-bet
 #body input[type=text]{height:34px;width:100%}
 #body button.primary{justify-self:end}
 @media(max-width:850px){
-  body{padding:8px}.wide{display:none!important}
+  body{padding:8px}.wide,#compact span{display:none!important}
+  .windowKeys button{width:33px}
   #columns{grid-template-columns: minmax(0,.52fr) minmax(0,1fr);margin:7px 7px 0;gap:6px}
   .actions{gap:9px;padding-inline:9px}
   .listTitle{padding:0 8px}
@@ -228,7 +242,7 @@ dialog>div:first-child{display:flex;align-items:center;justify-content:space-bet
   #limits{padding:3px 1px}
 }
 @media(max-width:730px){
-  header{height:42px;padding-inline:9px;gap:2px}
+  header{height:42px;padding-left:9px;gap:2px}
   header button{padding-inline:6px}
   #columns{grid-template-columns: minmax(0,.52fr) minmax(0,1fr)}
   .sharebar{padding-inline:10px;font-size:11.5px}
@@ -324,8 +338,21 @@ dialog>div:first-child{display:flex;align-items:center;justify-content:space-bet
 .native{padding:0;background:var(--bg)}
 .native .demo{display:none}
 .native:not(.ready) main{visibility:hidden}
-.native main{max-width:none;border:0;border-radius:0;box-shadow:none}
-.native .brand{display:none}
+.native main{max-width:none;border:0;border-radius:0;box-shadow:none;overflow:clip}
+.native header{position:sticky;top:0;z-index:2}
+html:has(.native){scroll-padding-top:46px}
+.native:not(:has(dialog[open])) header{app-region:drag;-webkit-app-region:drag}
+.native header :is(button,select,label,.windowKeys){app-region:no-drag;-webkit-app-region:no-drag}
+@media(max-width:490px){
+  header #version{display:none}
+  header button{padding-inline:4px}
+  header .windowKeys{margin-left:1px}
+}
+@media(max-width:440px){
+  header .brand{font-size:0;gap:0}
+  header .picker{padding-left:0}
+  header .picker svg{display:none}
+}
 .native #identity{max-width:210px}
 #favorite{padding:0;min-width:22px;font-size:19px;color:var(--faint)}
 #favorite[aria-pressed=true]{color:var(--warn)}

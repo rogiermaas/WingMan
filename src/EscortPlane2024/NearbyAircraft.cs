@@ -4,6 +4,7 @@ internal sealed record NearbyAircraft(string Key, string Name, string Model, str
     bool WingMan, bool CanFollow, string? RelayId, ContactId? LocalId, string Detail)
 {
     public Color RowColor => WingMan ? Color.FromArgb(230, 245, 234) : Color.FromArgb(239, 241, 244);
+    public bool AppOnly { get; init; }
     public Position? Position { get; init; }
     public double? Track { get; init; }
     public bool VisibleWithMsfsFilter(int filter) => WingMan || filter == 2 || filter == 1 && CanFollow;
@@ -15,16 +16,32 @@ internal sealed record NearbyAircraft(string Key, string Name, string Model, str
         var rows = new List<NearbyAircraft>();
         string Distance(Position? position) => own != null && position != null ? $"{own.DistanceNm(position):F2} NM" : "—";
         bool InRange(Position? position) => position == null || own == null || own.DistanceNm(position) <= 100;
-        foreach (var member in members.Where(m => m.Id != ownId && m.Share && m.Online))
+        foreach (var member in members.Where(m => m.Id != ownId && m.Online))
         {
-            var track = tracks.Get(member.Id);
-            var position = track == null ? null : new Position(track.Telemetry.Latitude, track.Telemetry.Longitude, track.Telemetry.AltitudeFeet);
-            if (member.Id != selectedRelay && (track == null || (now - track.At).TotalSeconds > 5 || !InRange(position))) continue;
-            var fresh = relayConnected && track != null && (now - track.At).TotalSeconds is >= -.25 and <= 2;
-            rows.Add(new("relay:" + member.Id, member.Name, track?.Telemetry.Model ?? "", Distance(position),
-                fresh ? "WingMan · Live" : "WingMan · Waiting", true, fresh && simConnected, member.Id, null,
-                "WingMan telemetry" + (track == null ? "" : $"\nType/model: {track.Telemetry.AircraftType} {track.Telemetry.AircraftModel}\nRegistration: {track.Telemetry.Registration}\nLivery: {track.Telemetry.Livery}"))
-                { Position = fresh ? position : null, Track = fresh && track!.Telemetry.GroundSpeedKnots > 3 ? track.Telemetry.GroundTrackDegrees : null });
+            // A name on the roster is independent of permission to share a flight.
+            // Keep the row key when telemetry starts, stops or goes out of range.
+            var key = "relay:" + member.Id;
+            if (!relayConnected)
+            {
+                if (member.Id == selectedRelay)
+                    rows.Add(new(key, member.Name, "", "", "WingMan · Waiting", true, false, member.Id, null, "Waiting for WingMan"));
+                continue;
+            }
+            if (member.Share && tracks.Get(member.Id) is { } track && (now - track.At).TotalSeconds is >= -.25 and <= 2)
+            {
+                var t = track.Telemetry;
+                var position = new Position(t.Latitude, t.Longitude, t.AltitudeFeet);
+                if (member.Id == selectedRelay || InRange(position))
+                {
+                    rows.Add(new(key, member.Name, t.Model, Distance(position), "WingMan · Live",
+                        true, simConnected && own != null, member.Id, null,
+                        $"WingMan telemetry\nType/model: {t.AircraftType} {t.AircraftModel}\nRegistration: {t.Registration}\nLivery: {t.Livery}")
+                        { Position = position, Track = t.GroundSpeedKnots > 3 ? t.GroundTrackDegrees : null });
+                    continue;
+                }
+            }
+            rows.Add(new(key, member.Name, "", "", "WingMan · In app", true, false, member.Id, null,
+                "Connected to WingMan. No live position available.") { AppOnly = true });
         }
         foreach (var contact in local.Where(c => !c.Id.Relay && InRange(c.Position)))
         {

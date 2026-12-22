@@ -19,7 +19,8 @@ const fleet = [
   {name:'ID S421',type:'Airbus A321',src:local,track:208,f:1.75*nm,r:-1.49*nm,z:1400,vf:25,vr:-8,gs:230,vs:650,leadVs:650},
   {name:'Falcon',type:'Boeing 737-800',src:wing,track:20,f:-4.7*nm,r:-1.1*nm,z:-620,vf:54,vr:14,gs:266,vs:650,leadVs:420,agl:8800},
   {name:'Horizon',type:'Airbus A350',src:wing,track:26,f:-12.6*nm,r:.76*nm,z:-2100,vf:19,vr:-1,gs:291,vs:650,leadVs:100,agl:10280},
-  {name:'Coastal',type:'Airbus A320',src:local,label:true}
+  {name:'Coastal',type:'Airbus A320',src:local,label:true},
+  {name:'Mistral',type:'',src:wing,label:true,appOnly:true}
 ];
 const scenes={
   rate:{f:-18*nm,r:0,vf:315*kt,vr:0,rate:2,ownGs:300,agl:14500,vs:0,z:0,leadVs:0},
@@ -81,6 +82,19 @@ function writeLog(line) {
   messages.length=Math.min(150,messages.length);
   $('unread').hidden=false;text('unread',Math.min(++unread,99));
 }
+function paintContact(row,s){
+  const symbol=s.appOnly?'user':'jet';
+  if(row.dataset.symbol!==symbol){
+    row.querySelector('.symbol').innerHTML=icon(symbol);
+    row.dataset.symbol=symbol;
+  }
+  row.querySelector('svg').style.transform='rotate('+(Number(s.track)||0)+'deg)';
+  const names=row.querySelectorAll('b'),labels=row.querySelectorAll('small');
+  names[0].textContent=(s.star?'★ ':'')+s.name;labels[0].textContent=s.model;
+  names[1].textContent=s.distance;labels[1].textContent=s.status;
+  row.title=s.appOnly?s.name+' · Connected to WingMan. No live position available.':
+    [s.name,s.model,s.status].filter(Boolean).join(' · ');
+}
 function drawList(){
   const list=fleet.map((_,i)=>({...data(i),i})).filter(s=>s.src===wing || filter==='all'||filter==='live'&&!s.label);
   list.sort((a,b)=>byName ? a.name.localeCompare(b.name) : (Math.hypot(a.f,a.r)||Infinity)-(Math.hypot(b.f,b.r)||Infinity));
@@ -92,11 +106,12 @@ function drawList(){
     row.dataset.lost=!!s.lost; row.setAttribute('aria-pressed',picked===s.i);
     const locked=mode!=='idle'&&s.i!==picked;
     row.setAttribute('aria-disabled',locked);
-    row.title=locked?'Stop following before changing lead':s.label?'Name without a position':s.lost?'Signal lost':s.src+' · '+s.type;
-    const distance=s.lost||s.label?'—':range(Math.hypot(s.f,s.r));
-    const status=s.lost?'Signal lost':s.label?'Name only':s.src+' · Live';
-    row.innerHTML='<span class="symbol">'+icon('jet')+'</span><span><b>'+(s.star?'★ ':'')+s.name+'</b><small>'+s.type+'</small></span><span><b>'+distance+'</b><small>'+status+'</small></span>';
-    row.querySelector('svg').style.transform='rotate('+(s.track||0)+'deg)';
+    const distance=s.appOnly?'':s.lost||s.label?'—':range(Math.hypot(s.f,s.r));
+    const status=s.appOnly?'WingMan · In app':s.lost?'Signal lost':s.label?'Name only':s.src+' · Live';
+    row.innerHTML='<span class="symbol"></span><span><b></b><small></small></span><span><b></b><small></small></span>';
+    paintContact(row,{...s,model:s.type,distance,status});
+    if(locked)row.title='Stop following before changing lead';
+    else if(s.label&&!s.appOnly)row.title='Name without a position';
     row.onclick=()=>{
       if(locked){show('Lead locked','<p>Stop following '+data().name+' before switching leads.</p>');return}
       if(s.i!==picked) band=undefined;
@@ -181,6 +196,7 @@ function drawTrend(s,g) {
   $('vector').innerHTML='<path d="M3 8H169" stroke="#35516a"/><path d="M86 8 H'+end+' M'+(x-4*signX)+' 4 L'+x+' 8 l'+(-4*signX)+' 4" stroke="'+color+'" stroke-width="1.6"/><circle cx="86" cy="8" r="3" fill="'+color+'"/><circle cx="'+end+'" cy="8" r="4" fill="var(--scope)" stroke-width="1.5" stroke="'+color+'"/>';
 }
 function reason(s,p,g) {
+  if(s.appOnly)return 'Connected to WingMan. No live position available.';
   if(s.ground)return 'Take off and climb to 500 ft AGL';
   if(s.lost)return 'Waiting for fresh lead data';
   if(!g)return 'No usable position';
@@ -216,7 +232,7 @@ function render(){
   text('slotLabel',s.orbit?'Orbit':'Slot');
   text('spacingLabel',s.orbit?'Radius':'Behind');
   const hz=s.src===wing && !s.lost && mode==='active'?(s.irregular?8:10):1;
-  const positions=live?[]:Array.from({length:30},(_,i)=>{
+  const positions=live||s.label?[]:Array.from({length:30},(_,i)=>{
     const at=(i-29)/hz;
     const stamp=at+(s.irregular && i%4===0 ? .025 : 0);
     const d=at*(s.gs+(s.conflict?65:0))*kt;
@@ -239,7 +255,7 @@ function render(){
   latest={s,p,g,smoothing,hz,blocked,speed};
   for(const id of ['target-name','miniName'])$(id).toggleAttribute('data-verbatim',!live||!!live.selectedKey||s.name!=='Select a lead');
   text('target-name',s.name);
-  text('target-detail',s.type+' · '+(s.lost?'Signal lost':s.label?'Name only':s.src));
+  text('target-detail',s.appOnly?'WingMan · In app':[s.type,s.lost?'Signal lost':s.label?'Name only':s.src].filter(Boolean).join(' · '));
   $('presets').disabled=s.orbit;
   if(!$('app').classList.contains('compact')){draw(s,g,p);drawTrend(s,s.speedIssue?null:g)}
   const metric=(id,label,value)=>$(id).innerHTML=label+'<b>'+value+'</b>';
@@ -289,11 +305,11 @@ function render(){
   else if(s.atCap&&yes('speed')&&!yes('manual')){phase='At speed limit';why='Lead is still pulling away';kind='warn'}
   else if(s.turning){phase='Lead turning';why='ETA paused until the track settles'}
   else if(g.inPlace){phase='In formation';why='Holding position with '+s.name}
-  else why='Joining formation · '+smoothing.count+' samples';
+  else why='Joining formation · '+sampleCount(smoothing.count);
   if(yes('observeOnly')&&mode==='active'){phase='Read only · '+s.name;why='No commands sent'}
   if(s.rate>1){phase='Manual · '+s.rate+'×';why='Return to 1× to follow';kind='warn'}
   text('phase',phase);text('why',why);$('state').dataset.kind=kind;$('state').title=phase+' · '+why+' · Flight details';
-  text('sampleReading',smoothing?smoothing.count+' samples · '+smoothing.span.toFixed(1)+' s':'');
+  text('sampleReading',smoothing?sampleCount(smoothing.count)+' · '+smoothing.span.toFixed(1)+' s':'');
   $('limits').innerHTML='IAS <b>'+(Number.isFinite(p.min+p.max)?p.min+'–'+p.max:'—')+' kt</b> '+p.source+icon('right');
   text('speedReading',Number.isFinite(p.max)?p.source+' · '+p.max+' kt':'Review limits');
   text('circleReading',yes('circleBelow')&&Number.isFinite(number('circleHeight'))?'Resume above '+fmt(number('circleHeight')+100)+' ft AGL':'');
@@ -394,6 +410,7 @@ function show(title,html) {
   text('dialogTitle',title);$('body').innerHTML=html;
   if(!$('dialog').open)$('dialog').showModal();
 }
+const sampleCount=n=>n===1?'1 sample':n+' samples';
 const pair=(label,value)=>'<div class="pair"><span>'+label+'</span><b>'+value+'</b></div>';
 const close=()=>$('dialog').close();
 $('close').onclick=close;
@@ -447,7 +464,7 @@ $('samplesInfo').onclick=()=>{
   show('Position smoothing','<p>Auto at 10 Hz. Range is the distance between aircraft.</p>'+pair('Up to 0.5 NM','3 samples')+pair('0.5–2 NM','5 samples')+pair('2–10 NM','8 samples')+pair('Over 10 NM','12 samples')+
     '<p>Auto aims for 1.1 s, minimum 3 samples, maximum 5 in turns. A 10% margin prevents frequent switching.</p>'+
     (active?pair('Position · requested / used',active.requested+' / '+active.count)+
-      pair('Speed check',speed.count+' samples · '+speed.span.toFixed(2)+' s')+
+      pair('Speed check',sampleCount(speed.count)+' · '+speed.span.toFixed(2)+' s')+
       pair('GS from positions',speed.derived==null?'—':speed.derived.toFixed(1)+' kt')+
       pair('Speed source',speed.source):'')+
     '<p>Nearby traffic updates at about 1 Hz. Follow a WingMan pilot in this demo to see 10 Hz.</p>');
@@ -475,15 +492,16 @@ $('locateRuntime').onclick=()=>show('SimConnect','<p>Select WingMan’s client D
 $('scan').onclick=()=>{
   text('scan','Scanning…');setTimeout(()=>{text('scan','Scan MSFS');writeLog('MSFS scan complete. Two local contacts.');},700);
 };
+const demoRelease=$('version').textContent.replace(/\d+$/,n=>Number(n)+1);
 function finishUpdate(){
   clearInterval(updateTimer);updateTimer=undefined;
-  $('updateActions').hidden=true;text('version','v1.1.13');writeLog('Update completed in the demo. No files changed.');
+  $('updateActions').hidden=true;text('version',demoRelease);writeLog('Update completed in the demo. No files changed.');
 }
 function previewUpdate(){
   clearInterval(updateTimer);$('updateActions').hidden=false;
   const automatic=yes('autoUpdate');
   $('countdown').hidden=!automatic;$('install').hidden=false;$('skip').hidden=false;
-  text('updateText',automatic?'Update in':'Update available');
+  text('updateText',demoRelease+' · '+(automatic?'Update in':'Update available'));
   if(!automatic)return;
   const until=Date.now()+60000;
   function tick(){
@@ -498,7 +516,7 @@ $('check').onclick=$('version').onclick=()=>{
   text('check','Checking…');$('check').disabled=$('version').disabled=true;
   setTimeout(()=>{
     text('check','Check for updates');$('check').disabled=$('version').disabled=false;
-    if($('version').textContent==='v1.1.13'){writeLog('No updates found.');return}
+    if($('version').textContent===demoRelease){writeLog('No updates found.');return}
     previewUpdate();
   },600);
 };

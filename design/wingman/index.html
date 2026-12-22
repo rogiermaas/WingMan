@@ -10,7 +10,7 @@
 <body>
 <svg aria-hidden="true" class="icons" xmlns="http://www.w3.org/2000/svg"><defs>
   <symbol id="i-jet" viewBox="-12 -12 24 24"><path fill="currentColor" stroke="none" d="M0 -11Q1.5 -11 1.65 -7L2 -3 10 2V4L2 2 1.4 7 4 9V10L0 9.5 -4 10V9L-1.4 7 -2 2 -10 4V2L-2 -3 -1.65 -7Q-1.5 -11 0 -11"/></symbol>
-  <symbol id="i-pin" viewBox="0 0 24 24"><path d="M15 3l6 6m-2-2-5 5-.5 5.5-2 2-7-7 2-2L12 10l5-5M8 16l-6 6"/></symbol>
+  <symbol id="i-pin" viewBox="0 0 24 24"><path stroke-linejoin="round" stroke-linecap="round" d="M6.5 2.5h11v2h-1.6l.8 7 2.3 2.3v1.7H5v-1.7l2.3-2.3.8-7H6.5zM12 15.5V22"/></symbol>
   <symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="7" r="4"/><path d="M4 21a8 7 0 0 1 16 0"/></symbol>
   <symbol id="i-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
   <symbol id="i-right" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol>
@@ -39,11 +39,12 @@
     <option value="rate">Catch up at 2×</option><option value="route">Follow route</option>
   </select></label>
   <button id="returnSignal" hidden>Restore signal</button>
+  <button id="restorePreview" hidden>Restore preview</button>
   <button id="reset">Reset</button>
 </div>
 <main id="app">
   <header>
-    <div class="brand"><img src="../../assets/branding/wingman-48.png" width="25" height="25" alt="">WingMan</div>
+    <div class="brand"><img src="../../assets/branding/wingman-48.png" width="25" height="25" alt="" draggable="false">WingMan<button id="version" title="Check for updates">v1.1.13</button></div>
     <button id="identity" title="Edit pilot name"><svg><use href="#i-user"/></svg><span id="pilot">Rogier</span><svg class="tiny"><use href="#i-down"/></svg></button>
     <span class="grow"></span>
     <button id="review" title="Flight analysis" aria-label="Flight analysis"><svg viewBox="0 0 24 24"><path d="M3 4v16h18M6 14l4-5 4 3 6-8"/></svg><span class="wide">Flight analysis</span></button>
@@ -53,16 +54,20 @@
     </label>
     <button id="pin" aria-pressed="false" title="Keep on top (simulated)" aria-label="Keep on top"><svg><use href="#i-pin"/></svg></button>
     <button id="compact" title="Compact view"><svg><use href="#i-compact"/></svg><span>Compact</span></button>
+    <div class="windowKeys">
+      <button id="minimize" title="Minimize" aria-label="Minimize"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/></svg></button>
+      <button id="closeWindow" title="Close WingMan" aria-label="Close WingMan"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+    </div>
   </header>
   <div class="sharebar">
     <label class="switch"><input type="checkbox" id="sharing" checked> Followable</label>
     <div id="followers"><span>Following you</span><b>Skylark <em>0.42 NM</em></b><b>Northstar <em>1.16 NM</em></b></div>
-    <span id="private" hidden>Only the relay receives your position for discovery.</span>
+    <span id="private" hidden>Only your name is visible to other pilots.</span>
     <button id="toggleList" aria-expanded="true" aria-controls="aircraft"><svg><use href="#i-split"/></svg><span>Hide list</span></button>
   </div>
   <div id="columns">
-    <section class="pane" id="aircraft" aria-label="Nearby aircraft">
-      <div class="listTitle"><h2>Nearby aircraft <span id="count"></span></h2>
+    <section class="pane" id="aircraft" aria-label="Pilots &amp; traffic">
+      <div class="listTitle"><h2>Pilots &amp; traffic <span id="count"></span></h2>
         <button id="sort" title="Sort by pilot name or distance">Range ↑</button></div>
       <div class="filters" role="group" aria-label="WingMan pilots are always included">
         <button class="filter" data-filter="wingman" aria-pressed="false" title="WingMan only">WingMan</button>
@@ -185,7 +190,6 @@
     <button id="help" title="Context help" aria-label="Help">?</button>
     <span class="grow"></span>
     <span id="updateActions" hidden><span id="updateText"></span><time id="countdown"></time><button id="install" hidden>Update now</button><button id="skip">Skip for now</button></span>
-    <button id="version" title="Check for updates">v1.1.13</button>
   </footer>
 </main>
 <dialog id="dialog" aria-labelledby="dialogTitle">

@@ -30,7 +30,9 @@ internal sealed partial class MainForm
         nextNearbyUi = now.AddSeconds(1);
         var local = wantTraffic ? TrafficContacts.Build(sim.CoherentTraffic.Aircraft, sim.Traffic.Aircraft, sim.Own?.Position) : [];
         var labels = wantTraffic && nameplates.ReadAt is { } readAt && now - readAt < TimeSpan.FromSeconds(5) ? nameplates.Contacts : [];
-        var rows = NearbyAircraft.Build(members.Values, relayTracks, local, labels, sim.Own?.Position,
+        var ownPosition = sim.Connected && sim.Own is { } own && now - own.ReceivedAt <= TimeSpan.FromSeconds(2)
+            ? own.Position : null;
+        var rows = NearbyAircraft.Build(members.Values, relayTracks, local, labels, ownPosition,
             now, networkOptions.Id, relayLead, relay.Connected, sim.Connected);
         if (relayLead.Length > 0 && (sim.Follower.WaitingForTelemetry || sim.Follower.UsingRememberedData || followSelectedAt != null)
             && !rows.Any(row => row.RelayId == relayLead))
@@ -42,6 +44,7 @@ internal sealed partial class MainForm
         }
         if (Program.DemoMode && rows.Count == 0)
             rows = [new("demo:relay", "WingMan pilot (demo)", "Boeing 787-10", "0.33 NM", "WingMan · Live", true, true, null, null, "Offline interface preview"),
+                new("demo:app", "Mistral", "", "", "WingMan · In app", true, false, null, null, "Offline interface preview") { AppOnly = true },
                 new("demo:local", "ID S421 (demo)", "Airbus A321", "2.30 NM", "MSFS · Live", false, true, null, null, "Offline interface preview"),
                 new("demo:label", "Visible pilot (demo)", "Airbus A320", "5.2 km", "MSFS · Name only", false, false, null, null, "Offline interface preview")];
         rows = rows.Where(aircraft => aircraft.VisibleWithMsfsFilter(multiplayerFilter.Value)).ToArray();

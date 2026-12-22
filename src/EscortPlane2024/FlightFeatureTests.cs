@@ -9,6 +9,14 @@ internal static class FlightFeatureTests
     internal static void Run(Diagnostics log, Action<bool, string> check)
     {
         var now = DateTimeOffset.UtcNow;
+        var darkCaption = MainForm.CaptionColors("dark", false, false);
+        var lightCaption = MainForm.CaptionColors("light", true, false);
+        check(darkCaption == (0x352417, 0xf7ece0) && lightCaption == (0xffffff, 0x402a17),
+            "Explicit themes keep caption and text colours in sync with the panel, independent of the OS theme");
+        check(MainForm.CaptionColors("system", true, false) == darkCaption &&
+            MainForm.CaptionColors("system", false, false) == lightCaption &&
+            MainForm.CaptionColors("dark", false, true) == (-1,-1),
+            "System follows the WebView's active colour scheme and high contrast restores Windows colours");
         var savedLayout = new WindowLayout("DISPLAY2", 140, 80, 96, 922, true, true, true);
         check(savedLayout.Position(new Rectangle(-1920, 40, 1920, 1040), new Size(526, 240), 96) == new Point(-1780,120),
             "A monitor left of the primary display keeps its work-area offset");

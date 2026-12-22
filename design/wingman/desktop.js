@@ -169,22 +169,20 @@ function nativeList(){
   const stamp=JSON.stringify([live.selectedKey,mode,byName,live.rows]);
   if(previousList===stamp)return;
   previousList=stamp;
-  const list=live.rows.slice().sort((a,b)=>Number(!!b.star)-Number(!!a.star)||(byName?a.name.localeCompare(b.name):(a.range??Infinity)-(b.range??Infinity)));
+  const list=live.rows.slice().sort((a,b)=>Number(!!b.star)-Number(!!a.star)||
+    (byName?a.name.localeCompare(b.name):(a.range??Infinity)-(b.range??Infinity)||
+      Number(!!a.appOnly)-Number(!!b.appOnly)||(a.appOnly?a.name.localeCompare(b.name):0)));
   const existing=new Map(Array.from($('traffic').children,row=>[row.dataset.key,row]));
   text('count',list.length);
   for(const [index,s] of list.entries()){
     let row=existing.get(s.key);existing.delete(s.key);
     if(!row){
       row=document.createElement('button');row.className='target-row';row.dataset.key=s.key;
-      row.innerHTML='<span class="symbol">'+icon('jet')+'</span><span><b></b><small></small></span><span><b></b><small></small></span>';
+      row.innerHTML='<span class="symbol"></span><span><b></b><small></small></span><span><b></b><small></small></span>';
       row.onclick=()=>{if(mode==='idle')send('select',s.key)};
     }
-    const names=row.querySelectorAll('b'),labels=row.querySelectorAll('small');
-    names[0].textContent=(s.star?'★ ':'')+s.name;labels[0].textContent=s.model;
-    names[1].textContent=s.distance;labels[1].textContent=s.status;
-    row.querySelector('svg').style.transform='rotate('+(Number(s.track)||0)+'deg)';
-    row.title=s.name+' · '+s.model+' · '+s.status;
-    row.dataset.kind=s.wingMan?'wingman':'msfs';row.dataset.lost=!s.canFollow;
+    paintContact(row,s);
+    row.dataset.kind=s.wingMan?'wingman':'msfs';row.dataset.lost=!s.appOnly&&!s.canFollow;
     row.setAttribute('aria-pressed',s.key===live.selectedKey);row.setAttribute('aria-disabled',mode!=='idle');
     if($('traffic').children[index]!==row)$('traffic').insertBefore(row,$('traffic').children[index]??null);
   }
@@ -259,7 +257,7 @@ function renderDesktop(s,g,p){
     busy?(s.orbit?'Circling ':routeMode?'Following route · ':'Following ')+s.name:live.canFollow?'Ready to follow':'Follow off';
   text('phase',phase);text('why',live.why);$('state').title=phase+' · '+live.why;
   $('state').dataset.kind=warning||wait||live.holding||live.remembered?'warn':mode==='active'?'good':'';
-  text('sampleReading',live.samples?live.samples+' samples · '+live.span.toFixed(1)+' s':'');
+  text('sampleReading',live.samples?sampleCount(live.samples)+' · '+live.span.toFixed(1)+' s':'');
   $('limits').innerHTML='IAS <b>'+p.min+'–'+p.max+' kt</b> '+safe(p.source)+icon('right');
   text('speedReading',p.source+' · '+p.max+' kt');
   text('circleReading',yes('circleBelow')?'Resume above '+fmt(number('circleHeight')+100)+' ft AGL':'');
@@ -275,12 +273,12 @@ function renderDesktop(s,g,p){
   $('followers').innerHTML='<span>'+(live.followers.length?'Following you':'No followers')+'</span>'+
     live.followers.map(a=>'<b>'+safe(a.name)+' <em>'+(a.range==null?'—':a.range.toFixed(2)+' NM')+'</em></b>').join('');
   $('unread').hidden=!live.unread;text('unread',Math.min(99,live.unread));
-  text('version',live.checking?'Checking…':'v'+live.version);
+  text('version','v'+live.version);
   $('check').disabled=$('version').disabled=live.checking||live.installing;
   text('check',live.checking?'Checking…':'Check for updates');
   $('updateActions').hidden=!live.update&&!live.installing&&!live.updateLabel;
   const auto=live.remaining!=null;
-  text('updateText',live.installing?'Updating…':live.update?auto?'Update in':'Update available':live.updateLabel);
+  text('updateText',live.installing?'Updating…':live.update?'v'+live.update+' · '+(auto?'Update in':'Update available'):live.updateLabel);
   $('countdown').hidden=!auto;text('countdown',live.remaining+'s');
   $('install').hidden=$('skip').hidden=!live.update||live.installing;
   $('install').disabled=$('skip').disabled=live.checking;
@@ -312,6 +310,8 @@ function syncDesktop(packet){
 }
 function startDesktop(){
   $('theme').onchange=()=>{appearance();send('theme',$('theme').value)};
+  $('minimize').onclick=()=>send('minimize');
+  $('closeWindow').onclick=()=>send('closeWindow');
   $('pin').title='Keep on top';$('pin').onclick=()=>send('pin',!live.pin);
   $('follow').onclick=()=>send(mode==='idle'?yes('observeOnly')?'observe':'follow':'stop',live.selectedKey);
   $('sharing').onchange=()=>send('share',yes('sharing'));
@@ -352,11 +352,11 @@ function startDesktop(){
     renderPilotGuide(live);
   };
   $('diagnostics').onclick=()=>show('Traffic diagnostics',pair('Visible aircraft',live.rows.length)+
-    pair('Relay',safe($('relay').textContent))+pair('Active history',live.samples+' samples')+pair('Recorded track',live.routeLength.toFixed(2)+' NM')+
+    pair('Relay',safe($('relay').textContent))+pair('Active history',sampleCount(live.samples))+pair('Recorded track',live.routeLength.toFixed(2)+' NM')+
     '<p>WingMan looks for nearby planes automatically. It needs a position to follow one.</p>');
   $('redline').onclick=()=>show('Airspeed limits',pair('Active limit',safe(live.source)+' · '+fmt(live.cap)+' kt')+
     '<p>WingMan uses the speed limit from MSFS when available. In Manual, set knots and Mach separately. WingMan compares them at your air pressure and uses the lower speed. Set minimum speed separately.</p>');
-  $('samplesInfo').onclick=()=>show('Position smoothing',pair('Position history',live.samples+' samples · '+live.span.toFixed(1)+' s')+
+  $('samplesInfo').onclick=()=>show('Position smoothing',pair('Position history',sampleCount(live.samples)+' · '+live.span.toFixed(1)+' s')+
     pair('Speed from positions',live.speedCheck==null?'—':fmt(live.speedCheck)+' kt')+
     '<p>WingMan uses fewer positions up close to react faster. Farther away, it uses more to smooth out small jumps.</p><p>At 10 updates per second it uses 3 positions up to 0.5 NM, 5 up to 2 NM, 8 up to 10 NM and 12 beyond. It uses fewer in turns or with slower updates.</p>');
   function reportSize(){
@@ -371,9 +371,16 @@ function startDesktop(){
     // Initial layout may have finished before the first native packet.
     if(!lastSize)reportSize();
   });
-  send('ready');
+  system.addEventListener('change',()=>send('systemDark',system.matches));
+  send('ready',system.matches);
 }
 Hints.init(isNative?value=>send('showTips',value):null);
 Languages.init(isNative?code=>send('language',code):null);
 if(isNative)startDesktop();
-else{scenario();if(location.hash==='#update')previewUpdate()}
+else{
+  scenario();if(location.hash==='#update')previewUpdate();
+  const hidePreview=hidden=>{$('app').hidden=hidden;$('restorePreview').hidden=!hidden};
+  $('minimize').onclick=$('closeWindow').onclick=()=>hidePreview(true);
+  $('restorePreview').onclick=()=>hidePreview(false);
+  $('reset').addEventListener('click',()=>hidePreview(false));
+}

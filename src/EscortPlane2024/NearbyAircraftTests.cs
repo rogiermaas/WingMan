@@ -9,8 +9,24 @@ internal static class NearbyAircraftTests
         var members = new[] { new RelayMember(lead, "Same pilot", true, "", true), new RelayMember(self, "You", true, "", true) };
         var tracks = new RelayTracks();
         var t = new RelayTelemetry(1, now.ToUnixTimeMilliseconds(), 0, 52, 4, 10000, 250, 90, 90, 0, "787-10", false, false, 1);
+        var inApp = NearbyAircraft.Build(members, tracks, [], [], null, now, self, "", true, false).Single();
+        check(inApp.Name == "Same pilot" && inApp.AppOnly && inApp.WingMan && !inApp.CanFollow &&
+            inApp.Model == "" && inApp.Distance == "" && inApp.Position == null && inApp.Track == null &&
+            Enumerable.Range(0, 3).All(inApp.VisibleWithMsfsFilter),
+            "An online WingMan pilot is visible to an observer without MSFS, even before either has a position");
+        check(!NearbyAircraft.Build([members[0] with { Online = false }], tracks, [], [], null, now, self, "", true, false).Any(),
+            "Disconnected pilots do not appear online");
         tracks.Accept(lead, "Same pilot", t, now, now); tracks.Accept(self, "You", t, now, now);
         var own = FormationGeometry.Offset(new(52, 4, 10000), 4, 0);
+        var flying = NearbyAircraft.Build(members, tracks, [], [], own, now, self, "", true, true).Single();
+        check(flying.Key == inApp.Key && !flying.AppOnly && flying.CanFollow && flying.Model == "787-10" && flying.Position != null,
+            "Live telemetry fills the same row and makes the aircraft selectable for following");
+        var hidden = NearbyAircraft.Build([members[0] with { Share = false }], tracks, [], [], own, now, self, "", true, true).Single();
+        check(hidden == inApp, "Disabling sharing hides aircraft data even when a cached position is available");
+        var far = NearbyAircraft.Build(members, tracks, [], [], FormationGeometry.Offset(own, 110, 0), now, self, "", true, true).Single();
+        check(far == inApp, "An out-of-range pilot remains online without an aircraft or follow option");
+        check(NearbyAircraft.Build(members, tracks, [], [], own, now.AddSeconds(6), self, "", true, true).Single() == inApp,
+            "Expired flight data clears without dropping the connected pilot");
         var native = new TrafficContact(new(true, 7), "Same pilot", "A321", new(52, 4, 10000), now, "Aircraft");
         var map = native with { Id = new(false, 7), Name = "" };
         var labels = new[] { new NameplateContact("hud-1", "SAME PILOT", "A321", "", "4 NM", "10000 ft"),

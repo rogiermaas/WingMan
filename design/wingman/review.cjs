@@ -79,8 +79,27 @@ async function main() {
         const run=expression=>evaluate('(()=>{'+expression+';return true})()');
         const click=id=>run("$('"+id+"').click()");
         const input=(id,value)=>run("var el=$('"+id+"');el.value='"+value+"';el.dispatchEvent(new Event('input'));el.dispatchEvent(new Event('change'))");
+        async function checkPin(theme,compact){
+            await call('Emulation.setDeviceMetricsOverride',{width:compact?542:970,height:compact?260:660,deviceScaleFactor:1,mobile:false});
+            if(compact)await click('compact');
+            const state=()=>evaluate(`(()=>{
+                const button=$('pin'),icon=getComputedStyle(button.querySelector('svg'));
+                return {pressed:button.getAttribute('aria-pressed'),tilted:icon.transform!=='none',
+                  filled:icon.fill===icon.color,width:button.offsetWidth};
+            })()`);
+            const off=await state();
+            assert.ok(off.pressed==='false'&&off.tilted&&!off.filled);
+            await click('pin');
+            assert.deepEqual(await state(),{pressed:'true',tilted:false,filled:true,width:off.width});
+            await capture('pinned-'+theme+(compact?'-compact':''),compact?542:970,compact?260:660);
+            await click('pin');
+            assert.deepEqual(await state(),off);
+            if(compact)await click('compact');
+        }
         await input('theme','light');await capture('',970,602);
+        await checkPin('light',false);await checkPin('light',true);
         await input('theme','dark');await capture('dark',970,602);
+        await checkPin('dark',false);await checkPin('dark',true);
         await click('more');await capture('expanded',970,795);
         await click('readHelp');assert.match(await evaluate("$('body').textContent"),/You fly.*250 knots.*270°/);await capture('read-only',970,850);await click('close');
         const snapshot=()=>evaluate("JSON.stringify([$('target-name').textContent,$('side').value,$('height').value,$('behind').value,$('theme').value,mode])");
@@ -123,6 +142,21 @@ async function main() {
             assert.equal(await evaluate("yes('autoVs')"),vs);
             await click('close');await click('samplesInfo');
             assert.equal(await evaluate("$('dialogTitle').textContent"),await evaluate("Languages.translate('Position smoothing')"));
+            const body=await evaluate("$('body').innerText");
+            for(const line of ['Position · requested / used','Speed check','GS from positions','Speed source','WingMan GS']){
+                const expected=await evaluate('Languages.translate('+JSON.stringify(line)+')');
+                if(code!=='en')assert.notEqual(expected,line);
+                assert.ok(body.includes(expected),code+' missing '+expected);
+            }
+            if(code==='nl'){
+                assert.ok(body.includes('Grondsnelheid via WingMan'));
+                assert.equal(await evaluate("Languages.translate('Commands stopped. Speed disagreement.')"),'Opdrachten gestopt. Snelheden wijken af.');
+                assert.equal(await evaluate("Languages.translate('Help · Dev mode · auto-send')"),'Hulp · Dev-modus · auto-verzenden');
+            }
+            await capture('smoothing-'+code,922,890);
+            assert.ok(await evaluate("[...document.querySelectorAll('#body .pair')].every(e=>e.clientHeight<35)"),code+' smoothing row wrapped');
+            const buttons=await evaluate("['minimize','closeWindow'].map(id=>$(id).getAttribute('aria-label'))");
+            assert.deepEqual(buttons,{en:['Minimize','Close WingMan'],nl:['Minimaliseren','WingMan sluiten'],de:['Minimieren','WingMan schließen'],fr:['Réduire','Fermer WingMan']}[code]);
             await click('close');await click('showTips');
             await input('side',1);await input('side',0);
             assert.equal(await evaluate("localStorage.getItem('WingMan.preview.showTips')"),'0');
@@ -145,6 +179,14 @@ async function main() {
             if(code==='nl')await capture('read-only-nl',970,870);
             await click('close');
             await capture(code,922,890);
+            const presence=await evaluate(`(()=>{
+                const row=document.querySelector('[data-symbol=user]'),liveRow=document.querySelector('[data-index="0"]');
+                const offset=(node,selector)=>node.querySelector(selector).getBoundingClientRect().top-node.getBoundingClientRect().top;
+                return {model:row.querySelector('small').textContent,range:row.querySelector('span:last-child b').textContent,
+                  state:row.querySelector('span:last-child small').textContent,
+                  aligned:['b','span:last-child small'].every(sel=>offset(row,sel)===offset(liveRow,sel))};
+            })()`);
+            assert.deepEqual(presence,{model:'',range:'',state:'WingMan · '+{en:'In app',nl:'In app',de:'In App',fr:'En ligne'}[code],aligned:true});
             await checkLatency(code,'expanded');
             await capture(code+'-narrow',640,990);
             await run("advanced(false)");
@@ -198,7 +240,9 @@ async function main() {
         await input('scene','join');
         await capture('phone',390,1000);
         await click('more');await click('follow');await click('compact');await capture('compact',560,240);await click('compact');
-        await run("previewUpdate()");await capture('update',970,602);await click('skip');
+        await run("previewUpdate()");await capture('update',970,602);
+        assert.equal(await evaluate("$('updateText').textContent"),await evaluate("demoRelease+' · Update in'"));
+        await click('skip');
         await run("previewUpdate()");assert.equal(await evaluate("$('install').hidden"),false);
         await click('install');assert.equal(await evaluate("$('updateActions').hidden"),true);
         await input('scene','join');
@@ -215,7 +259,28 @@ async function main() {
         await input('scene','orbit');await capture('orbit',970,602);
         await input('scene','lost');await capture('lost',640,600);
         await input('scene','join');
+        for(const button of ['minimize','closeWindow']){
+            await click(button);
+            assert.ok(await evaluate("$('app').hidden&&!$('restorePreview').hidden"));
+            await click('restorePreview');
+            assert.ok(await evaluate("!$('app').hidden&&$('restorePreview').hidden"));
+        }
         if(verify) await verifyControls({evaluate,run,input,click,capture});
+        // Recreate the WebView's edge-to-edge surface at short and narrow sizes.
+        await run("document.body.classList.add('native','ready');$('pilot').textContent='Pilot with a very long name';$('unread').hidden=false;$('unread').textContent='99';advanced(true)");
+        for(const code of ['nl','de','fr','en']){
+            await run("Languages.select('"+code+"')");
+            for(const width of [922,851,640,510,491,441,390]){
+                await call('Emulation.setDeviceMetricsOverride',{width,height:300,deviceScaleFactor:1,mobile:false});
+                await run("compactView("+ (width<=510) +");window.scrollTo(0,document.body.scrollHeight)");
+                const header=await evaluate(`(()=>{
+                    const el=document.querySelector('header'),close=$('closeWindow').getBoundingClientRect();
+                    return {y:el.getBoundingClientRect().top,visible:close.right<=innerWidth+1&&close.width>=32,
+                      drag:getComputedStyle(el).webkitAppRegion,close:getComputedStyle($('closeWindow')).webkitAppRegion};
+                })()`);
+                assert.deepEqual(header,{y:0,visible:true,drag:'drag',close:'no-drag'},code+' window controls at '+width+'px');
+            }
+        }
         await input('theme','system');
         for(const value of ['light','dark','light']){
             await call('Emulation.setEmulatedMedia',{features:[{name:'prefers-color-scheme',value}]});
@@ -278,8 +343,11 @@ async function verifyControls({evaluate,run,input,click,capture}) {
         await click('follow');
     }
     await pick(5);assert.equal(await read('eta'),'—');assert.ok(await evaluate("$('follow').disabled"));
-    await run("document.querySelector('[data-filter=wingman]').click()");assert.equal(await read('count'),'4');
-    await run("document.querySelector('[data-filter=live]').click()");assert.equal(await read('count'),'5');
+    await pick(6);assert.ok(await evaluate("$('follow').disabled && !$('favorite').hidden"));
+    assert.equal(await read('target-detail'),'WingMan · In app');
+    assert.equal(await read('distance'),'—');
+    await run("document.querySelector('[data-filter=wingman]').click()");assert.equal(await read('count'),'5');
+    await run("document.querySelector('[data-filter=live]').click()");assert.equal(await read('count'),'6');
     await click('more');await input('scene','stable');assert.equal(await read('eta'),'00:00');
     assert.equal(await read('trendRate'),'Steady range');
     await input('scene','ahead');assert.equal(await read('eta'),'—');assert.equal(await read('phase'),'Ahead hold');
@@ -302,7 +370,7 @@ async function verifyControls({evaluate,run,input,click,capture}) {
     await click('toggleList');await capture('focus',740,610);
     await click('toggleList');await click('sharing');assert.ok(await evaluate("$('followers').hidden"));
     await click('sharing');await click('more');await click('autoUpdate');await run('previewUpdate()');
-    assert.ok(await evaluate("$('countdown').hidden"));await click('install');assert.equal(await read('version'),'v1.1.13');
+    assert.ok(await evaluate("$('countdown').hidden"));await click('install');assert.equal(await read('version'),await evaluate('demoRelease'));
     await input('theme','system');assert.equal(await evaluate('document.documentElement.dataset.tone=== (system.matches?"dark":"light")'),true);
     console.log('Passed preview interaction and alignment checks');
 }

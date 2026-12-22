@@ -160,9 +160,12 @@ internal sealed partial class MainForm
         }
         foreach (var (suffix, script) in new (string, string)[]{
             ("","document.querySelector('.target-row')?.click();$('behind').value=0.1;saveOptions()"),
-            ("-settings","$('theme').value='dark';$('theme').onchange();$('more').click();$('height').value=51;$('side').value=-30;$('observeOnly').click()"),
+            ("-pinned","if(!live.pin)$('pin').click()"),
+            ("-presence","if(live.pin)$('pin').click();document.querySelector('[data-key=\"demo:app\"]')?.click()"),
+            ("-settings","document.querySelector('[data-key=\"demo:relay\"]')?.click();$('theme').value='dark';$('theme').onchange();$('more').click();$('height').value=51;$('side').value=-30;$('observeOnly').click()"),
             ("-language","$('language').click()"),
             ("-nl","document.querySelector('[data-lang=nl]').click();$('readHelp').click()"),
+            ("-smoothing-nl","$('close').click();$('samplesInfo').click()"),
             ("-de","$('close').click();$('language').click();document.querySelector('[data-lang=de]').click()"),
             ("-fr","$('language').click();document.querySelector('[data-lang=fr]').click();$('help').click()"),
             ("-diagnostics","$('close').click();$('language').click();document.querySelector('[data-lang=en]').click();if(!$('dev').checked)$('dev').click();$('devHelp').click()"),
@@ -176,6 +179,13 @@ internal sealed partial class MainForm
         {
             await web.ExecuteScriptAsync(script);
             await Task.Delay(350);
+            if (suffix is "-pinned" or "-presence")
+            {
+                bool pinned = suffix == "-pinned";
+                var shown = await web.ExecuteScriptAsync("$('pin').getAttribute('aria-pressed')==='true'");
+                if (WindowPinning.IsTopmost(Handle) != pinned || (shown == "true") != pinned)
+                    throw new InvalidOperationException("Pin indicator and Windows topmost state disagree");
+            }
             var state = await web.ExecuteScriptAsync("JSON.stringify([document.body.className,live?.selectedKey,live?.theme,live?.language,document.documentElement.lang,document.body.scrollWidth,innerWidth])");
             log.Write("preview_result", new { suffix, state, height = vertical.Feet, side = lateral.Feet, observeOnly });
             using var stream = File.Create(Path.Combine(Path.GetDirectoryName(path) ?? ".", Path.GetFileNameWithoutExtension(path) + suffix + ".png"));
@@ -202,6 +212,7 @@ internal sealed partial class MainForm
         void BasicControls()
         {
             desktopReady = false; installAt = null;
+            UpdateStyles();
             if (desktop != null) desktop.Visible = false;
             legacy.Visible = footer.Visible = true;
             // These are not visible or editable on the fallback form.
@@ -222,6 +233,7 @@ internal sealed partial class MainForm
             await desktop.EnsureCoreWebView2Async();
             if (closing || IsDisposed) return;
             var web = desktop.CoreWebView2;
+            web.Settings.IsNonClientRegionSupportEnabled = true;
             web.Settings.AreHostObjectsAllowed = false; web.Settings.AreDevToolsEnabled = false;
             web.Settings.AreDefaultContextMenusEnabled = false; web.Settings.IsStatusBarEnabled = false;
             web.Settings.AreBrowserAcceleratorKeysEnabled = false; web.Settings.IsZoomControlEnabled = false;
@@ -243,7 +255,11 @@ internal sealed partial class MainForm
                     var command = msg.GetProperty("action").GetString();
                     if (command == "ready" && !desktopReady)
                     {
-                        desktopReady = true; legacy.Visible = footer.Visible = compactPanel.Visible = false;
+                        systemDark = msg.GetProperty("value").ValueKind == JsonValueKind.True;
+                        ApplyTitleBarTheme();
+                        desktopReady = true;
+                        UpdateStyles();
+                        legacy.Visible = footer.Visible = compactPanel.Visible = false;
                         var scale = DeviceDpi / 96d;
                         var work = Screen.FromControl(this).WorkingArea;
                         int preferredWidth = Math.Clamp(savedWindow?.NormalWidth ?? 922, 640, 4096);
@@ -276,6 +292,8 @@ internal sealed partial class MainForm
 
     private void DesktopAction(string? action, JsonElement value)
     {
+        if (action == "minimize") { WindowState = FormWindowState.Minimized; return; }
+        if (action == "closeWindow") { BeginInvoke(Close); return; }
         if (action == "size")
         {
             bool small = value.GetProperty("compact").GetBoolean();
@@ -317,7 +335,19 @@ internal sealed partial class MainForm
             UserPreferences.Put("Language", language);
             return;
         }
-        if (action == "theme") { appearance = value.GetString() switch { "dark" => "dark", "light" => "light", _ => "system" }; SaveFlightOptions(); return; }
+        if (action == "systemDark")
+        {
+            systemDark = value.GetBoolean();
+            ApplyTitleBarTheme();
+            return;
+        }
+        if (action == "theme")
+        {
+            appearance = value.GetString() switch { "dark" => "dark", "light" => "light", _ => "system" };
+            ApplyTitleBarTheme();
+            SaveFlightOptions();
+            return;
+        }
         if (action == "pin") { keepOnTop.Checked = value.GetBoolean(); return; }
         if (Program.DemoMode && action is not ("select" or "settings" or "filter")) return;
         switch (action)
@@ -407,6 +437,8 @@ internal sealed partial class MainForm
         var name = row?.Name ?? (Busy ? sim.Focus.Name : "Select a lead");
         var type = row?.Model ?? "";
         var src = row?.WingMan == true ? "WingMan" : "MSFS";
+        if (row?.AppOnly == true && !Busy)
+            return new { name, type, src, label = true, appOnly = true };
         if (Program.DemoMode && row?.Key == "demo:relay")
             return new { name, type, src, track = 32, gs = 285, f = -1944, r = -365, z = -120, vf = 30, vr = 8, vs = 650, leadVs = 350, agl = 8300, rate = 1 };
         var focus = sim.Focus;
@@ -488,7 +520,7 @@ internal sealed partial class MainForm
         var row = selectedKey == null ? null : nearbyRows.GetValueOrDefault(selectedKey);
         var phase = follower.WaitingForTelemetry ? "waiting" : follower.Active ? "active" : observeOnly && Busy ? "observing" : Busy ? "pending" : "idle";
         var why = Busy ? (followSelectedAt != null ? preparing ?? follower.BlockReason(now) ?? "Checking flight modes" : follower.Status) :
-            settingsError ?? (sim.Paused ? "Simulation paused" : sim.Flight?.SimRate != 1 && sim.Connected ? "Set simulation rate to 1×" : sim.Flight?.OnGround != 0 && sim.Connected ? "Take off and climb to 500 ft AGL" :
+            settingsError ?? (row?.AppOnly == true ? "Connected to WingMan. No live position available." : sim.Paused ? "Simulation paused" : sim.Flight?.SimRate != 1 && sim.Connected ? "Set simulation rate to 1×" : sim.Flight?.OnGround != 0 && sim.Connected ? "Take off and climb to 500 ft AGL" :
             sim.Flight?.AboveGround < 500 ? "Climb to 500 ft AGL" : !sim.Connected ? "Waiting for MSFS" : row?.CanFollow == true ? "Preview · No commands sent" : "Select a live aircraft");
         var cap = sim.Flight is { Valid: true } flight && sim.Own is { } ownData && double.IsFinite(ownData.IndicatedSpeedKnots)
             ? AircraftSpeedLimits.Ceiling(s, flight, Math.Clamp(ownData.IndicatedSpeedKnots / GuidanceController.Cas(flight.Mach, flight.AmbientPressure), .8, 1.2))
@@ -609,10 +641,11 @@ internal sealed partial class MainForm
                     r.Distance,
                     r.Status,
                     r.WingMan,
+                    r.AppOnly,
                     r.Track,
                     r.CanFollow,
                     star = id == null ? (bool?)null : favorites.Contains(id),
-                    range = r.Position != null && sim.Own != null ? r.Position.DistanceNm(sim.Own.Position) : (double?)null
+                    range = r.Position != null && sim.Connected && sim.Own is { } current && now - current.ReceivedAt <= TimeSpan.FromSeconds(2) ? r.Position.DistanceNm(current.Position) : (double?)null
                 };
             })
         };

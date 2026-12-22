@@ -80,6 +80,7 @@ internal sealed partial class MainForm : Form
         using (var iconData = typeof(MainForm).Assembly.GetManifestResourceStream("wingman-icon.ico"))
             Icon = iconData == null ? Icon.ExtractAssociatedIcon(Environment.ProcessPath!) : new Icon(iconData);
         Text = Program.DemoMode ? "WingMan preview" : "WingMan";
+        MaximizeBox = false;
         ClientSize = new(600, 640); MinimumSize = new(600, 580);
         Font = new("Segoe UI", 10); StartPosition = FormStartPosition.CenterScreen; KeyPreview = true;
         pages.DrawMode = TabDrawMode.OwnerDrawFixed;
@@ -163,7 +164,7 @@ internal sealed partial class MainForm : Form
         resumeTelemetry.CheckedChanged += (_, _) => { sim.Follower.ResumeWhenTelemetryReturns = resumeTelemetry.Checked; SaveSettings(); RefreshUi(); };
         WindowPinning.Apply(this, keepOnTop.Checked);
         keepOnTop.CheckedChanged += (_, _) => { WindowPinning.Apply(this, keepOnTop.Checked); SaveSettings(); };
-        HandleCreated += (_, _) => WindowPinning.Apply(this, keepOnTop.Checked);
+        HandleCreated += (_, _) => { WindowPinning.Apply(this, keepOnTop.Checked); ApplyTitleBarTheme(); };
         foreach (var control in new[] { behind, minIas, maxIas, maxMach, maxVs, smoothing, circleHeight }) control.ValueChanged += (_, _) =>
         {
             if (!settingsLoading && (control == minIas || control == maxIas)) speedLimitsVersion = AircraftSpeedLimits.Version;
@@ -220,6 +221,7 @@ internal sealed partial class MainForm : Form
         };
         Shown += (_, _) =>
         {
+            ApplyTitleBarTheme();
             _ = OpenDesktop(layout);
             WindowPinning.Apply(this, keepOnTop.Checked);
             timer.Start(); if (!Program.DemoMode) { TryConnectSimulator(DateTimeOffset.UtcNow); StartSavedRelay(); }

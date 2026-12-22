@@ -126,7 +126,7 @@ internal static class NetworkTests
         var until = DateTimeOffset.UtcNow.AddSeconds(15); var joined = false; var configured = false; long sequence = 0; int received = 0; double maxAge = 0;
         var next = DateTimeOffset.MinValue; var began = DateTimeOffset.UtcNow;
         string? reportKey = null;
-        bool diagnosticParts = false;
+        bool diagnosticParts = false, presence = false;
         try
         {
             while (DateTimeOffset.UtcNow < until && received < 20)
@@ -136,6 +136,12 @@ internal static class NetworkTests
                 follower.Drain((m, at) =>
                 {
                     var type = m.GetProperty("type").GetString();
+                    if (type == "roster" && !presence)
+                    {
+                        var roster = m.GetProperty("members").Deserialize<RelayMember[]>(RelayClient.Json)!;
+                        presence = NearbyAircraft.Build(roster, tracks, [], [], null, DateTimeOffset.UtcNow, followerId, "", true, false)
+                            .Any(r => r.RelayId == leadId && r.Name == "Lead test" && r.AppOnly && !r.CanFollow);
+                    }
                     if (type == "welcome" && m.TryGetProperty("reportKey", out var key)) reportKey = key.GetString();
                     if (type == "welcome" && m.TryGetProperty("diagnosticParts", out var capability)) diagnosticParts = capability.GetBoolean();
                     if (type == "error") throw new Exception(m.ToString());
@@ -148,9 +154,9 @@ internal static class NetworkTests
                         maxAge = Math.Max(maxAge, (DateTimeOffset.UtcNow - time).TotalMilliseconds); received++;
                     }
                 });
-                if (follower.Connected && !configured) { follower.Send(new { type = "configure", share = false, lead = leadId }); configured = true; }
+                if (presence && follower.Connected && !configured) { follower.Send(new { type = "configure", share = false, lead = leadId }); configured = true; }
                 var now = DateTimeOffset.UtcNow;
-                if (lead.Connected && follower.ClockReady && now >= next)
+                if (presence && lead.Connected && follower.ClockReady && now >= next)
                 {
                     next = now.AddMilliseconds(100); var p = FormationGeometry.Offset(new(52, 5, 10000), 0, 250 * (now - began).TotalSeconds / 3600, 0);
                     lead.Publish(new RelayTelemetry(++sequence, now.ToUnixTimeMilliseconds(), 0, p.Latitude, p.Longitude, 10000, 250, 90, 95, 0, "787", false, false, 1), true);
@@ -189,8 +195,8 @@ internal static class NetworkTests
                 localReport = report.Count == 0 && report.Events == 0;
                 if (!localReport) throw new IOException("Sent local test report retained");
             }
-            log.Write("relay_integration_summary", new { passed = received == 20, publicDiscovery, received, maxAge, follower.RoundTripMs, localReport, diagnosticParts });
-            return received == 20 ? 0 : 2;
+            log.Write("relay_integration_summary", new { passed = presence && received == 20, presence, publicDiscovery, received, maxAge, follower.RoundTripMs, localReport, diagnosticParts });
+            return presence && received == 20 ? 0 : 2;
         }
         finally { await lead.StopAsync(); await follower.StopAsync(); }
     }

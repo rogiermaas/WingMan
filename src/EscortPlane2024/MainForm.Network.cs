@@ -106,6 +106,10 @@ internal sealed partial class MainForm
     private void BeginRelayFollow(string id, UpdateResume? restart = null)
     {
         if (id == networkOptions.Id || !relay.Connected || !members.TryGetValue(id, out var m) || !m.Share || !m.Online) return;
+        // A position may have disappeared since the last list refresh.
+        // An update handoff has its own waiting and identity checks.
+        if (restart == null && (relayTracks.Get(id) is not { } track ||
+            (DateTimeOffset.UtcNow - track.At).TotalSeconds is < -.25 or > 2)) return;
         preparation.Reset(); pinnedPilot = m.PilotId; selectedKey = "relay:"+id;
         resumeAfterUpdate = restart;
         sim.Follower.Stop("Preparing formation follow"); relayLead = id; confirmedLead = "";
