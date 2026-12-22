@@ -52,6 +52,43 @@ func testSample(seq int64) *telemetry {
 	return &telemetry{Sequence: seq, SampleTimeMs: time.Now().UnixMilli(), Latitude: 52, Longitude: 5, AltitudeFeet: 10000, GroundSpeedKnots: 250, GroundTrackDegrees: 90, HeadingDegrees: 95, Model: "787", SimRate: 1}
 }
 
+func TestFollowerRangeUsesObserverPositionWithoutBroadcastingIt(t *testing.T) {
+	h := newHub(t.TempDir())
+	lead := &peer{id: "lead", room: "PUBLIC", send: make(chan any, 4)}
+	follower := &peer{id: "follower", room: "PUBLIC", send: make(chan any, 4)}
+	bystander := &peer{id: "other", room: "PUBLIC", send: make(chan any, 4)}
+	r := &room{members: map[string]*member{
+		lead.id:      {ID: lead.id, Online: true, Share: true, peer: lead},
+		follower.id:  {ID: follower.id, Online: true, Lead: lead.id, peer: follower},
+		bystander.id: {ID: bystander.id, Online: true, peer: bystander},
+	}}
+	h.rooms[lead.room] = r
+	observed := testSample(1)
+	observed.Latitude += 1.0 / 60
+	if err := h.positionSample(follower, observed, true); err != nil {
+		t.Fatal(err)
+	}
+	if len(lead.send) != 0 || len(bystander.send) != 0 {
+		t.Fatal("Observer aircraft coordinates were broadcast")
+	}
+	if err := h.sample(lead, testSample(1)); err != nil {
+		t.Fatal(err)
+	}
+	if len(lead.send) != 1 || len(bystander.send) != 0 {
+		t.Fatal("Follower distance was not sent only to its own lead")
+	}
+	packet := (<-lead.send).(map[string]any)
+	ranges := packet["ranges"].([]followerRange)
+	if packet["type"] != "follower_ranges" || len(ranges) != 1 ||
+		ranges[0].ID != follower.id || ranges[0].DistanceNM != 1 {
+		t.Fatalf("Unexpected follower distance: %+v", packet)
+	}
+	h.sendFollowerRanges(r, lead, time.Now().Add(4*time.Second))
+	if len(lead.send) != 0 {
+		t.Fatal("Stale observer position was used for follower distance")
+	}
+}
+
 func TestFormationAndIsolation(t *testing.T) {
 	h := newHub(t.TempDir())
 	s := httptest.NewServer(h.routes())

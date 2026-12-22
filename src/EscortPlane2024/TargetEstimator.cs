@@ -7,6 +7,18 @@ internal sealed class TargetEstimator(string targetName)
     private readonly List<CoherentAircraft> history = [];
     private readonly List<CoherentAircraft> recovery = [];
     public int SampleLimit { get; set; } = 10;
+    public RouteTrail Trail { get; } = new();
+    public Position? ReferencePosition { get; set; }
+    public int SamplesUsed => history.Count;
+    public double SpanSeconds => history.Count < 2 ? 0 : (history[^1].SourceTime-history[0].SourceTime).TotalSeconds;
+    private readonly AdaptiveWindow window = new();
+    private readonly List<CoherentAircraft> speedWindow = [];
+    public bool Turning { get; private set; }
+    public double? CheckedSpeed { get; private set; }
+    private void ClearHistory()
+    {
+        history.Clear(); Trail.Clear(); window.Reset(); speedWindow.Clear(); CheckedSpeed = null; Turning = false;
+    }
     public bool FastTelemetry { get; set; }
     // Only the lead's own SimConnect telemetry is authoritative. The legacy
     // multiplayer map has reported on-ground=true for aircraft in flight.
@@ -36,9 +48,10 @@ internal sealed class TargetEstimator(string targetName)
         {
             var dt = (sample.SourceTime - previous.SourceTime).TotalSeconds;
             if (dt <= 0) return Reject("non-increasing timestamp");
+            if (dt > 2) Trail.Clear();
             if (dt > 5)
             {
-                history.Clear(); GroundSpeedKnots = null; GroundTrackDegrees = null; VerticalSpeedFpm = null; SmoothedPosition = null;
+                ClearHistory(); GroundSpeedKnots = null; GroundTrackDegrees = null; VerticalSpeedFpm = null; SmoothedPosition = null;
             }
             else if (new Position(previous.Latitude, previous.Longitude, 0).DistanceNm(new(sample.Latitude, sample.Longitude, 0)) * 3600 / dt > 1500)
                 return RejectMotion("implausible horizontal jump", sample);
@@ -61,16 +74,25 @@ internal sealed class TargetEstimator(string targetName)
         {
             // Never mix a landing rollout or takeoff with the previous phase's
             // regression. Absolute jump checks above still apply across phases.
-            history.Clear(); GroundSpeedKnots = null; GroundTrackDegrees = null;
+            ClearHistory(); GroundSpeedKnots = null; GroundTrackDegrees = null;
             VerticalSpeedFpm = null; SmoothedPosition = null;
         }
         TargetId ??= sample.TrafficId;
         recovery.Clear(); LastIssue = null; LastIssueAt = null;
         Latest = sample; AcceptedSamples++;
+        if (!TrustedGroundStatus || !sample.IsOnGround) Trail.Add(sample);
         history.Add(sample);
         history.RemoveAll(p => sample.SourceTime - p.SourceTime > TimeSpan.FromSeconds(35));
-        while (history.Count > Math.Clamp(SampleLimit, 3, 30)) history.RemoveAt(0);
-        ShortenWindowDuringTurn();
+        var limit = ReferencePosition is { IsValid: true } own
+            ? window.Samples(own.DistanceNm(new(sample.Latitude, sample.Longitude, 0))) : Math.Clamp(SampleLimit, 3, 30);
+        while (history.Count > limit || ReferencePosition != null && history.Count > 3 && SpanSeconds > 1.1) history.RemoveAt(0);
+        speedWindow.Add(sample);
+        while (speedWindow.Count > 12 || speedWindow.Count > 3 && (sample.SourceTime-speedWindow[0].SourceTime).TotalSeconds > 1.1)
+            speedWindow.RemoveAt(0);
+        Turning = IsTurning(speedWindow.Count >= 5 ? speedWindow : history);
+        if (Turning && history.Count > 5) history.RemoveRange(0, history.Count - 5);
+        if (Turning && speedWindow.Count > 5) speedWindow.RemoveRange(0, speedWindow.Count - 5);
+        CheckedSpeed = IndependentSpeed();
         Estimate();
         UpdateGroundOrbitTarget(sample);
         return null;
@@ -80,9 +102,23 @@ internal sealed class TargetEstimator(string targetName)
         if (TrustedGroundStatus && sample.IsOnGround) GroundOrbitTarget = sample;
         else if (!TrustedGroundStatus || (GroundSpeedKnots is > 40 && GroundTrackDegrees != null)) GroundOrbitTarget = null;
     }
-    private void ShortenWindowDuringTurn()
+    private double? IndependentSpeed()
     {
-        if (history.Count <= 5) return;
+        if (speedWindow.Count < 3) return null;
+        var origin = speedWindow[0];
+        var mean = speedWindow.Average(s => (s.SourceTime - origin.SourceTime).TotalSeconds);
+        double nn=0, ee=0, tt=0;
+        foreach (var sample in speedWindow)
+        {
+            double dt=(sample.SourceTime-origin.SourceTime).TotalSeconds - mean;
+            var (n,e)=Displacement(origin.Latitude,origin.Longitude,sample.Latitude,sample.Longitude);
+            nn+=dt*n; ee+=dt*e; tt+=dt*dt;
+        }
+        return tt > .001 ? Math.Sqrt(nn*nn+ee*ee)/tt*3600/1852 : null;
+    }
+    private static bool IsTurning(List<CoherentAircraft> history)
+    {
+        if (history.Count < 5) return false;
         // Three consecutive course changes in the same direction indicate a turn.
         // Discard the old straight leg so a long jitter filter cannot delay a waypoint
         // turn for half its window. Alternating coordinate jitter does not qualify.
@@ -92,12 +128,12 @@ internal sealed class TargetEstimator(string targetName)
         {
             var a = recent[i-1]; var b = recent[i];
             var (n, e) = Displacement(a.Latitude, a.Longitude, b.Latitude, b.Longitude);
-            if (Math.Sqrt(n*n + e*e) < 4) return;
+            if (Math.Sqrt(n*n + e*e) < 4) return false;
             courses.Add(Math.Atan2(e, n) * 180 / Math.PI);
         }
-        var turns = courses.Zip(courses.Skip(1), (a, b) => FormationGeometry.Angle(b-a)).ToArray();
-        if (turns.All(t => t is > 0.4 and < 10) || turns.All(t => t is < -0.4 and > -10))
-            history.RemoveRange(0, history.Count - 5);
+        var turns = Enumerable.Range(1,3).Select(i => FormationGeometry.Angle(courses[i]-courses[i-1])
+            * 2 / (recent[i+1].SourceTime-recent[i-1].SourceTime).TotalSeconds).ToArray();
+        return turns.All(t => t is > .4 and < 10) || turns.All(t => t is < -.4 and > -10);
     }
     private string Reject(string reason) { RejectedSamples++; return reason; }
     private string? RejectMotion(string reason, CoherentAircraft sample)
@@ -121,7 +157,7 @@ internal sealed class TargetEstimator(string targetName)
                 && courses.All(c => Math.Abs(FormationGeometry.Angle(c-courses[0])) < 15))
             {
                 // A persistent server correction needs a fresh local trajectory, never a velocity across the jump.
-                history.Clear(); history.AddRange(recovery); recovery.Clear();
+                ClearHistory(); history.AddRange(recovery); recovery.Clear();
                 Latest = sample; AcceptedSamples++; Estimate(); UpdateGroundOrbitTarget(sample); LastIssue = null; LastIssueAt = null;
                 return null;
             }
@@ -130,7 +166,7 @@ internal sealed class TargetEstimator(string targetName)
     }
     private void Estimate()
     {
-        var shortWindow = SampleLimit == 3;
+        var shortWindow = ReferencePosition != null ? history.Count <= 3 || !FastTelemetry : SampleLimit == 3;
         var minimumSamples = shortWindow ? 3 : 4;
         var minimumSpan = FastTelemetry ? (shortWindow ? 0.15 : 0.25) : (shortWindow ? 0.35 : 3);
         if (history.Count < minimumSamples || (history[^1].SourceTime - history[0].SourceTime).TotalSeconds < minimumSpan)
@@ -177,7 +213,7 @@ internal sealed class TargetEstimator(string targetName)
     }
     public void Reset()
     {
-        history.Clear(); TargetId = null; MatchById = false; Latest = null; GroundSpeedKnots = null; GroundTrackDegrees = null;
+        ClearHistory(); TargetId = null; MatchById = false; Latest = null; GroundSpeedKnots = null; GroundTrackDegrees = null;
         VerticalSpeedFpm = null; SmoothedPosition = null; GroundOrbitTarget = null; recovery.Clear(); LastIssue = null; LastIssueAt = null;
         AcceptedSamples = 0; RejectedSamples = 0;
     }

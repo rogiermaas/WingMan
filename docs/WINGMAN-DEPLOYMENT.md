@@ -20,7 +20,7 @@ useradd --system --home-dir /opt/wingman --shell /sbin/nologin wingman
 install -d -m 0755 /opt/wingman /opt/wingman/releases /var/www/wingman
 install -m 0755 wingman-relay /opt/wingman/wingman-relay
 cp releases/* /opt/wingman/releases/
-cp web/* /var/www/wingman/
+cp -R web/. /var/www/wingman/
 install -m 0644 wingman.service /etc/systemd/system/wingman.service
 systemctl daemon-reload
 systemctl enable --now wingman
@@ -48,7 +48,7 @@ Test with two Windows clients: enter names, let both clients connect automatical
 
 ## Publish an update
 
-Run `build-wingman.ps1 -Version 1.1.1` on the Windows development PC. It rebuilds the app/MSI and signs the update using the existing publisher key. Upload the **versioned ZIP first**, then atomically replace `latest.json` in `/opt/wingman/releases/`. Replace `/var/www/wingman/WingMan.msi` last. Do not change the embedded public key between releases.
+Run `build-wingman.ps1 -Version 1.1.10` with the new release number on the Windows development PC. It rebuilds the app/MSI and signs the update using the existing publisher key. Upload the **versioned ZIP first**, update the installer and matching source in the public directory, then atomically replace `latest.json` in `/opt/wingman/releases/`. The public server bundle contains only the release selected by the manifest. Keep backups private. Do not change the embedded public key between releases.
 
 The private key is stored outside this workspace at `%LOCALAPPDATA%\WingManPublisher\update-private.pem`. Back it up privately. Never put it on the web server. The relay cannot create trusted updates without it. The build intentionally refuses to overwrite a versioned ZIP; use a new version for changed builds.
 
@@ -83,3 +83,41 @@ To offer the same runtime independently of an app release, upload the `msfs2024-
 
 Apache reference: https://httpd.apache.org/docs/2.4/mod/mod_proxy_wstunnel.html
 SDK gamertag limitation: https://devsupport.flightsimulator.com/t/is-there-a-way-to-obtain-xbox-gamertag-via-simconnect-wasm/11860
+
+## Optional diagnostics
+
+The updated service unit creates a private systemd state directory below /var/lib/wingman. Use the -reports flag to enable POST /v1/diagnostics in this directory, outside the public web root. The existing /v1/ proxy covers this route. Keep Authorization headers out of logs and allow bodies up to 16 MiB. Omitting -reports disables the endpoint. Clients on an older relay can save locally instead.
+
+A live connection receives a one-use report key. Reports must be a single flight.json ZIP member or plain JSON. The relay validates schema 1 or 2, the application version and 1 to 7,200 numeric rows. It writes only the normalized JSON to private files. The directory has a 100 MiB budget. Expired files are purged at startup, on write and during the scheduled sweep. Reports are eligible after 14 days.
+
+Each row contains 24 columns in order.
+
+| Columns | Values |
+| --- | --- |
+| 1–5 | Elapsed seconds, simulation rate, paused flag, control state (0 off, 1 active, 2 waiting), guidance (0 other, 1 capture, 2 follow, 3 ahead hold, 4 orbit) |
+| 6–9 | Own GS and IAS in knots, own V/S in ft/min, throttle percent |
+| 10–12 | Along-track, cross-track and vertical error in feet |
+| 13–18 | Reported and derived lead GS in knots, sample count, window in seconds, rejected samples, RTT in ms |
+| 19–24 | Proposed and selected IAS, proposed and selected V/S, AP and stall flags |
+
+Missing numeric values use -99999. The server-issued pilot ID is separate from authentication and never appears in the report. It is stable for the same installation credentials and is optional on protocol 1. Clients hide the star if the relay does not provide this reference.
+
+### Schema 2 cockpit events
+
+Each numeric event starts with elapsed milliseconds, aircraft code and event type. Elapsed time is relative to the same start as the sample series. An unchanged panel is repeated after five seconds. Retention is limited to two hours, 90,000 events or 10 MiB of event JSON, whichever is reached first. An event records an observation or request, never proof that a particular physical control caused a change.
+
+Aircraft codes are 0 generic, 1 Boeing 787-10, 2 PMDG 737-800, 3 PMDG 737 NG3, 4 Fenix A321, 5 other Fenix, 6 iniBuilds, 7 other 787, 8 unidentified 737, 9 A321 without recognised vendor. No aircraft title or livery is transmitted in this report.
+
+| Type | Total columns | Values after the three-column header |
+| --- | --- | --- |
+| 1 | 15 | SimConnect selected IAS, Mach, heading, altitude, V/S, Mach mode, V/S mode, AP available, A/T arm, 787 arm, AP master, altitude lock |
+| 2 | 33 | Fenix FCU values in the exact order of AirbusPanel.FenixTrace in AircraftControls.cs. Includes raw display, power, dashes, AP/ATHR, encoders, button counters, altitude scale, managed indications, speed/Mach and HDG/VS–TRK/FPA switches |
+| 3 | 36 | PMDG speed, heading, altitude, V/S, speed blank, V/S blank, SDK model, pitch/roll/throttle control, then 23 MCP switch and annunciator bytes in SDK order, offsets 435 through 457 |
+| 4 | 11 | A/T active, heading lock, IAS hold, Mach hold, FD1, NAV1, approach, flight level change |
+| 5 | 21 | Indicated altitude, magnetic heading, Mach, TAS, AGL, on-ground flag, flaps, gear, barber pole IAS/Mach, proposed heading/altitude/Mach, settings mask, position/flight/selector ages in ms, paused flag |
+| 6 | 14 | Resolved IAS, Mach, heading, altitude, V/S, Mach mode, V/S mode, availability, A/T armed, AP master, altitude hold |
+| 7 | 9 | Sequence, axis, requested value, outcome, observed value, delay in ms |
+| 8 | 5 | Numeric SimConnect exception code and follower output flag |
+| 9 | 21 | iniBuilds panel values in AirbusPanel.Ini order in AircraftControls.cs |
+
+Settings bits from low to high are speed, heading, altitude, V/S, route, assist, adaptive smoothing and read only. Axes 1 to 8 mean IAS, Mach, heading, altitude, V/S, AP, A/T and vertical mode. Outcomes are 0 sent, 1 fresh matching readback, 2 timeout, 3 dispatch failure, 4 superseded. Feedback is resolved by the normal control adapter. The extra PMDG [ON_SET subscription](https://docs.flightsimulator.com/msfs2024/html/6_Programming_APIs/SimConnect/API_Reference/Structures_And_Enumerations/SIMCONNECT_CLIENT_DATA_PERIOD.htm) feeds diagnostics only. [Fenix community mappings](https://hubhop.mobiflight.com/aircraft/msfs/fenixsim/a320/autopilot/) are hypotheses for evaluating add-on versions. Zero can also mean an unavailable local variable.

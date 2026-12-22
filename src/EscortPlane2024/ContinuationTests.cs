@@ -41,7 +41,7 @@ internal static class ContinuationTests
             "Following minimum does not block height matching at a lower selected circle speed");
 
         session = new(now); session.Focus.TrustedGroundStatus = true;
-        var controller = new FollowerController(session, log) { Settings = new(), ResumeWhenTelemetryReturns = false };
+        var controller = new FollowerController(session, log) { Settings = new(HoldLast:true), ResumeWhenTelemetryReturns = false };
         controller.Engage(now); controller.Tick(now);
         var liveSlot = controller.Preview!.Slot; var lastTime = session.Focus.Latest!.SourceTime;
         session.Refresh(now.AddSeconds(30), 30, false); controller.Tick(now.AddSeconds(30));
@@ -58,7 +58,7 @@ internal static class ContinuationTests
         check(!controller.Active && !controller.UsingRememberedData, "Explicit Stop cancels remembered guidance");
 
         session = new(now); session.Focus.TrustedGroundStatus = true;
-        controller = new(session, log) { Settings = new(CircleBelowFeet: 1000, AboveNm: 0) };
+        controller = new(session, log) { Settings = new(CircleBelowFeet: 1000, AboveNm: 0, HoldLast:true) };
         check(controller.BlockReason(now)?.Contains("Lead height unavailable") == true,
             "Old clients without AGL cannot silently activate altitude-triggered circles");
         var guide = new GuidanceController();

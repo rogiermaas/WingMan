@@ -41,7 +41,7 @@ internal sealed partial class MainForm
                 relayLead, null, "Waiting for telemetry from the same WingMan pilot")];
         }
         if (Program.DemoMode && rows.Count == 0)
-            rows = [new("demo:relay", "WingMan pilot (demo)", "Boeing 787-10", "4.00 NM", "WingMan · Live", true, true, null, null, "Offline interface preview"),
+            rows = [new("demo:relay", "WingMan pilot (demo)", "Boeing 787-10", "0.33 NM", "WingMan · Live", true, true, null, null, "Offline interface preview"),
                 new("demo:local", "ID S421 (demo)", "Airbus A321", "2.30 NM", "MSFS · Live", false, true, null, null, "Offline interface preview"),
                 new("demo:label", "Visible pilot (demo)", "Airbus A320", "5.2 km", "MSFS · Name only", false, false, null, null, "Offline interface preview")];
         rows = rows.Where(aircraft => aircraft.VisibleWithMsfsFilter(multiplayerFilter.Value)).ToArray();
@@ -85,10 +85,10 @@ internal sealed partial class MainForm
             && (now - sample.SourceTime).TotalSeconds is >= -1 and <= 2;
         var lead = freshFocus ? focus.SmoothedPosition ?? new(focus.Latest!.Latitude, focus.Latest.Longitude, focus.Latest.RawAltitude / .3048)
             : selected?.Position;
-        var course = freshFocus ? focus.GroundTrackDegrees ?? selected?.Track : selected?.Track;
-        var ownPosition = sim.Own is { } ownData && now - ownData.ReceivedAt <= TimeSpan.FromSeconds(2) ? ownData.Position : null;
+        var ownData = sim.Own is { } sampleOwn && now - sampleOwn.ReceivedAt <= TimeSpan.FromSeconds(2) ? sampleOwn : null;
+        double? course = ownData is { GroundSpeedKnots: > 3 } ? ownData.TrueTrack : null;
         formationPosition.UpdatePosition(selected?.Name ?? (focus.Latest != null || sim.Follower.WaitingForTelemetry ? focus.Name : ""),
-            ownPosition, lead, course);
+            ownData?.Position, lead, course);
     }
 
     private NearbyAircraft? SelectedNearbyAircraft => pilots.SelectedItems.Count == 1

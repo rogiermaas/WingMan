@@ -6,7 +6,25 @@ internal sealed class FormationPositionControl : Control
 {
     private string leadName = "";
     private Position? own, lead;
-    private double? track;
+    private double? ownTrack;
+    private bool trackUp;
+    private readonly Button orientation = new() { Location = new(4, 1), Size = new(75, 20), FlatStyle = FlatStyle.Flat };
+    public event EventHandler? OrientationChanged;
+
+    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+    public bool TrackUp
+    {
+        get => trackUp;
+        set
+        {
+            trackUp = value;
+            orientation.Text = value ? "Track ↑" : "N ↑";
+            orientation.AccessibleName = value ? "Flight direction up. Click for north up." : "North up. Click for flight direction up.";
+            RefreshPositionText();
+        }
+    }
+
+    private bool UsingTrack => TrackUp && ownTrack is { } course && double.IsFinite(course);
 
     public FormationPositionControl()
     {
@@ -15,6 +33,13 @@ internal sealed class FormationPositionControl : Control
         BackColor = Color.FromArgb(21, 40, 55);
         ForeColor = Color.WhiteSmoke;
         AccessibleName = "Position relative to selected aircraft";
+        orientation.BackColor = BackColor;
+        orientation.ForeColor = Color.LightSkyBlue;
+        orientation.UseVisualStyleBackColor = false;
+        orientation.FlatAppearance.BorderColor = Color.FromArgb(84, 119, 137);
+        orientation.Click += (_, _) => { TrackUp = !TrackUp; OrientationChanged?.Invoke(this, EventArgs.Empty); };
+        Controls.Add(orientation);
+        TrackUp = false;
     }
 
     internal static (double Ahead, double Right) RelativePosition(Position origin, Position contact, double track)
@@ -24,10 +49,15 @@ internal sealed class FormationPositionControl : Control
         return (north * Math.Cos(course) + east * Math.Sin(course), east * Math.Cos(course) - north * Math.Sin(course));
     }
 
-    public void UpdatePosition(string name, Position? ownPosition, Position? leadPosition, double? leadTrack)
+    public void UpdatePosition(string name, Position? ownPosition, Position? leadPosition, double? ownGroundTrack)
     {
-        if (name == leadName && own == ownPosition && lead == leadPosition && track == leadTrack) return;
-        leadName = name; own = ownPosition; lead = leadPosition; track = leadTrack;
+        if (name == leadName && own == ownPosition && lead == leadPosition && ownTrack == ownGroundTrack) return;
+        leadName = name; own = ownPosition; lead = leadPosition; ownTrack = ownGroundTrack;
+        RefreshPositionText();
+    }
+
+    private void RefreshPositionText()
+    {
         AccessibleDescription = leadName.Length == 0 ? "Select an aircraft to see your relative position."
             : own is { IsValid: true } && lead is { IsValid: true } ? PositionText() : "Waiting for live positions.";
         Invalidate();
@@ -35,10 +65,10 @@ internal sealed class FormationPositionControl : Control
 
     private string PositionText()
     {
-        var (ahead, right) = RelativePosition(own!, lead!, track ?? 0);
+        var (ahead, right) = RelativePosition(own!, lead!, UsingTrack ? ownTrack!.Value : 0);
         return $"{own!.DistanceNm(lead!):0.00} NM separation · {lead!.AltitudeFeet - own.AltitudeFeet:+0;-0;0} ft relative altitude\n"
-            + $"{Math.Abs(ahead):0.00} NM {(track == null ? ahead >= 0 ? "north" : "south" : ahead >= 0 ? "ahead" : "behind")}  ·  "
-            + $"{Math.Abs(right):0.00} NM {(track == null ? right >= 0 ? "east" : "west" : right >= 0 ? "right" : "left")}";
+            + $"{Math.Abs(ahead):0.00} NM {(UsingTrack ? ahead >= 0 ? "ahead" : "behind" : ahead >= 0 ? "north" : "south")}  ·  "
+            + $"{Math.Abs(right):0.00} NM {(UsingTrack ? right >= 0 ? "right" : "left" : right >= 0 ? "east" : "west")}";
     }
 
     protected override void OnPaint(PaintEventArgs e)
@@ -54,7 +84,6 @@ internal sealed class FormationPositionControl : Control
         g.DrawEllipse(grid, center.X - radius, center.Y - radius, 2 * radius, 2 * radius);
         g.DrawLine(grid, center.X - radius - 4, center.Y, center.X + radius + 4, center.Y);
         g.DrawLine(grid, center.X, center.Y - radius - 4, center.X, center.Y + radius + 4);
-        TextRenderer.DrawText(g, track == null ? "N ↑" : "Lead track ↑", Font, new Point(5, 1), Color.LightSkyBlue);
 
         var bounds = new Rectangle(155, 8, Math.Max(0, Width - 163), Math.Max(0, Height - 14));
         var flags = TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis;
@@ -66,7 +95,7 @@ internal sealed class FormationPositionControl : Control
             return;
         }
 
-        var (ahead, right) = RelativePosition(own, lead, track ?? 0);
+        var (ahead, right) = RelativePosition(own, lead, UsingTrack ? ownTrack!.Value : 0);
         var range = Math.Max(.02, Math.Sqrt(ahead * ahead + right * right));
         var marker = new PointF(center.X + (float)(right / range * radius), center.Y - (float)(ahead / range * radius));
         g.DrawLine(grid, center, marker);

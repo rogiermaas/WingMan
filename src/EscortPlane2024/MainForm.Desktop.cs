@@ -1,0 +1,513 @@
+using Microsoft.Web.WebView2.Core;
+using Microsoft.Web.WebView2.WinForms;
+using System.Text.Json;
+
+namespace EscortPlane2024;
+
+internal sealed partial class MainForm
+{
+    private readonly Dictionary<string, (double Distance, DateTimeOffset Time)> followerRanges = [];
+    private readonly FlightReview review = new();
+    private readonly DevReport devReport = new();
+    private readonly ModePreparation preparation = new();
+    private HashSet<string> favorites = [];
+    private string? pinnedPilot, reportKey, selectedKey, preparing;
+    private bool finishedClosing, desktopReady, devMode, routeMode, autoSmooth = true, holdLast, assist;
+    private int altitudeCeiling = 45000;
+    private string appearance = "system";
+    private WebView2? desktop;
+    private DateTimeOffset nextDesktop;
+    private Size normalSize;
+    private bool desktopCompact;
+    private bool observeOnly;
+    private bool Busy => sim.Follower.Active || sim.Follower.WaitingForTelemetry || followSelectedAt != null || resumeAfterUpdate != null;
+    private sealed record Options(bool Dev, bool Route, bool Auto, bool Hold, bool Assist, int Ceiling, string Theme, int Circle);
+    private sealed record Profile(decimal Minimum, decimal Maximum, decimal Mach, decimal Vs, bool Override, int Ceiling);
+    private Dictionary<string, Profile> profiles = [];
+    private string ProfileKey => sim.OwnTitle.Trim().ToUpperInvariant() + "|" + sim.Follower.Adapter;
+    private static T? SavedValue<T>(string name)
+    {
+        try { return UserPreferences.Get(name) is string s ? JsonSerializer.Deserialize<T>(s) : default; }
+        catch (JsonException) { return default; }
+    }
+    private void LoadFlightOptions()
+    {
+        favorites = SavedValue<HashSet<string>>("Favourites") ?? [];
+        profiles = SavedValue<Dictionary<string, Profile>>("AircraftProfiles") ?? [];
+        if (SavedValue<Options>("FlightOptions") is not { } o) return;
+        devMode = o.Dev; routeMode = o.Route; autoSmooth = o.Auto; holdLast = o.Hold; assist = o.Assist;
+        altitudeCeiling = Math.Clamp(o.Ceiling, 1000, 45000); appearance = o.Theme;
+        if (!circleBelow.Checked) circleHeight.Value = Math.Clamp(o.Circle, 500, 20000);
+    }
+    private void SaveFlightOptions()
+    {
+        UserPreferences.Put("FlightOptions", JsonSerializer.Serialize(new Options(devMode, routeMode, autoSmooth, holdLast, assist,
+            altitudeCeiling, appearance, (int)circleHeight.Value)));
+        if (sim.OwnTitle.Length == 0 || limitsAircraft != sim.OwnTitle + sim.Follower.Adapter || !Settings().Valid) return;
+        profiles[ProfileKey] = new(minIas.Value, maxIas.Value, maxMach.Value, maxVs.Value, overrideMaxSpeed.Checked, altitudeCeiling);
+        UserPreferences.Put("AircraftProfiles", JsonSerializer.Serialize(profiles));
+    }
+    private void RecallProfile()
+    {
+        altitudeCeiling = 45000;
+        if (!profiles.TryGetValue(ProfileKey, out var p) || p is null) return;
+        if (p.Minimum < 40 || p.Maximum > 600 || p.Minimum >= p.Maximum || p.Mach is < .2m or > .95m || p.Vs is < 100 or > 6000) return;
+        minIas.Value = p.Minimum; maxIas.Value = p.Maximum; maxMach.Value = p.Mach; maxVs.Value = p.Vs;
+        overrideMaxSpeed.Checked = p.Override; altitudeCeiling = Math.Clamp(p.Ceiling, 1000, 45000);
+    }
+    private bool PrepareCockpit(DateTimeOffset now)
+    {
+        try
+        {
+            preparing = preparation.Advance(sim, sim.Follower, now, sim.PrepareMode, out var failed);
+            if (failed) { StopRelayFollowing(); Notice("Cockpit", preparing); }
+            return preparing != null;
+        }
+        catch (Exception ex) { StopRelayFollowing(); Notice("Cockpit", ex.Message); return true; }
+    }
+
+    private async Task OfferReport()
+    {
+        // Only the explicit Send path below can call the uploader. An update or
+        // operating system shutdown must never imply consent.
+        var send = new TaskDialogButton("Send report") { Enabled = !string.IsNullOrEmpty(reportKey) };
+        var local = new TaskDialogButton("Save locally");
+        var discard = new TaskDialogButton("Discard");
+        var choice = TaskDialog.ShowDialog(this, new TaskDialogPage
+        {
+            Caption = "WingMan · Dev mode",
+            Heading = "Share this session with the WingMan developer?",
+            Text = $"WingMan {ApplicationUpdates.Version} · {devReport.Count} samples · {devReport.Events} events. " +
+                 "Aircraft family, flight data, relative errors, panel switches, mode flags, commands, responses and timing. " +
+                 "No names, pilot IDs, coordinates or route. Server cleanup removes reports after 14 days. " +
+                 "The report is cleared from memory on exit." + (send.Enabled ? "" : "\n\nUpload unavailable on this connection."),
+            Buttons = { send, local, discard },
+            DefaultButton = discard,
+            AllowCancel = true
+        });
+        if (choice == send)
+        {
+            try { await devReport.SendAsync(RelayClient.ServerUri(networkOptions.Server), reportKey, CancellationToken.None); return; }
+            catch (Exception ex)
+            {
+                if (MessageBox.Show(this, ex.Message + "\nSave a local copy instead?", "Report not sent",
+                    MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
+            }
+        }
+        if (choice == local || choice == send) await SaveReportCopy();
+    }
+
+    private async Task SaveReportCopy()
+    {
+        using var save = new SaveFileDialog { FileName = "WingMan-report-" + DateTime.Now.ToString("yyyyMMdd-HHmmss") + ".json", Filter = "Diagnostic report|*.json" };
+        if (save.ShowDialog(this) != DialogResult.OK) return;
+        try { await File.WriteAllBytesAsync(save.FileName, devReport.Json()); }
+        catch (Exception ex) { MessageBox.Show(this, ex.Message, "Could not save report"); }
+    }
+
+    private async Task CaptureDesktop(string path)
+    {
+        var web = desktop!.CoreWebView2;
+        foreach (var (suffix, script) in new (string, string)[]{
+            ("","document.querySelector('.target-row')?.click();$('behind').value=0.1;saveOptions()"),
+            ("-settings","$('theme').value='dark';$('theme').onchange();$('more').click();$('height').value=51;$('side').value=-30;$('observeOnly').click()"),
+            ("-diagnostics","$('devHelp').click()"),
+            ("-analysis","$('close').click();$('review').click()"),
+            ("-compact","$('close').click();$('compact').click()")})
+        {
+            await web.ExecuteScriptAsync(script);
+            await Task.Delay(350);
+            var state = await web.ExecuteScriptAsync("JSON.stringify([document.body.className,live?.selectedKey,live?.theme,document.body.scrollWidth,innerWidth])");
+            log.Write("preview_result", new { suffix, state, height = vertical.Feet, side = lateral.Feet, observeOnly });
+            using var stream = File.Create(Path.Combine(Path.GetDirectoryName(path) ?? ".", Path.GetFileNameWithoutExtension(path) + suffix + ".png"));
+            await web.CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Png, stream);
+        }
+    }
+
+    private static string Page()
+    {
+        static Stream Asset(string name) => typeof(MainForm).Assembly.GetManifestResourceStream("ui." + name) ?? throw new InvalidDataException(name);
+        static string Read(string name) { using var reader = new StreamReader(Asset(name)); return reader.ReadToEnd(); }
+        using var buffer = new MemoryStream(); using (var logo = Asset("logo")) logo.CopyTo(buffer);
+        return Read("index.html").Replace("../../assets/branding/wingman-48.png", "data:image/png;base64," + Convert.ToBase64String(buffer.ToArray()))
+            .Replace("<link rel=\"stylesheet\" href=\"style.css\">", "<style>" + Read("style.css") + "</style>")
+            .Replace("<body>", "<body class=\"native\">")
+            .Replace("<script src=\"formation.js\"></script>", "<script>" + Read("formation.js") + "</script>")
+            .Replace("<script src=\"app.js\"></script>", "<script>" + Read("app.js") + "</script>")
+            .Replace("<script src=\"desktop.js\"></script>", "<script>" + Read("desktop.js") + "</script>");
+    }
+    private async Task OpenDesktop(Control legacy)
+    {
+        void BasicControls()
+        {
+            desktopReady = false; installAt = null;
+            if (desktop != null) desktop.Visible = false;
+            legacy.Visible = footer.Visible = true;
+            // These are not visible or editable on the fallback form.
+            assist = routeMode = holdLast = observeOnly = false;
+            Notice("Interface", "WebView2 unavailable. Using basic controls.");
+        }
+        if (Environment.GetEnvironmentVariable("WINGMAN_LEGACY_UI") == "1") { BasicControls(); return; }
+        try
+        {
+            desktop = new WebView2
+            {
+                Dock = DockStyle.Fill,
+                Visible = false,
+                AllowExternalDrop = false,
+                CreationProperties = new CoreWebView2CreationProperties { UserDataFolder = Path.Combine(UserPreferences.DataRoot, "WebView") }
+            };
+            Controls.Add(desktop);
+            await desktop.EnsureCoreWebView2Async();
+            if (closing || IsDisposed) return;
+            var web = desktop.CoreWebView2;
+            web.Settings.AreHostObjectsAllowed = false; web.Settings.AreDevToolsEnabled = false;
+            web.Settings.AreDefaultContextMenusEnabled = false; web.Settings.IsStatusBarEnabled = false;
+            web.Settings.AreBrowserAcceleratorKeysEnabled = false; web.Settings.IsZoomControlEnabled = false;
+            web.NewWindowRequested += (_, e) => e.Handled = true;
+            bool initial = true;
+            web.NavigationStarting += (_, e) =>
+            {
+                e.Cancel = !initial || e.Uri != "about:blank" && !e.Uri.StartsWith("data:text/html", StringComparison.Ordinal);
+                initial = false;
+                if (Program.DemoMode) log.Write("preview_navigation", new { e.Cancel, uri = e.Uri[..Math.Min(40, e.Uri.Length)] });
+            };
+            web.PermissionRequested += (_, e) => e.State = CoreWebView2PermissionState.Deny;
+            web.WebMessageReceived += (_, e) =>
+            {
+                if (closing || e.Source != "about:blank") return;
+                try
+                {
+                    using var data = JsonDocument.Parse(e.WebMessageAsJson); var msg = data.RootElement;
+                    var command = msg.GetProperty("action").GetString();
+                    if (command == "ready" && !desktopReady)
+                    {
+                        desktopReady = true; legacy.Visible = footer.Visible = compactPanel.Visible = false;
+                        var scale = DeviceDpi / 96d;
+                        var work = Screen.FromControl(this).WorkingArea;
+                        MinimumSize = new(640, 450);
+                        ClientSize = new(Math.Min(work.Width - 24, (int)(922 * scale)), Math.Min(work.Height - 60, (int)(530 * scale)));
+                        desktop.Visible = true; desktop.BringToFront();
+                        if (offer != null && automaticUpdates.Checked) installAt = DateTimeOffset.UtcNow.AddSeconds(60);
+                        if (!Program.DemoMode && multiplayerFilter.Value != 0) SearchMsfsAircraft();
+                        log.Write("desktop_ready", new { Screen.FromControl(this).DeviceName });
+                    }
+                    else if (desktopReady) DesktopAction(command, msg.GetProperty("value"));
+                    PushDesktop(DateTimeOffset.UtcNow, true);
+                }
+                catch (Exception ex) { log.Write("desktop_error", new { ex.Message }); Notice("Interface", ex.Message); }
+            };
+            web.ProcessFailed += (_, e) =>
+            {
+                if (closing || e.ProcessFailedKind is not (CoreWebView2ProcessFailedKind.RenderProcessExited or CoreWebView2ProcessFailedKind.BrowserProcessExited)) return;
+                StopRelayFollowing(); BasicControls(); ClientSize = new(650, 720);
+            };
+            desktop.NavigateToString(Page());
+        }
+        catch (Exception ex) { if (!closing) { log.Write("desktop_fallback", new { ex.Message }); BasicControls(); } }
+    }
+
+    private void DesktopAction(string? action, JsonElement value)
+    {
+        if (action == "size")
+        {
+            bool small = value.GetProperty("compact").GetBoolean();
+            if (small != desktopCompact)
+            {
+                if (small) { normalSize = ClientSize; MinimumSize = new(500, 180); }
+                else MinimumSize = new(640, 450);
+                desktopCompact = small;
+            }
+            if (WindowState == FormWindowState.Normal)
+            {
+                var factor = DeviceDpi / 96d;
+                var w = small ? 510 * factor : Math.Max(640 * factor, normalSize.Width > 0 ? normalSize.Width : ClientSize.Width);
+                var work = Screen.FromControl(this).WorkingArea;
+                var h = Math.Min(work.Height - 60, Math.Clamp(value.GetProperty("height").GetInt32(), 145, 1400) * factor);
+                var size = new Size(Math.Min(work.Width - 24, (int)Math.Ceiling(w)), (int)Math.Ceiling(h));
+                if (ClientSize != size) ClientSize = size;
+                if (Bottom > work.Bottom) Top = Math.Max(work.Top, work.Bottom - Height);
+                if (Right > work.Right) Left = Math.Max(work.Left, work.Right - Width);
+                if (!small) normalSize = Size.Empty;
+            }
+            return;
+        }
+        if (action == "stop") { StopRelayFollowing(); return; }
+        if (action == "read") { unreadMessages = 0; return; }
+        if (action == "theme") { appearance = value.GetString() switch { "dark" => "dark", "light" => "light", _ => "system" }; SaveFlightOptions(); return; }
+        if (action == "pin") { keepOnTop.Checked = value.GetBoolean(); return; }
+        if (Program.DemoMode && action is not ("select" or "settings" or "filter")) return;
+        switch (action)
+        {
+            case "saveReport": if (devMode && devReport.Count > 0) _ = SaveReportCopy(); break;
+            case "name": pilotName.Text = value.GetString() ?? ""; _ = ApplyPilotName(); break;
+            case "share": followable.Checked = value.GetBoolean(); break;
+            case "select":
+                if (!Busy && value.GetString() is string key && nearbyRows.ContainsKey(key)) selectedKey = key;
+                break;
+            case "favorite":
+                if (value.GetString() is string row && nearbyRows.GetValueOrDefault(row)?.RelayId is string id
+                    && members.GetValueOrDefault(id)?.PilotId is string stable && Guid.TryParseExact(stable, "N", out _))
+                {
+                    if (!favorites.Add(stable)) favorites.Remove(stable);
+                    UserPreferences.Put("Favourites", JsonSerializer.Serialize(favorites));
+                }
+                break;
+            case "observe":
+            case "follow":
+                if ((action == "observe") != observeOnly || Busy || selectedKey == null || selectedKey != value.GetString() || !Settings().Valid ||
+                   Settings() is { BehindNm: 0, RightNm: 0, AboveNm: 0, CircleBelowFeet: 0 } ||
+                   !sim.Connected || sim.Flight?.SimRate != 1 || sim.Paused ||
+                   nearbyRows.GetValueOrDefault(selectedKey) is not { CanFollow: true } contact) break;
+                preparing = null;
+                if (contact.RelayId is string lead) BeginRelayFollow(lead);
+                else if (contact.LocalId is { } local)
+                {
+                    contactCatalog = TrafficContacts.Build(sim.CoherentTraffic.Aircraft, sim.Traffic.Aircraft, sim.Own?.Position);
+                    ChooseContact(local);
+                }
+                break;
+            case "settings": ApplyDesktopSettings(value); break;
+            case "filter":
+                multiplayerFilter.Value = Math.Clamp(value.GetInt32(), 0, 2);
+                if (multiplayerFilter.Value != 0 && !Program.DemoMode) SearchMsfsAircraft();
+                else if (!Busy || relayLead.Length > 0) { wantTraffic = false; sim.ScanPositions = false; }
+                break;
+            case "scan": SearchMsfsAircraft(); break;
+            case "check": _ = CheckForUpdates(true); break;
+            case "skip": skippedVersion = offer?.Manifest.Version; offer = null; installAt = null; ShowUpdateIndicator("", ""); break;
+            case "install": InstallOffered(); break;
+            case "runtime":
+                using (var dialog = new OpenFileDialog { Title = "Select SimConnect.dll", Filter = "SimConnect runtime|SimConnect.dll" })
+                    if (dialog.ShowDialog(this) == DialogResult.OK) { UserPreferences.Put("SimConnectManualPath", dialog.FileName); Notice("SimConnect", "Runtime selected for next launch."); }
+                break;
+        }
+    }
+
+    private void ApplyDesktopSettings(JsonElement v)
+    {
+        bool Flag(string name) => v.GetProperty(name).GetBoolean();
+        int Integer(string name) => v.GetProperty(name).GetInt32();
+        void Number(NumericUpDown c, string name) => c.Value = Math.Clamp(v.GetProperty(name).GetDecimal(), c.Minimum, c.Maximum);
+        settingsLoading = true;
+        try
+        {
+            Number(behind, "behind"); Number(minIas, "minIas"); Number(maxIas, "maxIas"); Number(maxMach, "maxMach");
+            Number(maxVs, "maxVs"); Number(smoothing, "samples"); Number(circleHeight, "circleHeight");
+            if (circleIas.Value != v.GetProperty("circleIas").GetDecimal()) customCircleIas = true;
+            Number(circleIas, "circleIas");
+            // Native TrackBar Y grows down, the rotated HTML range grows up.
+            lateral.Feet = FormationOffsetSlider.FeetForStep(Math.Clamp(Integer("side"), -80, 80));
+            vertical.Feet = FormationOffsetSlider.FeetForStep(Math.Clamp(Integer("height"), -80, 80));
+            speedOutput.Checked = Flag("speed"); headingOutput.Checked = Flag("heading"); altitudeOutput.Checked = Flag("alt");
+            vsOutput.Checked = Flag("autoVs"); overrideMaxSpeed.Checked = Flag("manual"); circleBelow.Checked = Flag("circleBelow");
+            resumeTelemetry.Checked = Flag("autoResume"); automaticUpdates.Checked = Flag("autoUpdate");
+            if (!automaticUpdates.Checked) installAt = null;
+            else if (offer != null) installAt ??= DateTimeOffset.UtcNow.AddSeconds(60);
+            formationPosition.TrackUp = Flag("trackUp"); autoSmooth = Flag("autoSmooth");
+            if (!Busy) { assist = Flag("assist"); routeMode = Flag("route"); observeOnly = Flag("observeOnly"); }
+            holdLast = Flag("holdLast") && !resumeTelemetry.Checked && !routeMode;
+            altitudeCeiling = Math.Clamp(Integer("ceiling") / 100 * 100, 1000, 45000);
+            devMode = Flag("dev");
+            if (!devMode) { sim.Recorder = null; devReport.Clear(); }
+        }
+        finally { settingsLoading = false; }
+        SettingsChanged(); SaveFlightOptions();
+    }
+    private object DesktopTarget(NearbyAircraft? row, DateTimeOffset now)
+    {
+        var name = row?.Name ?? (Busy ? sim.Focus.Name : "Select a lead");
+        var type = row?.Model ?? "";
+        var src = row?.WingMan == true ? "WingMan" : "MSFS";
+        if (Program.DemoMode && row?.Key == "demo:relay")
+            return new { name, type, src, track = 32, gs = 285, f = -1944, r = -365, z = -120, vf = 30, vr = 8, vs = 650, leadVs = 350, agl = 8300, rate = 1 };
+        var focus = sim.Focus;
+        var own = sim.Own;
+        var f = sim.Flight;
+        var live = Busy && focus.Latest is { } recent && (now - recent.SourceTime).TotalSeconds is >= -.25 and <= 2 && focus.LastIssue == null;
+        var remote = row?.RelayId == null ? null : relayTracks.Get(row.RelayId);
+        if (remote != null && (now - remote.At).TotalSeconds > 2) remote = null;
+        var info = remote?.Telemetry;
+        var lead = live ? focus.SmoothedPosition ?? new Position(focus.Latest!.Latitude, focus.Latest.Longitude, focus.Latest.RawAltitude / .3048)
+            : Busy ? null : info != null ? new Position(info.Latitude, info.Longitude, info.AltitudeFeet) : row?.Position;
+        if (lead == null || own == null || f == null || !own.Position.IsValid || !lead.IsValid || (now - own.ReceivedAt).TotalSeconds > 2 ||
+            (now - f.ReceivedAt).TotalSeconds > 2 || !double.IsFinite(own.GroundSpeedKnots + own.TrueTrack + own.VerticalSpeedFpm))
+            return new { name, type, src, label = true, lost = Busy };
+        var track = live ? focus.GroundTrackDegrees ?? info?.GroundTrackDegrees : info?.GroundTrackDegrees ?? row?.Track;
+        var deg = track ?? 0;
+        var gs = live ? focus.CheckedSpeed ?? focus.GroundSpeedKnots ?? 0 : info?.GroundSpeedKnots ?? 0;
+        var speedConflict = live && info != null && gs > 40 && Math.Abs(info.GroundSpeedKnots - gs) > Math.Max(15, gs * .05);
+        if (live && info != null && !speedConflict) gs = info.GroundSpeedKnots;
+        var (forward, right) = FormationPositionControl.RelativePosition(lead, own.Position, deg);
+        var rate = f.SimRate is > 0 and <= 128 ? f.SimRate : 1;
+        double angle = (own.TrueTrack - deg) * Math.PI / 180;
+        var solution = sim.Follower.Active || observeOnly && Busy ? sim.Follower.Preview : null;
+        var slot = solution == null ? default : FormationPositionControl.RelativePosition(lead, solution.Slot, deg);
+        var spacing = Settings().BehindNm;
+        var routeBuilding = routeMode && (!Busy || focus.Trail.Length < spacing) && spacing > 0;
+        var path = new List<double[]>();
+        if (routeMode && live && focus.Trail.Length > 0 && spacing > 0 && solution?.Mode != "CIRCLE")
+        {
+            double length = Math.Min(spacing, focus.Trail.Length);
+            for (int i = 0; i <= 24; i++)
+                if (focus.Trail.Behind(length * i / 24) is { } fix)
+                {
+                    var point = FormationPositionControl.RelativePosition(lead, fix.Position, deg);
+                    path.Add([point.Item1 * FormationGeometry.FeetPerNm, point.Item2 * FormationGeometry.FeetPerNm]);
+                }
+        }
+        return new
+        {
+            name,
+            type,
+            src,
+            track = deg,
+            gs,
+            speedIssue = speedConflict ? "Speed disagreement" : null,
+            f = forward * FormationGeometry.FeetPerNm,
+            r = right * FormationGeometry.FeetPerNm,
+            z = own.Position.AltitudeFeet - lead.AltitudeFeet,
+            vf = (own.GroundSpeedKnots * rate * Math.Cos(angle) - gs) * FormationGeometry.FeetPerNm / 3600,
+            vr = own.GroundSpeedKnots * rate * Math.Sin(angle) * FormationGeometry.FeetPerNm / 3600,
+            vs = own.VerticalSpeedFpm * rate,
+            leadVs = live ? focus.VerticalSpeedFpm ?? 0 : info?.VerticalSpeedFpm ?? 0,
+            agl = info?.AboveGroundFeet,
+            ground = f.OnGround != 0,
+            turning = live && focus.Turning,
+            ownTrack = own.TrueTrack,
+            ownGs = own.GroundSpeedKnots,
+            unknown = track == null || gs < 3,
+            routeBuilding,
+            path,
+            slotAngle = solution?.Route == true ? (solution.Track - deg) * Math.PI / 180 : (double?)null,
+            routeSlot = solution?.Route == true ? new[] { slot.Item1 * FormationGeometry.FeetPerNm, slot.Item2 * FormationGeometry.FeetPerNm } : null,
+            ahead = solution?.Mode == "AHEAD HOLD",
+            orbit = solution?.Mode == "CIRCLE",
+            radius = solution?.OrbitRadiusNm,
+            climbCap = solution?.VerticalSpeedFpm == 0 && solution.VerticalErrorFeet > 15 ? (int?)0 : null,
+            unavailable = solution?.Limit.Contains("unreachable") == true,
+            paused = sim.Paused,
+            rate = f.SimRate
+        };
+    }
+
+    private void PushDesktop(DateTimeOffset now, bool force = false)
+    {
+        if (!desktopReady || desktop == null || closing || (!force && now < nextDesktop)) return;
+        if (!force && WindowState == FormWindowState.Minimized) return;
+        nextDesktop = now.AddMilliseconds(250);
+        var follower = sim.Follower; var reference = follower.Readback; var s = Settings();
+        var row = selectedKey == null ? null : nearbyRows.GetValueOrDefault(selectedKey);
+        var phase = follower.WaitingForTelemetry ? "waiting" : follower.Active ? "active" : observeOnly && Busy ? "observing" : Busy ? "pending" : "idle";
+        var why = Busy ? (followSelectedAt != null ? preparing ?? follower.BlockReason(now) ?? "Checking flight modes" : follower.Status) :
+            settingsError ?? (sim.Paused ? "Simulation paused" : sim.Flight?.SimRate != 1 && sim.Connected ? "Set simulation rate to 1×" : sim.Flight?.OnGround != 0 && sim.Connected ? "Take off and climb to 500 ft AGL" :
+            sim.Flight?.AboveGround < 500 ? "Climb to 500 ft AGL" : !sim.Connected ? "Waiting for MSFS" : row?.CanFollow == true ? "Preview · No commands sent" : "Select a live aircraft");
+        var cap = sim.Flight is { Valid: true } flight && sim.Own is { } ownData && double.IsFinite(ownData.IndicatedSpeedKnots)
+            ? AircraftSpeedLimits.Ceiling(s, flight, Math.Clamp(ownData.IndicatedSpeedKnots / GuidanceController.Cas(flight.Mach, flight.AmbientPressure), .8, 1.2))
+            : (s.MaxIas, "Fallback", false);
+        var plan = Busy ? follower.Preview : null;
+        if (phase == "observing") why = follower.DataBlockReason(now) ?? "Read only · No commands sent";
+        var packet = new
+        {
+            holding = follower.Active && follower.Preview == null,
+            remembered = follower.Active && follower.UsingRememberedData,
+            plan = plan == null ? null : new { plan.Ias, plan.Mach, plan.MagneticHeading, plan.AltitudeFeet, plan.VerticalSpeedFpm, plan.Limit },
+            age = Busy && sim.Focus.Latest is { } sample ? (int?)Math.Max(0, (now - sample.SourceTime).TotalMilliseconds) : null,
+            theme = appearance,
+            version = ApplicationUpdates.Version,
+            sim = sim.Connected,
+            relay = relay.Connected,
+            rtt = relay.ClockReady ? (int?)Math.Round(relay.RoundTripMs) : null,
+            pilot = networkOptions.Name,
+            share = followable.Checked,
+            pin = keepOnTop.Checked,
+            update = offer?.Manifest.Version,
+            remaining = installAt is { } at ? (int?)Math.Max(0, Math.Ceiling((at - now).TotalSeconds)) : null,
+            checking = updateBusy,
+            installing = updateLaunched,
+            updateLabel = updateIndicator.Text,
+            mode = phase,
+            why,
+            selectedKey,
+            target = DesktopTarget(row, now),
+            canFollow = row?.CanFollow == true && s.Valid && (s.Speed || s.Heading || s.Altitude) &&
+                (s.AboveNm != 0 || s.BehindNm != 0 || s.RightNm != 0 || s.CircleBelowFeet > 0) &&
+                sim.Connected && !sim.Paused && sim.Flight is { SimRate: 1, OnGround: 0, AboveGround: >= 500 } && !Program.DemoMode,
+            simRate = sim.Flight?.SimRate,
+            ownAgl = sim.Flight?.AboveGround,
+            paused = sim.Paused,
+            profile = follower.Adapter,
+            master = follower.IsPmdg ? sim.PmdgState?.Cmd : reference?.MasterEngaged,
+            vsMode = reference?.VsMode,
+            ap = actual.Text,
+            cap = cap.Item1,
+            source = cap.Item3 ? "MSFS" : s.OverrideMaxSpeed ? "Manual" : "Fallback",
+            filters = multiplayerFilter.Value,
+            samples = Busy ? sim.Focus.SamplesUsed : 0,
+            span = sim.Focus.SpanSeconds,
+            speedCheck = Busy ? sim.Focus.CheckedSpeed : null,
+            routeLength = Busy ? sim.Focus.Trail.Length : 0,
+            messages = messageHistory.Items.Cast<string>().TakeLast(150).Reverse().ToArray(),
+            unread = unreadMessages,
+            reports = devReport.Count,
+            aircraft = devReport.AircraftName,
+            panelFresh = sim.Connected && devReport.FreshPanel(now),
+            events = devReport.Events,
+            mayReport = !string.IsNullOrEmpty(reportKey),
+            analysis = review.Summary(),
+            options = new
+            {
+                dev = devMode,
+                autoSmooth,
+                assist,
+                observeOnly,
+                route = routeMode,
+                holdLast,
+                ceiling = altitudeCeiling,
+                behind = Math.Round(behind.Value, 1),
+                side = lateral.Value,
+                height = -vertical.Value,
+                minIas = Math.Round(minIas.Value),
+                maxIas = Math.Round(maxIas.Value),
+                maxMach = Math.Round(maxMach.Value, 2),
+                maxVs = Math.Round(maxVs.Value / 100) * 100,
+                samples = smoothing.Value,
+                circleHeight = circleHeight.Value,
+                circleIas = Math.Round(circleIas.Value),
+                autoVs = vsOutput.Checked,
+                speed = speedOutput.Checked,
+                heading = headingOutput.Checked,
+                alt = altitudeOutput.Checked,
+                circleBelow = circleBelow.Checked,
+                manual = overrideMaxSpeed.Checked,
+                autoUpdate = automaticUpdates.Checked,
+                autoResume = resumeTelemetry.Checked,
+                trackUp = formationPosition.TrackUp
+            },
+            followers = members.Values.Where(m => followable.Checked && m.Online && m.Lead == networkOptions.Id)
+                .Select(m => new { m.Name, range = followerRanges.TryGetValue(m.Id, out var fix) && (now - fix.Time).TotalSeconds < 3 ? fix.Distance : (double?)null }),
+            rows = nearbyRows.Values.Select(r =>
+            {
+                var id = r.RelayId == null ? null : members.GetValueOrDefault(r.RelayId)?.PilotId;
+                return new
+                {
+                    r.Key,
+                    r.Name,
+                    r.Model,
+                    r.Distance,
+                    r.Status,
+                    r.WingMan,
+                    r.Track,
+                    r.CanFollow,
+                    star = id == null ? (bool?)null : favorites.Contains(id),
+                    range = r.Position != null && sim.Own != null ? r.Position.DistanceNm(sim.Own.Position) : (double?)null
+                };
+            })
+        };
+        try { desktop.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(packet, DesktopJson)); }
+        catch (Exception ex) when (ex is InvalidOperationException or ArgumentException)
+        { if (Busy) StopRelayFollowing(); log.Write("desktop_send_error", new { ex.Message }); }
+    }
+    private static readonly JsonSerializerOptions DesktopJson = new(JsonSerializerDefaults.Web)
+    { NumberHandling = System.Text.Json.Serialization.JsonNumberHandling.AllowNamedFloatingPointLiterals };
+}

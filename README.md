@@ -9,10 +9,11 @@ WingMan is a Windows 10/11 x64 formation-flying companion for Microsoft Flight S
 ## What it does
 
 - Share your aircraft, follow another pilot, or build a formation/5 NM air train.
-- Adjust distance behind, lateral spacing and height in 0.1 NM steps while following.
+- Adjust distance behind in 0.1 NM steps and height and lateral offsets in feet.
 - Update selected speed, heading and altitude through standard SimConnect or the PMDG 737 SDK; optional automatic V/S matching.
 - Circle a grounded WingMan lead with a positive height offset, then resume formation guidance after takeoff.
-- Discover WingMan aircraft in pale green and optional local MSFS contacts in light grey. Data status distinguishes live positions from labels without coordinates.
+- Find nearby WingMan pilots, save favourites, and optionally include local MSFS contacts.
+- Record your own cockpit for troubleshooting with optional Dev mode. [Changes in 1.1.10](docs/WINGMAN-1.1.10.md)
 - Filter position jumps and frozen samples; optionally reacquire after telemetry loss.
 - Keep a compact window on top, and check for updates every five minutes.
 
@@ -20,7 +21,7 @@ Telemetry runs at up to 10 Hz, guidance at up to 5 Hz, and lists refresh once pe
 
 ## Install and fly
 
-Install the MSI, load a flight, enter your pilot name and click **OK**. Simulator and relay connections are automatic. Enable **Followable** to let others select you. Select a **Live** aircraft, choose offsets and outputs, then enable **Follow user**. Your aircraft must be airborne at least 500 ft above ground. You retain control of AP master, autothrottle and aircraft modes; see the pilot guide for automatic V/S prerequisites.
+Install the MSI, load a flight, open **Pilot name** and save a display name. Simulator and relay connections are automatic. Enable **Followable** to let others select you. Select a **Live** aircraft, choose offsets and outputs, then enable **Follow user**. Your aircraft must be airborne at least 500 ft above ground. Use **Read only** to inspect proposals before enabling outputs. Optional assistance requests AP, A/T arm and V/S on explicit starts. Verify cockpit modes. The full interface uses Edge WebView2. Open **Formation** to choose route tracking and **Flight analysis** to review this session.
 
 The application locates a compatible Microsoft SimConnect runtime or downloads the unmodified SDK 1.7.3 fallback from the WingMan website and verifies its pinned hash. Releases built with an approved runtime bundle carry the verified DLL inside the application executable for both MSI installs and automatic updates. WingMan installs it in a per-user versioned directory. The native DLL remains subject to Microsoft's SDK license.
 
@@ -42,13 +43,13 @@ if ($testRun.ExitCode -ne 0) { throw 'WingMan self-tests failed' }
 
 Outputs: `dist/WingMan/WingMan.exe`, `dist/WingMan.msi`, and `dist/WingMan-server-almalinux8-x64.tar.gz`. The self-contained executable needs no separate .NET installation. `-SkipPublish` does not require the production update-signing key. Forks must configure their own service and update trust key before distributing automatic updates.
 
-[GitHub Actions](https://github.com/rogiermaas/WingMan/actions) builds the Windows application/installer and Linux relay, runs the offline client and relay tests, and retains build artifacts. Production website releases are separate from CI artifacts. Version 1.1.9 improves following at short distances, recovers after overtaking and uses the maximum airspeed reported by MSFS. See [release notes](docs/WINGMAN-1.1.9.md).
+[GitHub Actions](https://github.com/rogiermaas/WingMan/actions) builds the Windows application/installer and Linux relay, runs the offline client and relay tests, and retains build artifacts. Production website releases are separate from CI artifacts. Version 1.1.10 adds route tracking, flight analysis and aircraft-specific diagnostics. See [release notes](docs/WINGMAN-1.1.10.md).
 
 ## Project and data
 
 Client: C# WinForms in `src/EscortPlane2024` (the original internal namespace remains). Relay: Go in `relay`. Installer: WiX in `installer`. Operational examples: `deploy`. [Deployment guide](docs/WINGMAN-DEPLOYMENT.md).
 
-Settings and client identity live in `HKCU\Software\WingMan`; diagnostics and update/runtime files use local storage. The relay receives simulated positions for nearby discovery even when Followable is off; those observer positions are not forwarded to other pilots. The relay keeps telemetry in memory, while ordinary hosting access logs are separate. The application does not automatically upload its local diagnostic logs. See the pilot guide before sharing telemetry or diagnostic files.
+Settings and client identity live in `HKCU\Software\WingMan`; diagnostics and update/runtime files use local storage. The relay receives simulated positions for nearby discovery even when Followable is off; those observer positions are not forwarded to other pilots. The relay keeps telemetry in memory, while ordinary hosting access logs are separate. Dev mode records a separate in-memory report. Sending it requires explicit consent on exit and a compatible relay. See the pilot guide before sharing telemetry or diagnostic files.
 
 ## Code signing policy
 

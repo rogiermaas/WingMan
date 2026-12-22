@@ -13,16 +13,21 @@ internal sealed record VerifiedRelease(ReleaseManifest Manifest, SignedRelease E
 internal sealed record UpdateResume(string Server, string Room, string Lead, string Aircraft, DateTimeOffset Expires, bool WasFollowing)
 {
     internal static string? StartupNonce;
+    public string? PilotId { get; init; }
     public static UpdateResume? Consume()
     {
         if (StartupNonce == null) return null;
-        var value = UserPreferences.Get("UpdateResume"); UserPreferences.Remove("UpdateResume");
+        var saved = ReadTicket("UpdateResume");
+        if (saved?.Nonce != StartupNonce) return null;
+        UserPreferences.Remove("UpdateResume");
+        return saved.Resume is { WasFollowing: true } resume && resume.Expires > DateTimeOffset.UtcNow ? resume : null;
+    }
+
+    internal static ResumeTicket? ReadTicket(string name)
+    {
+        var value = UserPreferences.Get(name);
         if (value == null) return null;
-        try
-        {
-            var saved = JsonSerializer.Deserialize<ResumeTicket>(value, RelayClient.Json);
-            return saved?.Nonce == StartupNonce && saved.Resume.WasFollowing && saved.Resume.Expires > DateTimeOffset.UtcNow ? saved.Resume : null;
-        }
+        try { return JsonSerializer.Deserialize<ResumeTicket>(value, RelayClient.Json); }
         catch (JsonException) { return null; }
     }
     internal sealed record ResumeTicket(string Nonce, UpdateResume Resume);
@@ -125,13 +130,22 @@ internal static class ApplicationUpdates
         var handoffId = Guid.NewGuid().ToString("N");
         UserPreferences.Remove("UpdateHandoff");
         UserPreferences.Put("UpdateCloseRequest", JsonSerializer.Serialize(new CloseRequest(handoffId, job.ProcessId, DateTimeOffset.UtcNow.AddSeconds(40)), RelayClient.Json));
-        if (!old.CloseMainWindow()) { UserPreferences.Remove("UpdateCloseRequest"); throw new IOException("Could not request the old app to close"); }
-        using (var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30))) await old.WaitForExitAsync(timeout.Token);
+        UpdateResume.ResumeTicket? handoff;
+        try
+        {
+            if (!old.CloseMainWindow()) throw new IOException("Could not request the old app to close");
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+            await old.WaitForExitAsync(timeout.Token);
+            handoff = UpdateResume.ReadTicket("UpdateHandoff");
+        }
+        finally
+        {
+            UserPreferences.Remove("UpdateHandoff");
+            UserPreferences.Remove("UpdateCloseRequest");
+        }
         var nonce = Guid.NewGuid().ToString("N"); var ready = Path.Combine(directory, "ready.txt");
-        var handoffText = UserPreferences.Get("UpdateHandoff"); UserPreferences.Remove("UpdateHandoff"); UserPreferences.Remove("UpdateCloseRequest");
-        var handoff = handoffText == null ? null : JsonSerializer.Deserialize<UpdateResume.ResumeTicket>(handoffText, RelayClient.Json);
-        if (handoff?.Nonce == handoffId)
-            UserPreferences.Put("UpdateResume", JsonSerializer.Serialize(new UpdateResume.ResumeTicket(nonce, handoff.Resume), RelayClient.Json));
+        if (handoff?.Nonce == handoffId && handoff.Resume is { WasFollowing: true } resume && resume.Expires > DateTimeOffset.UtcNow)
+            UserPreferences.Put("UpdateResume", JsonSerializer.Serialize(new UpdateResume.ResumeTicket(nonce, resume), RelayClient.Json));
         var start = new ProcessStartInfo(target) { UseShellExecute = false, WorkingDirectory = Path.GetDirectoryName(target)! };
         start.ArgumentList.Add("--resume-update"); start.ArgumentList.Add(nonce); start.ArgumentList.Add("--update-ready"); start.ArgumentList.Add(ready);
         Process? replacement = null;
@@ -172,5 +186,93 @@ internal static class ApplicationUpdates
         if (path == null) return;
         var full = Path.GetFullPath(path);
         if (full.StartsWith(Path.GetFullPath(Root) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase) && Path.GetFileName(full) == "ready.txt") File.WriteAllText(full, Version);
+    }
+
+    internal static async Task CleanAfterUpdateAsync()
+    {
+        // The helper still owns the lock while it reads ready.txt and confirms
+        // startup. Its Windows executable can stay locked briefly after that.
+        for (var attempt = 0; attempt < 30; attempt++)
+        {
+            await Task.Delay(200).ConfigureAwait(false);
+            if (TryCleanup()) return;
+        }
+    }
+
+    internal static bool TryCleanup(string? preserveJob = null)
+    {
+        try
+        {
+            using var updateLock = OpenCleanupLock(Root);
+            if (updateLock == null) return !Directory.Exists(Root);
+            var confirmed = UserPreferences.Get("InstalledVersion") == Version;
+            var cleaned = SweepFiles(Root, Environment.ProcessPath!, preserveJob, confirmed, DateTimeOffset.UtcNow);
+            var now = DateTimeOffset.UtcNow;
+            var request = UserPreferences.Get("UpdateCloseRequest");
+            if (request != null)
+            {
+                CloseRequest? close = null;
+                try { close = JsonSerializer.Deserialize<CloseRequest>(request, RelayClient.Json); }
+                catch (JsonException) { }
+                if (close == null || close.Expires <= now) UserPreferences.Remove("UpdateCloseRequest");
+            }
+            if (UpdateResume.ReadTicket("UpdateHandoff")?.Resume?.Expires is not { } handoffExpiry || handoffExpiry <= now)
+                UserPreferences.Remove("UpdateHandoff");
+            if (UpdateResume.ReadTicket("UpdateResume")?.Resume is not { WasFollowing: true } resume || resume.Expires <= now)
+                UserPreferences.Remove("UpdateResume");
+            return cleaned;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return false; }
+    }
+
+    internal static FileStream? OpenCleanupLock(string root)
+    {
+        var folder = new DirectoryInfo(root);
+        if (!folder.Exists || folder.Attributes.HasFlag(FileAttributes.ReparsePoint)) return null;
+        var path = Path.Combine(root, "update.lock");
+        if (new FileInfo(path) is { Exists: true } file && file.Attributes.HasFlag(FileAttributes.ReparsePoint)) return null;
+        try { return new FileStream(path, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None); }
+        catch (IOException) { return null; }
+    }
+
+    private static readonly string[] JobPayloads = ["update.zip", "new.exe", "WingMan.exe", "job.json", "ready.txt"];
+    private static readonly string[] JobResults = ["result.txt", "update-error.txt"];
+
+    internal static bool SweepFiles(string root, string executable, string? preserveJob, bool confirmed, DateTimeOffset now)
+    {
+        root = Path.GetFullPath(root);
+        bool cleaned = true;
+        foreach (var job in new DirectoryInfo(root).EnumerateDirectories())
+        {
+            if (!Guid.TryParseExact(job.Name, "N", out _) || job.Attributes.HasFlag(FileAttributes.ReparsePoint)
+                || string.Equals(job.FullName, preserveJob, StringComparison.OrdinalIgnoreCase)) continue;
+            var finished = JobResults.Any(name => File.Exists(Path.Combine(job.FullName, name)));
+            if (!finished && now - job.LastWriteTimeUtc < TimeSpan.FromMinutes(5)) continue;
+            var removed = true;
+            foreach (var name in JobPayloads) removed &= TryDeleteFile(Path.Combine(job.FullName, name));
+            if (removed)
+            {
+                foreach (var name in JobResults) removed &= TryDeleteFile(Path.Combine(job.FullName, name));
+                if (removed && !job.EnumerateFileSystemInfos().Any()) job.Delete();
+            }
+            cleaned &= removed;
+        }
+        if (string.Equals(Path.GetFileName(executable), "WingMan.exe", StringComparison.OrdinalIgnoreCase))
+        {
+            cleaned &= TryDeleteFile(executable + ".new");
+            if (confirmed) cleaned &= TryDeleteFile(executable + ".previous");
+        }
+        return cleaned;
+    }
+
+    private static bool TryDeleteFile(string path)
+    {
+        try
+        {
+            var file = new FileInfo(path);
+            if (file.Exists && !file.Attributes.HasFlag(FileAttributes.ReparsePoint)) file.Delete();
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return false; }
     }
 }

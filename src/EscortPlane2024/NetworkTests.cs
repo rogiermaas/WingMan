@@ -57,8 +57,50 @@ internal static class NetworkTests
             check(Throws(() => ApplicationUpdates.ExtractExecutable(zip, Path.Combine(dir, "out.exe"))), "Update archive rejects traversal entries");
         }
         finally { Directory.Delete(dir, true); }
+        CheckUpdateCleanup(check);
     }
     private static bool Throws(Action action) { try { action(); return false; } catch { return true; } }
+
+    private static void CheckUpdateCleanup(Action<bool, string> check)
+    {
+        var fixture = Directory.CreateTempSubdirectory("WingMan-cleanup-").FullName;
+        var updates = Directory.CreateDirectory(Path.Combine(fixture, "updates")).FullName;
+        string Job(string marker)
+        {
+            var directory = Directory.CreateDirectory(Path.Combine(updates, Guid.NewGuid().ToString("N"))).FullName;
+            File.WriteAllText(Path.Combine(directory, "update.zip"), "archive");
+            if (marker.Length > 0) File.WriteAllText(Path.Combine(directory, marker), "result");
+            return directory;
+        }
+        try
+        {
+            var completed = Job("result.txt");
+            var failed = Job("update-error.txt");
+            var abandoned = Job("");
+            Directory.SetLastWriteTimeUtc(abandoned, DateTime.UtcNow.AddHours(-1));
+            var active = Job("");
+            var preserved = Job("update-error.txt");
+            var unknown = Directory.CreateDirectory(Path.Combine(updates, "other-files")).FullName;
+            var manual = Path.Combine(fixture, "manual.txt");
+            File.WriteAllText(manual, "settings");
+            var exe = Path.Combine(fixture, "WingMan.exe");
+            File.WriteAllText(exe + ".previous", "rollback");
+            File.WriteAllText(exe + ".new", "staging");
+            using (var held = ApplicationUpdates.OpenCleanupLock(updates)!)
+                check(ApplicationUpdates.OpenCleanupLock(updates) == null, "Update cleanup cannot acquire an updater's active lock");
+
+            var now = DateTimeOffset.UtcNow;
+            ApplicationUpdates.SweepFiles(updates, exe, preserved, confirmed: false, now);
+            check(!Directory.Exists(completed) && !Directory.Exists(failed) && !Directory.Exists(abandoned),
+                "Cleanup removes old completed, failed and abandoned update files");
+            check(Directory.Exists(active) && Directory.Exists(preserved) && Directory.Exists(unknown) && File.Exists(manual),
+                "Cleanup respects fresh work, the current job and unrelated paths");
+            check(!File.Exists(exe + ".new") && File.Exists(exe + ".previous"), "Cleanup keeps the rollback executable until startup is confirmed");
+            ApplicationUpdates.SweepFiles(updates, exe, null, confirmed: true, now);
+            check(!File.Exists(exe + ".previous") && !Directory.Exists(preserved), "Confirmed startup releases the rollback executable and old job");
+        }
+        finally { Directory.Delete(fixture, true); }
+    }
 
     public static async Task<int> Integration(string server, Diagnostics log, bool publicDiscovery = false)
     {
@@ -67,15 +109,17 @@ internal static class NetworkTests
         lead.Start(new(Server: server, Room: publicDiscovery ? "PUBLIC" : "", Name: "Lead test", Id: leadId, Token: new string('a', 32)), !publicDiscovery);
         var until = DateTimeOffset.UtcNow.AddSeconds(15); var joined = false; var configured = false; long sequence = 0; int received = 0; double maxAge = 0;
         var next = DateTimeOffset.MinValue; var began = DateTimeOffset.UtcNow;
+        string? reportKey = null;
         try
         {
             while (DateTimeOffset.UtcNow < until && received < 20)
             {
                 lead.Drain((m, at) => { if (m.GetProperty("type").GetString() == "error") throw new Exception(m.ToString()); });
-                if (lead.Connected && !joined) { follower.Start(new(Server: server, Room: lead.Room, Name: "Follower test", Id: followerId, Token: new string('b',32), Share: false), false); joined = true; }
+                if (lead.Connected && !joined) { follower.Start(new(Server: server, Room: lead.Room, Name: "Follower test", Id: followerId, Token: new string('b', 32), Share: false), false); joined = true; }
                 follower.Drain((m, at) =>
                 {
                     var type = m.GetProperty("type").GetString();
+                    if (type == "welcome" && m.TryGetProperty("reportKey", out var key)) reportKey = key.GetString();
                     if (type == "error") throw new Exception(m.ToString());
                     if (type == "telemetry" && follower.ClockReady)
                     {
@@ -89,12 +133,26 @@ internal static class NetworkTests
                 var now = DateTimeOffset.UtcNow;
                 if (lead.Connected && follower.ClockReady && now >= next)
                 {
-                    next = now.AddMilliseconds(100); var p = FormationGeometry.Offset(new(52,5,10000),0,250*(now-began).TotalSeconds/3600,0);
-                    lead.Send(new { type = "telemetry", telemetry = new RelayTelemetry(++sequence,now.ToUnixTimeMilliseconds(),0,p.Latitude,p.Longitude,10000,250,90,95,0,"787",false,false,1) });
+                    next = now.AddMilliseconds(100); var p = FormationGeometry.Offset(new(52, 5, 10000), 0, 250 * (now - began).TotalSeconds / 3600, 0);
+                    lead.Send(new { type = "telemetry", telemetry = new RelayTelemetry(++sequence, now.ToUnixTimeMilliseconds(), 0, p.Latitude, p.Longitude, 10000, 250, 90, 95, 0, "787", false, false, 1) });
                 }
                 await Task.Delay(10);
             }
-            log.Write("relay_integration_summary", new { passed = received == 20, publicDiscovery, received, maxAge, follower.RoundTripMs });
+            bool localReport = false;
+            if (Program.DemoMode && RelayClient.ServerUri(server).IsLoopback && !string.IsNullOrEmpty(reportKey))
+            {
+                var test = new FollowerTests.Session(began);
+                var report = new DevReport();
+                report.Record(began, test, new FollowerController(test, log), 42);
+                report.Identify("FNX_321", false);
+                report.Observe(began, 2, new double[AirbusPanel.FenixTrace.Length]);
+                report.Sent(began, "heading", 90, false);
+                report.Feedback(began.AddMilliseconds(150), new(245, 0, 90, 12000, 0, false, false, true, true, began.AddMilliseconds(120)));
+                await report.SendAsync(RelayClient.ServerUri(server), reportKey, CancellationToken.None);
+                localReport = report.Count == 0 && report.Events == 0;
+                if (!localReport) throw new IOException("Sent local test report retained");
+            }
+            log.Write("relay_integration_summary", new { passed = received == 20, publicDiscovery, received, maxAge, follower.RoundTripMs, localReport });
             return received == 20 ? 0 : 2;
         }
         finally { await lead.StopAsync(); await follower.StopAsync(); }

@@ -9,7 +9,7 @@ internal sealed partial class MainForm
     private readonly ToggleSwitch compactFollow = new() { AccessibleName = "Follow user", AutoCheck = false };
     private readonly Label spacingLabel = Label("Behind NM");
     private readonly Label lateralReadout = Label("Centered"), verticalReadout = Label("Same altitude");
-    private readonly Label updateIndicator = Label("Updates pending"), compactUpdateIndicator = Label("Updates pending");
+    private readonly Label updateIndicator = Label(), compactUpdateIndicator = Label();
     private readonly Label speedLimitHint = Label();
     private readonly StableScrollPanel extraPanel = new();
     private TableLayoutPanel circleSpeedRow = null!;
@@ -95,6 +95,7 @@ internal sealed partial class MainForm
         TrafficListSorting.Enable(pilots, TrafficColumn.Text, TrafficColumn.Text, TrafficColumn.Distance, TrafficColumn.Text);
         following.Controls.Add(pilots, 0, 1);
         following.Controls.Add(formationPosition, 0, 2);
+        formationPosition.OrientationChanged += (_, _) => SaveSettings();
         var heightBeforeHiding = ClientSize.Height;
         collapseNearby.Click += (_, _) =>
         {
@@ -222,10 +223,10 @@ internal sealed partial class MainForm
         relayFooter.ForeColor = relay.Connected ? Color.FromArgb(29, 119, 71) : Color.Black;
         delayFooter.Text = relay.Connected && relay.ClockReady ? $"Delay: {relay.RoundTripMs:F0} ms" : "Delay: —";
         buttonHelp.SetToolTip(followable, followable.Checked ? "Others can select you. Click to stop sharing your aircraft." : "Others cannot select you. Click to let them follow you.");
-        bool following = sim.Follower.Active || sim.Follower.WaitingForTelemetry || followSelectedAt != null;
-        followPilot.Checked = compactFollow.Checked = sim.Follower.Active || followSelectedAt != null;
+        bool following = sim.Follower.Active || sim.Follower.WaitingForTelemetry || followSelectedAt != null || resumeAfterUpdate != null;
+        followPilot.Checked = compactFollow.Checked = sim.Follower.Active || (followSelectedAt != null && resumeAfterUpdate == null);
         followPilot.Enabled = following || sim.Connected && SelectedNearbyAircraft?.CanFollow == true;
-        var followHelp = sim.Follower.WaitingForTelemetry ? "Waiting for the same aircraft. Click to cancel automatic resume."
+        var followHelp = sim.Follower.WaitingForTelemetry || resumeAfterUpdate != null ? "Waiting for the same aircraft. Click to cancel automatic resume."
             : SelectedNearbyAircraft is { CanFollow: false }
             ? "This aircraft has no fresh position yet. MSFS name labels alone cannot be followed." : "Follow the selected aircraft; click again to stop.";
         buttonHelp.SetToolTip(followPilot, followHelp);

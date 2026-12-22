@@ -85,32 +85,36 @@ type message struct {
 	Echo       int64      `json:"echo"`
 }
 type member struct {
-	ID     string `json:"id"`
-	Name   string `json:"name"`
-	Share  bool   `json:"share"`
-	Lead   string `json:"lead"`
-	Online bool   `json:"online"`
-	secret [32]byte
-	peer   *peer
-	leftAt time.Time
+	PilotID string `json:"pilotId"`
+	ID      string `json:"id"`
+	Name    string `json:"name"`
+	Share   bool   `json:"share"`
+	Lead    string `json:"lead"`
+	Online  bool   `json:"online"`
+	secret  [32]byte
+	peer    *peer
+	leftAt  time.Time
 }
 type room struct {
 	members map[string]*member
 	touched time.Time
 }
 type peer struct {
-	ws          *websocket.Conn
-	send        chan any
-	room        string
-	id          string
-	done        chan struct{}
-	once        sync.Once
-	sequence    int64
-	sample      int64
-	last        time.Time
-	clockOffset int64
-	position    *telemetry
-	discovery   map[string]time.Time
+	reportKey          string
+	reported           bool
+	ws                 *websocket.Conn
+	send               chan any
+	room               string
+	id                 string
+	done               chan struct{}
+	once               sync.Once
+	sequence           int64
+	sample             int64
+	last               time.Time
+	clockOffset        int64
+	position           *telemetry
+	discovery          map[string]time.Time
+	nextFollowerRanges time.Time
 }
 
 func (p *peer) close() { p.once.Do(func() { close(p.done); p.ws.Close() }) }
@@ -128,6 +132,8 @@ func (p *peer) enqueue(v any) {
 }
 
 type hub struct {
+	reports     string
+	reportMu    sync.Mutex
 	mu          sync.Mutex
 	rooms       map[string]*room
 	releases    string
@@ -246,8 +252,15 @@ func (h *hub) join(p *peer, m message) error {
 	v.Lead = ""
 	p.room = m.Room
 	p.id = m.ID
+	// A public reference derived on the server from the persistent installation
+	// credential. Reusing a name or copying the public ID cannot claim a favourite.
+	key := sha256.Sum256([]byte("wingman/pilot/v1/" + m.ID + "/" + m.Token))
+	v.PilotID = fmt.Sprintf("%x", key[:16])
+	if h.reports != "" {
+		p.reportKey = randomCode() + randomCode()
+	}
 	r.touched = now
-	p.enqueue(map[string]any{"type": "welcome", "protocol": protocol, "room": m.Room, "id": m.ID, "serverTimeMs": now.UnixMilli()})
+	p.enqueue(map[string]any{"type": "welcome", "protocol": protocol, "room": m.Room, "id": m.ID, "pilotId": v.PilotID, "reportKey": p.reportKey, "serverTimeMs": now.UnixMilli()})
 	h.rosterChanged(r)
 	return nil
 }
@@ -323,6 +336,10 @@ func (h *hub) positionSample(p *peer, t *telemetry, observer bool) error {
 	if observer {
 		return nil
 	}
+	if !now.Before(p.nextFollowerRanges) {
+		p.nextFollowerRanges = now.Add(time.Second)
+		h.sendFollowerRanges(r, p, now)
+	}
 	// Do not retain samples or replay old positions to joining clients.
 	r.touched = now
 	packet := map[string]any{"type": "telemetry", "id": p.id, "name": self.Name, "serverTimeMs": sampleTime, "telemetry": t}
@@ -353,6 +370,27 @@ func (h *hub) positionSample(p *peer, t *telemetry, observer bool) error {
 		}
 	}
 	return nil
+}
+
+type followerRange struct {
+	ID         string  `json:"id"`
+	DistanceNM float64 `json:"distanceNm"`
+}
+
+func (h *hub) sendFollowerRanges(r *room, lead *peer, now time.Time) {
+	var ranges []followerRange
+	for _, m := range r.members {
+		if m.Lead != lead.id || m.peer == nil || m.peer.position == nil || now.Sub(m.peer.last) > 3*time.Second {
+			continue
+		}
+		origin := lead.position
+		follower := m.peer.position
+		distance := distanceNm(origin.Latitude, origin.Longitude, follower.Latitude, follower.Longitude)
+		ranges = append(ranges, followerRange{ID: m.ID, DistanceNM: math.Round(distance*100) / 100})
+	}
+	if len(ranges) > 0 {
+		lead.enqueue(map[string]any{"type": "follower_ranges", "ranges": ranges})
+	}
 }
 func distanceNm(lat1, lon1, lat2, lon2 float64) float64 {
 	dlat := (lat2 - lat1) * math.Pi / 180
@@ -476,6 +514,9 @@ func (h *hub) socket(w http.ResponseWriter, r *http.Request) {
 }
 func (h *hub) routes() http.Handler {
 	mux := http.NewServeMux()
+	if h.reports != "" {
+		mux.HandleFunc("POST /v1/diagnostics", h.acceptReport)
+	}
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		fmt.Fprintf(w, `{"ok":true,"protocol":%d}`, protocol)
@@ -536,11 +577,28 @@ func main() {
 		return
 	}
 	listen := flag.String("listen", "127.0.0.1:8787", "HTTP bind address (reverse proxy supplies HTTPS)")
+	reports := flag.String("reports", "", "Private directory for consented diagnostics (disabled when empty)")
 	releases := flag.String("releases", "./releases", "Signed release directory")
 	cert := flag.String("tls-cert", "", "Optional TLS certificate PEM")
 	key := flag.String("tls-key", "", "Optional TLS private key PEM")
 	flag.Parse()
 	h := newHub(*releases)
+	h.reports = *reports
+	if h.reports != "" {
+		if err := os.MkdirAll(h.reports, 0700); err != nil {
+			log.Fatal(err)
+		}
+		if err := h.expireReports(); err != nil {
+			log.Fatal(err)
+		}
+		go func() {
+			for range time.NewTicker(24 * time.Hour).C {
+				if err := h.expireReports(); err != nil {
+					log.Print(err)
+				}
+			}
+		}()
+	}
 	server := &http.Server{Addr: *listen, Handler: h.routes(), ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 30 * time.Second, MaxHeaderBytes: 16384}
 	done := make(chan os.Signal, 1)
 	signal.Notify(done, os.Interrupt, syscall.SIGTERM)

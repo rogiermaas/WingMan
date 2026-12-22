@@ -1,0 +1,488 @@
+// Native packets and offline fixtures share the same instruments.
+'use strict';
+const isNative=document.body.classList.contains('native');
+let live=null,routeMode=false;
+const $=id=>document.getElementById(id);
+const {nm,rad,kt,clamp,step,offset,duration,sampleWindow,geometry,orbitRadius,cas}=Formation;
+const number=id=>$(id).valueAsNumber, yes=id=>$(id).checked, fmt=n=>Math.round(n).toLocaleString('en-US');
+const text=(id,value)=>$(id).textContent=value;
+const sign=n=>(n<0?'−':n>0?'+':'')+fmt(Math.abs(n));
+const icon=name=>'<svg><use href="#i-'+name+'"/></svg>';
+const heading=a=>String(Math.round((a+360)%360)%360).padStart(3,'0')+'°';
+const range=ft=>(ft/nm).toFixed(2)+' NM';
+const wing='WingMan',local='MSFS';
+const fleet = [
+  {name:'Albatross',type:'Boeing 787-10',src:wing,track:32,f:-.32*nm,r:-.06*nm,z:-120,vf:30,vr:8,gs:285,vs:650,leadVs:350,agl:8300},
+  {name:'Orion',type:'Airbus A330',src:wing,track:41,f:-1.28*nm,r:.28*nm,z:300,vf:27,vr:-5,gs:276,vs:650,leadVs:950,agl:7880},
+  {name:'ID S421',type:'Airbus A321',src:local,track:208,f:1.75*nm,r:-1.49*nm,z:1400,vf:25,vr:-8,gs:230,vs:650,leadVs:650},
+  {name:'Falcon',type:'Boeing 737-800',src:wing,track:20,f:-4.7*nm,r:-1.1*nm,z:-620,vf:54,vr:14,gs:266,vs:650,leadVs:420,agl:8800},
+  {name:'Horizon',type:'Airbus A350',src:wing,track:26,f:-12.6*nm,r:.76*nm,z:-2100,vf:19,vr:-1,gs:291,vs:650,leadVs:100,agl:10280},
+  {name:'Coastal',type:'Airbus A320',src:local,label:true}
+];
+const scenes={
+  rate:{f:-18*nm,r:0,vf:315*kt,vr:0,rate:2,ownGs:300,agl:14500,vs:0,z:0,leadVs:0},
+  route:{f:-1.35*nm,r:-.65*nm,z:-50,vf:15,vr:8,routeSlot:[-.82*nm,-.44*nm],
+    path:[[0,0],[-.3*nm,0],[-.48*nm,-.04*nm],[-.67*nm,-.18*nm],[-.82*nm,-.44*nm]]},
+  join:{},stable:{f:-.1*nm,r:0,z:0,vf:0.6,vr:-.2,vs:350},
+  ahead:{f:.21*nm,r:560,z:40,vf:-8,vr:-1,ahead:true},
+  open:{f:-3.2*nm,r:-360,vf:-24,vr:0,gs:411,atCap:true},
+  lost:{lost:true},climb:{climbCap:0,vs:0,z:-700},
+  orbit:{agl:700,gs:85,f:-2.34*nm,r:.4*nm,leadVs:-200,vf:17,vr:285,z:300,vs:0},
+  turn:{turning:true,f:-4.2*nm,r:1.3*nm,vr:-24,track:68},ground:{ground:true},
+  timing:{irregular:true},conflict:{conflict:true}
+};
+let picked=0,mode='idle',filter='all',byName=false,trackUp=false,band,latest,updateTimer,unread=0;
+const messages=[];
+const system=matchMedia('(prefers-color-scheme: dark)');
+function appearance(){
+  const choice=$('theme').value;
+  document.documentElement.dataset.tone=choice==='system' ? system.matches?'dark':'light' : choice;
+}
+try { $('theme').value=localStorage.getItem('WingMan.preview.theme') || 'system' } catch {}
+$('theme').onchange=()=>{
+  appearance();
+  try {localStorage.setItem('WingMan.preview.theme',$('theme').value)} catch {}
+};
+system.onchange=appearance;
+appearance();
+function data(i=picked) {
+  if(isNative)return {...live.target};
+  const scenario=i===0 ? scenes[$('scene').value] : {};
+  return {...fleet[i],...scenario,ground:$('scene').value==='ground'};
+}
+function prefs() {
+  const height=offset(number('height')),right=offset(number('side'));
+  const behind=clamp(number('behind') || 0,0,100);
+  const machIas=cas(number('maxMach'),73600);
+  const max=live?Math.floor(live.cap):yes('manual') ? Math.floor(Math.min(number('maxIas'),machIas)) : 317;
+  const source=live?live.source:!yes('manual')?'MSFS':number('maxIas')<=machIas?'IAS':'Mach';
+  return {height,right,behind,autoVs:yes('autoVs'),altitude:yes('alt'),maxVs:number('maxVs')||1500,
+    max,min:number('minIas'),source};
+}
+function writeLog(line) {
+  const clock=new Date().toLocaleTimeString('en-GB');
+  if(messages.at(0)?.line===line) return;
+  messages.unshift({clock,line});
+  messages.length=Math.min(150,messages.length);
+  $('unread').hidden=false;text('unread',Math.min(++unread,99));
+}
+function drawList(){
+  const list=fleet.map((_,i)=>({...data(i),i})).filter(s=>s.src===wing || filter==='all'||filter==='live'&&!s.label);
+  list.sort((a,b)=>byName ? a.name.localeCompare(b.name) : (Math.hypot(a.f,a.r)||Infinity)-(Math.hypot(b.f,b.r)||Infinity));
+  text('count',list.length);
+  const selected=document.activeElement?.dataset?.index;
+  $('traffic').replaceChildren(...list.map(s=>{
+    const row=document.createElement('button');
+    row.className='target-row'; row.dataset.index=s.i;row.dataset.kind=s.src===wing?'wingman':'msfs';
+    row.dataset.lost=!!s.lost; row.setAttribute('aria-pressed',picked===s.i);
+    const locked=mode!=='idle'&&s.i!==picked;
+    row.setAttribute('aria-disabled',locked);
+    row.title=locked?'Stop following before changing lead':s.label?'Name without a position':s.lost?'Signal lost':s.src+' · '+s.type;
+    const distance=s.lost||s.label?'—':range(Math.hypot(s.f,s.r));
+    const status=s.lost?'Signal lost':s.label?'Name only':s.src+' · Live';
+    row.innerHTML='<span class="symbol">'+icon('jet')+'</span><span><b>'+(s.star?'★ ':'')+s.name+'</b><small>'+s.type+'</small></span><span><b>'+distance+'</b><small>'+status+'</small></span>';
+    row.querySelector('svg').style.transform='rotate('+(s.track||0)+'deg)';
+    row.onclick=()=>{
+      if(locked){show('Lead locked','<p>Stop following '+data().name+' before choosing another pilot. This prevents an unintended change of lead.</p>');return}
+      if(s.i!==picked) band=undefined;
+      picked=s.i;drawList();render();
+    };
+    return row;
+  }));
+  if(selected!==undefined) $('traffic').querySelector('[data-index="'+selected+'"]')?.focus({preventScroll:true});
+}
+function move(id) {
+  const el=$(id),value=offset(number(id));
+  text(id+'Value',sign(value)+' ft');
+  el.dataset.offset=value===0?'centered':'changed';
+  el.style.setProperty('--lo',Math.min(50,50+number(id)*.625)+'%');
+  el.style.setProperty('--hi',Math.max(50,50+number(id)*.625)+'%');
+  const label=!value?'0 ft':fmt(Math.abs(value))+' ft '+(id==='side'?value<0?'left':'right':value<0?'below':'above');
+  el.setAttribute('aria-valuetext',label);el.title=label;
+}
+function draw(s,g,p) {
+  const rot=trackUp && g && !s.ground?g.track:0;
+  const ang=(s.track-rot)*rad;
+  const polar=(a,r)=>[Math.sin(a*rad)*r,-Math.cos(a*rad)*r];
+  const compass=[];
+  for(let i=0;i<360;i+=5){
+    const major=i%30===0,[x,y]=polar(i-rot,major?82:i%10?87:85),[u,v]=polar(i-rot,90);
+    compass.push('<path d="M'+x+' '+y+' L'+u+' '+v+'" stroke="'+(major?'#7b9fb7':'#43617a')+'" stroke-width="'+(major?1.5:1)+'"/>');
+    if(i%90===0){
+      const [tx,ty]=polar(i-rot,101);
+      compass.push('<text x="'+tx+'" y="'+(ty+4)+'" fill="'+(!i?'#b3e4ff':'#8ba8bf')+'" font-size="12" font-weight="600" text-anchor="middle">'+'NESW'[i/90]+'</text>');
+    }
+  }
+  $('rose').innerHTML='<circle r="90" stroke="#41607a" stroke-width="1" fill="#10273b"/><circle r="45" stroke="#37566f" stroke-dasharray="3 4" stroke-width="1"/><path d="M0 -88V88M-88 0H88" stroke="#2e4b62" stroke-width="1"/>'+compass.join('');
+  text('orientation',trackUp && !s.ground?'Track ↑':'N ↑');
+  $('orientation').setAttribute('aria-pressed',trackUp);
+  $('orientation').disabled=!g||s.ground;
+  if(!g){
+    $('marks').innerHTML='<text y="4" text-anchor="middle" fill="#aec5d8" font-size="13">'+(s.lost?'Signal lost':'No position')+'</text>';
+    text('scale','');return;
+  }
+  const moving=canProject(s)&&!s.ground&&!s.orbit&&!s.turning&&!s.speedIssue&&Math.abs(g.closing)>=2;
+  const fit=Math.max(100,g.distance,s.orbit?s.radius*nm:Math.hypot(p.behind*nm,p.right),moving?g.after:0);
+  const scale=[.025,.05,.1,.15,.2,.25,.3,.4,.5,.75,1,1.5,2,2.5,3,4,5,7.5,10,15,20,30,40,50,75,100,150].find(m=>m*nm>=fit*1.14) || 150;
+  const units=90/(scale*nm);
+  const xy=(f,r)=>[(f*Math.sin(ang)+r*Math.cos(ang))*units,(-f*Math.cos(ang)+r*Math.sin(ang))*units];
+  const [x,y]=xy(s.f,s.r),[a,b]=xy(s.routeSlot?.[0]??-p.behind*nm,s.routeSlot?.[1]??p.right),[u,v]=xy(s.f+s.vf*10,s.r+s.vr*10);
+  const jet=(x,y,course,color,size)=>'<g transform="translate('+x+' '+y+') rotate('+(course-rot)+')" color="'+color+'"><use href="#i-jet" x="'+(-size/2)+'" y="'+(-size/2)+'" width="'+size+'" height="'+size+'"/></g>';
+  const trail=xy(65/units,0);
+  let marks='<path d="M0 0 L'+trail.join(' ')+'" stroke="#76d2fc" stroke-width="1" stroke-dasharray="3 4" opacity=".65"/>';
+  if(routeMode&&s.path?.length>1&&!s.orbit)
+    marks+='<polyline points="'+s.path.map(pair=>xy(...pair).join(',')).join(' ')+'" stroke="var(--mint)" stroke-width="1.7" fill="none" opacity=".86"><title>Recorded lead track</title></polyline>';
+  if(s.orbit){
+    marks+='<circle r="'+s.radius*nm*units+'" stroke="var(--mint)" stroke-width="1.5" stroke-dasharray="5 4"/>';
+  } else if(!s.routeBuilding && !s.unknown) {
+    marks+'<path d="M'+x+' '+y+' L'+a+' '+b+'" stroke="var(--mint)" stroke-width="1.1" stroke-dasharray="2 4" opacity=".8"/>';
+    const side=g.error<100?26:18;
+    marks+='<rect x="'+(a-side/2)+'" y="'+(b-side/2)+'" width="'+side+'" height="'+side+'" rx="3" stroke="var(--mint)" stroke-width="1.7" stroke-dasharray="4 2" fill="#65d79e19"/>';
+  }
+  if(moving && Math.hypot(x-u,y-v)>11){
+    marks+='<path d="M'+x+' '+y+' L'+u+' '+v+'" stroke="var(--gold)" stroke-width="1.5"/><circle cx="'+u+'" cy="'+v+'" r="4" stroke="var(--gold)" stroke-width="1.5" fill="#112639"><title>Your relative position in 10 s</title></circle>';
+  }
+  $('marks').innerHTML=marks+jet(0,0,s.track,'var(--cyan)',26)+jet(x,y,g.track,'var(--gold)',23);
+  text('scale',scale+' NM');
+  $('scale').title='Outer ring radius. Inner ring is half this distance.';
+  $('map').setAttribute('aria-label','Lead at centre, your aircraft '+range(g.distance)+' away. Outer ring '+scale+' NM.');
+}
+function drawTrend(s,g) {
+  const visible=g&&canProject(s)&&!s.orbit&&!s.ground&&!s.turning&&Math.abs(g.closing)>=2;
+  $('trend').dataset.open=visible&&g.closing<0;
+  $('vector').hidden=!visible;
+  $('vector').style.display=visible?'':'none';
+  if(!visible){
+    text('trendRate',!g?'No motion data':s.ground?'On ground':s.orbit?'Clockwise orbit':s.turning?'Lead turning':!canProject(s)?'Projection paused':'Steady range');
+    text('trendProjection',s.orbit?s.radius.toFixed(2)+' NM':'');return;
+  }
+  const closing=g.closing>0,ft=Math.round(g.after-g.distance);
+  $('trend').title='Rate of change of the distance between aircraft. The ETA uses the requested slot instead.';
+  text('trendRate',(closing?'Closing ':'Opening ')+fmt(Math.abs(g.closing))+' ft/s');
+  text('trendProjection',sign(ft)+' ft / 10 s');
+  const end=86+Math.sign(ft)*clamp(Math.abs(ft)/5,17,79);
+  const signX=ft<0?-1:1, color=closing?'var(--mint)':'var(--gold)';
+  const x=end-8*signX;
+  $('vector').innerHTML='<path d="M3 8H169" stroke="#35516a"/><path d="M86 8 H'+end+' M'+(x-4*signX)+' 4 L'+x+' 8 l'+(-4*signX)+' 4" stroke="'+color+'" stroke-width="1.6"/><circle cx="86" cy="8" r="3" fill="'+color+'"/><circle cx="'+end+'" cy="8" r="4" fill="var(--scope)" stroke-width="1.5" stroke="'+color+'"/>';
+}
+function reason(s,p,g) {
+  if(s.ground)return 'Take off and climb to 500 ft AGL';
+  if(s.lost)return 'Waiting for fresh lead data';
+  if(!g)return 'No usable position';
+  if(s.speedIssue)return s.speedIssue;
+  if(!yes('alt')&&!yes('heading')&&!yes('speed'))return 'Choose a control axis';
+  if(document.querySelector('input[type=number]:enabled:invalid')||[...document.querySelectorAll('input[type=number]:enabled')].some(i=>i.value===''))return 'Check the highlighted settings';
+  if(p.min>=p.max)return 'Minimum IAS must be below '+p.max+' kt';
+  if(yes('circleBelow')&&s.agl==null)return 'Lead AGL unavailable';
+  if(!s.orbit&&!p.behind&&!p.right&&!p.height)return 'Choose a non-zero separation';
+  return '';
+}
+function setMode(value,line) {
+  mode=value;if(line)writeLog(line);drawList();render();
+}
+function render(){
+  if(isNative&&!live)return;
+  const s=data(),p=prefs();
+  $('maxIas').disabled=$('maxMach').disabled=!yes('manual');
+  $('samples').hidden=$('samples').disabled=$('smoothing').value==='auto';
+  $('circleHeight').disabled=!yes('circleBelow');
+  $('autoVs').disabled=!yes('alt');
+  $('maxVs').disabled=!yes('alt')||!yes('autoVs');
+  if(!live){
+  s.orbit=yes('circleBelow') && s.agl!=null && s.agl<=number('circleHeight');
+  const radius=orbitRadius(Math.max(215,Math.min(p.max,number('circleIas'))*1.04),12);
+  s.radius=Math.max(p.behind,radius);
+  }
+  $('side').disabled=$('height').disabled=s.orbit;
+  for(const name of ['side','height'])move(name);
+  if(s.orbit){
+    text('sideValue','Held');text('heightValue',fmt(number('circleHeight'))+' ft');
+  }
+  text('slotLabel',s.orbit?'Orbit':'Slot');
+  text('spacingLabel',s.orbit?'Radius':'Behind');
+  const hz=s.src===wing && !s.lost && mode==='active'?(s.irregular?8:10):1;
+  const positions=live?[]:Array.from({length:30},(_,i)=>{
+    const at=(i-29)/hz;
+    const stamp=at+(s.irregular && i%4===0 ? .025 : 0);
+    const d=at*(s.gs+(s.conflict?65:0))*kt;
+    return {t:stamp,n:d*Math.cos(s.track*rad),e:d*Math.sin(s.track*rad)};
+  });
+  const speed=live||s.label||s.lost?null:Formation.speedCheck(positions,s.src===wing?s.gs:null,s.turning);
+  if(speed?.gs!=null){
+    s.vf+=(s.gs-speed.gs)*kt;
+    s.gs=speed.gs;
+  }else if(speed)s.speedIssue=speed.source;
+  const g=s.label||s.lost ? null : geometry(s,p);
+  const blocked=live?(s.label?'Waiting for data':''):reason(s,p,g);
+  if(!live&&blocked&&mode==='active'){
+    mode=s.lost&&yes('autoResume')?'waiting':'idle';writeLog('Commands stopped. '+blocked+'.');drawList();
+  }
+  const busy=mode!=='idle';
+  const times=positions.map(sample=>sample.t);
+  const smoothing=g&&!live?sampleWindow(g.distance/nm,times,$('samples').disabled?null:clamp(number('samples')||3,3,30),band,s.turning):null;
+  band=smoothing?.band;
+  latest={s,p,g,smoothing,hz,blocked,speed};
+  text('target-name',s.name);
+  text('target-detail',s.type+' · '+(s.lost?'Signal lost':s.label?'Name only':s.src));
+  $('presets').disabled=s.orbit;
+  if(!$('app').classList.contains('compact')){draw(s,g,p);drawTrend(s,s.speedIssue?null:g)}
+  const metric=(id,label,value)=>$(id).innerHTML=label+'<b>'+value+'</b>';
+  const manualRate=s.rate!=null&&s.rate!==1;
+  const back=manualRate?Formation.catchUp(s,g,p,live?live.ownAgl:14000).find(c=>c.rate===s.rate):null;
+  const etaAllowed=g&&!blocked&&!s.orbit&&!s.ahead&&!s.turning;
+  const estimate=manualRate?back?.until:etaAllowed?g.seconds:null;
+  const eta=duration(etaClock.read(estimate,[live?.selectedKey,p.behind,p.height,p.right,p.maxVs,p.altitude,p.autoVs,routeMode,s.rate].join('/'),performance.now()/1000,!!live));
+  text('eta',eta);$('eta').classList.toggle('long',eta.length>5);
+  text('etaTitle',manualRate?'1× in':s.orbit?'Orbit':'Slot ETA');
+  $('etaTitle').insertAdjacentHTML('beforeend',icon('info'));
+  $('distance').innerHTML=g?(g.distance/nm).toFixed(2)+' <small>NM</small>':'—';
+  let timesLine=blocked || g?.reason || '';
+  if(manualRate){
+    timesLine=back?'To 5 NM before slot':'Return to 1×';
+  } else if (s.orbit && !blocked) {
+    text('eta','↻');timesLine='Lead '+fmt(s.agl)+' ft AGL';
+  } else if(etaAllowed && !g.reason) {
+    timesLine=g.inPlace?'At the selected position':'Position '+duration(g.horizontal)+'|Height '+(g.planned?'~':'')+duration(g.vertical);
+  }
+  $('times').replaceChildren(...timesLine.split('|').map(line=>{const el=document.createElement('span');el.textContent=line;return el}));
+  $('times').classList.toggle('warning',!!(blocked||g?.reason&&!s.orbit));
+  if(g){
+    metric('along',s.f>0?'Ahead':'Behind',range(Math.abs(s.f)));
+    metric('across',s.r<0?'Left of lead':s.r>0?'Right of lead':'On track',fmt(Math.abs(s.r))+' ft');
+    metric('altitude',s.z<0?'Below lead':s.z>0?'Above lead':'Level',fmt(Math.abs(s.z))+' ft');
+  }else ['along','across','altitude'].forEach(id=>text(id,''));
+  text('miniName',s.name);text('miniRange',g?range(g.distance):'—');
+  text('miniHeight',g?sign(s.z)+' ft':'—');text('miniEta',manualRate?'1× in '+eta:s.orbit?'Orbit':'ETA '+eta);
+  extras(s,g,p);
+  if(live){renderDesktop(s,g,p);return}
+  $('follow').disabled=!busy&&(!!blocked||s.rate>1);
+  $('follow').dataset.stop=busy;
+  $('follow').innerHTML=icon(busy?'stop':'target')+(mode==='waiting'?'Cancel resume':busy?'Stop following':s.orbit?'Start circling':'Follow user');
+  if(yes('observeOnly'))$('follow').innerHTML=icon(busy?'stop':'target')+(busy?'Stop preview':'Preview flight');
+  $('follow').title=busy?'Stop commands. Leave selectors unchanged.':blocked||'Demo only. No connection to MSFS.';
+  let phase=mode==='active'?'Following '+s.name:'Ready to follow',why='Preview · No commands sent',kind=busy?'good':'';
+  if(blocked){
+    phase=mode==='waiting'?'Waiting for '+s.name:'Follow unavailable';why=blocked;kind='warn';
+  }else if(!busy){
+    if(s.orbit){phase='Ready to circle';why='Radius '+s.radius.toFixed(2)+' NM · '+fmt(number('circleHeight'))+' ft AGL';}
+    else if(g?.inPlace)why='Already in position';
+  }else if(s.orbit){
+    phase='Circling '+s.name;why=(s.radius>p.behind?'Widened to ':'Radius ')+s.radius.toFixed(2)+' NM · '+fmt(number('circleHeight'))+' ft AGL';
+  }else if(s.ahead){phase='Ahead hold';why='Holding course until the lead is ahead';kind='warn'}
+  else if(s.climbCap===0&&p.altitude&&p.autoVs){phase='Climb paused';why='V/S 0 · Recovering airspeed';kind='warn'}
+  else if(s.atCap&&yes('speed')&&!yes('manual')){phase='At speed limit';why='Lead is still pulling away';kind='warn'}
+  else if(s.turning){phase='Lead turning';why='ETA paused until the track settles'}
+  else if(g.inPlace){phase='In formation';why='Holding position with '+s.name}
+  else why='Joining formation · '+smoothing.count+' samples';
+  if(yes('observeOnly')&&mode==='active'){phase='Read only · '+s.name;why='No commands sent'}
+  if(s.rate>1){phase='Manual · '+s.rate+'×';why='Return to 1× to follow';kind='warn'}
+  text('phase',phase);text('why',why);$('state').dataset.kind=kind;$('state').title=phase+' · '+why+' · Flight details';
+  text('samplesInfo',smoothing?smoothing.count+' samples · '+smoothing.span.toFixed(1)+' s at '+hz+' Hz'+(s.turning?' · Turn':''):'Waiting for positions');
+  $('limits').innerHTML='IAS <b>'+(Number.isFinite(p.min+p.max)?p.min+'–'+p.max:'—')+' kt</b> '+p.source+icon('right');
+  text('redline',Number.isFinite(p.max)?p.source+' limit · '+p.max+' kt':'Review limits');
+  text('circleRule',yes('circleBelow')&&Number.isFinite(number('circleHeight'))?'Resume above '+fmt(number('circleHeight')+100)+' ft AGL':'How circling works');
+  // Readback is a cockpit observation. Changing a WingMan option cannot change the reported mode.
+  text('ap',s.ground?'AP off':s.vs===0?'AP · ALT':'AP · V/S');
+}
+function scenario(){
+  const which=$('scene').value;
+  routeMode=which==='route';
+  if(routeMode)$('behind').value=1;
+  $('returnSignal').hidden=which!=='lost';
+  picked=0; band=undefined;filter='all';$('circleBelow').checked=which==='orbit';
+  if(which==='orbit'){$('circleHeight').value=1000;$('behind').value='1.0'}
+  if(which==='stable'||which==='join'){
+    $('behind').value='0.1';$('height').value=$('side').value=0;
+  }
+  if(which==='climb'){$('autoVs').checked=$('alt').checked=true;$('height').value=0}
+  if(which==='lost'){
+    mode=yes('autoResume')?'waiting':'idle';
+    writeLog('Signal lost. Commands stopped.'+(mode==='waiting'?' Waiting for the same lead.':' Resume manually.'));
+  } else mode=which==='rate'||which==='ground'||which==='join'?'idle':'active';
+  applyFilter();
+}
+function applyFilter(){
+  document.querySelectorAll('.filter').forEach(b=>b.setAttribute('aria-pressed',b.dataset.filter===filter));
+  drawList();render();
+}
+document.querySelectorAll('.filter').forEach(b=>b.onclick=()=>{filter=b.dataset.filter;applyFilter()});
+$('sort').onclick=()=>{byName=!byName;text('sort',byName?'Name ↑':'Range ↑');drawList()};
+$('scene').onchange=scenario;
+$('returnSignal').onclick=()=>{
+  const resume=mode==='waiting'&&yes('autoResume')&&picked===0;
+  $('returnSignal').hidden=true;$('scene').value='join';
+  const s=data(),p=prefs();
+  const ok=resume&&!reason(s,p,geometry(s,p));
+  setMode(ok?'active':'idle',ok?'Fresh data from Albatross. Following resumed.':'Signal restored. Following remains off.');
+};
+$('reset').onclick=()=>location.replace(location.href.split('#')[0].split('?')[0]+'?reset='+Date.now());
+$('orientation').onclick=()=>{trackUp=!trackUp;render()};
+$('toggleList').onclick=()=>{
+  const hide=$('columns').classList.toggle('no-list');
+  $('toggleList').setAttribute('aria-expanded',!hide);$('toggleList').querySelector('span').textContent=hide?'Show list':'Hide list';
+};
+$('compact').onclick=()=>{
+  const compact=$('app').classList.toggle('compact');
+  $('compact').innerHTML=icon(compact?'expand':'compact')+'<span>'+(compact?'Expand':'Compact')+'</span>';
+  $('compact').title=compact?'Expand window':'Compact view';
+  if(!compact)render();
+};
+$('sharing').onchange=()=>{
+  $('followers').hidden=!yes('sharing');$('private').hidden=yes('sharing');
+  writeLog(yes('sharing')?'Your aircraft is followable.':'Sharing off. Observer position still sent to the relay.');
+};
+$('pin').onclick=()=>$('pin').setAttribute('aria-pressed',$('pin').getAttribute('aria-pressed')!=='true');
+$('follow').onclick=()=>mode==='idle'?setMode('active','Following '+data().name+'.'):setMode('idle','Following stopped. No further commands.');
+$('autoResume').onchange=()=>{
+  if(!yes('autoResume')&&mode==='waiting')setMode('idle','Automatic resume cancelled.');
+};
+function advanced(open){
+  $('advanced').hidden=!open;$('more').setAttribute('aria-expanded',open);
+  $('more').title=open?'Hide settings':'More settings';
+  $('more').setAttribute('aria-label',$('more').title);
+}
+$('more').onclick=()=>advanced($('advanced').hidden);
+$('limits').onclick=()=>{advanced(true);$('minIas').focus()};
+for(const id of ['height','side']){
+  const input=$(id);
+  input.onpointerup=e=>{
+    const rect=input.getBoundingClientRect();
+    const delta=id==='side'?e.clientX-rect.x-rect.width/2:e.clientY-rect.y-rect.height/2;
+    if(Math.abs(delta)<=6){input.value=0;render()}
+  };
+  input.onkeydown=e=>{
+    if(e.key==='0'){e.preventDefault();input.value=0;render()}
+  };
+}
+for(const input of document.querySelectorAll('#advanced input:not(#autoUpdate),#tracking input,#smoothing')){
+  input.oninput=render;
+  if(input.type==='number'){
+    input.required=true;
+    input.onchange=()=>{
+      if(!input.validity.valid)input.reportValidity();
+      render();
+    };
+  }
+}
+document.onkeydown=e=>{
+  if(e.key==='Escape'&&mode!=='idle'&&!$('dialog').open){e.preventDefault();setMode('idle','Following stopped by pilot.')}
+};
+
+function show(title,html) {
+  text('dialogTitle',title);$('body').innerHTML=html;
+  if(!$('dialog').open)$('dialog').showModal();
+}
+const pair=(label,value)=>'<div class="pair"><span>'+label+'</span><b>'+value+'</b></div>';
+const close=()=>$('dialog').close();
+$('close').onclick=close;
+$('identity').onclick=()=>{
+  show('Pilot name','<input id="name" aria-label="Pilot name" type="text" maxlength="24"><p>Changing your pilot name stops following and reconnects you to the relay.</p><button class="primary" id="saveName">Save</button>');
+  $('name').value=$('pilot').textContent;$('name').select();
+  $('saveName').onclick=()=>{
+    const name=$('name').value.trim();if(!name)return;
+    if(name!==$('pilot').textContent){text('pilot',name);setMode('idle','Pilot name changed. Reconnecting.')}
+    close();
+  };
+  $('name').onkeydown=e=>{if(e.key==='Enter')$('saveName').click()};
+};
+$('messages').onclick=()=>{
+  unread=0;$('unread').hidden=true;
+  show('Messages',messages.length?messages.map(m=>'<p><b>'+m.clock+'</b> · '+m.line+'</p>').join(''):'<p>No messages this session.</p>');
+};
+$('presets').onclick=()=>{
+  const presets=[['Trail',.1,0,0],['Left echelon',.1,-300,0],['Right echelon',.1,300,0],['Left abeam',0,-500,0],['Right abeam',0,500,0],['Air train',5,0,0]];
+  if(saved)presets.unshift(['My formation',...saved]);
+  show('Formation presets','<p>Behind · Lateral · Height. Changes take effect immediately.</p>'+presets.map(([label,back,side,h],i)=>
+    '<button class="choice" data-preset="'+i+'">'+label+'<small>'+back.toFixed(1)+' NM · '+sign(side)+' ft · '+sign(h)+' ft</small></button>').join('')+
+    '<button class="primary" id="savePreset">Remember this position</button>');
+  document.querySelectorAll('[data-preset]').forEach(b=>b.onclick=()=>{
+    const [,back,side,h]=presets[+b.dataset.preset];
+    $('behind').value=back.toFixed(1);$('side').value=step(side);$('height').value=step(h);render();if(live)saveOptions();close();
+  });
+  $('savePreset').onclick=()=>{
+    const p=prefs();saved=[p.behind,p.right,p.height];close();writeLog('Formation saved for this session.');
+  };
+};
+let saved;
+function flightDetails(){
+  const {s,p,g,blocked}=latest;
+  const section=g?pair('Ground speed · you / lead',fmt(g.gs)+' / '+fmt(s.gs)+' kt')+
+    pair('True track · you / lead',heading(g.track)+' / '+heading(s.track))+
+    pair('V/S · you / lead',sign(s.vs)+' / '+sign(s.leadVs)+' ft/min')+
+    (s.orbit?pair('Requested / effective radius',p.behind.toFixed(1)+' / '+s.radius.toFixed(2)+' NM')+
+    '<p>Radius accounts for the example speed, wind and a nominal 20° bank. Slot ETA is suspended during circling.</p>':
+    pair('Along / across correction',sign(g.df)+' / '+sign(g.dr)+' ft')+
+    pair('Height correction',sign(g.dz)+' ft')+
+    (blocked?'<p>'+blocked+'</p>':g.reason?'<p>'+g.reason+'. No reliable arrival time at this motion.</p>':
+    pair('Horizontal time to slot',duration(g.horizontal))+pair('Height time',duration(g.vertical))+
+    '<p>ETA is the longer of the two times. Both changes can happen together. '+(g.planned?'~ uses planned relative V/S because the current motion is not closing the height gap.':'Based on current relative motion and the selected V/S limit.')+' Timing changes as either aircraft manoeuvres.</p>')):'<p>'+blocked+'</p>';
+  show('Flight details · '+s.name, section+'<p>Offsets follow the lead’s track. The dashed square marks the requested position. The open circle projects relative motion ten seconds ahead.</p>'+
+    '<p>Simulator example only. Check AP, speed mode and autothrottle in your cockpit.</p>');
+}
+$('state').onclick=$('etaDetail').onclick=flightDetails;
+$('samplesInfo').onclick=()=>{
+  const active=latest.smoothing,speed=latest.speed;
+  show('Position smoothing','<p>Auto at 10 Hz. Range is the distance between aircraft.</p>'+pair('Up to 0.5 NM','3 samples')+pair('0.5–2 NM','5 samples')+pair('2–10 NM','8 samples')+pair('Over 10 NM','12 samples')+
+    '<p>Auto limits history to 1.1 seconds where possible, keeping at least three measurements. A turn shortens the history to at most five. A 10% margin prevents switching back and forth.</p>'+
+    (active?pair('Position · requested / used',active.requested+' / '+active.count)+
+      pair('Speed check',speed.count+' samples · '+speed.span.toFixed(2)+' s')+
+      pair('GS from positions',speed.derived==null?'—':speed.derived.toFixed(1)+' kt')+
+      pair('Speed source',speed.source):'')+
+    '<p>Nearby traffic updates at about 1 Hz. Follow a WingMan pilot in this demo to see 10 Hz.</p>');
+};
+$('redline').onclick=()=>show('Airspeed limits',pair('Active ceiling',latest.p.max+' kt · '+latest.p.source)+
+  '<p>MSFS supplies the upper speed limit when available. This example uses a 320 kt redline minus 3 kt. Minimum IAS is a pilot setting. A reliable lower tape limit is not always available.</p>'+
+  '<p>Manual maximum uses the lower of your IAS and Mach caps at current pressure. In this example atmosphere, Mach '+number('maxMach').toFixed(2)+' equals about '+fmt(cas(number('maxMach'),73600))+' kt IAS. Changing one cap leaves the other intact.</p>');
+$('circleRule').onclick=()=>show('Circling','<p>At or below '+fmt(number('circleHeight'))+' ft above the ground under the lead, fly a clockwise circle at that height above the same reference. Normal offsets are held for later.</p>'+
+  '<p>Resume above '+fmt(number('circleHeight')+100)+' ft AGL with a valid track and ground speed over 40 kt. Requires WingMan lead height data. This does not account for terrain along your own path.</p>');
+$('ap').onclick=$('connection').onclick=()=>{
+  const {s}=latest;
+  show('Aircraft & connection',pair('Simulator','MSFS 2024 · Demo')+pair('Adapter','Standard SimConnect')+
+    pair('AP master',s.ground?'Off':'Engaged')+pair('Autothrottle',s.ground?'Off':'Armed')+
+    (s.ground?'':pair('Selected speed',s.orbit?'200 kt':s.atCap?'317 kt':'260 kt')+
+      pair('Selected heading',s.orbit?'117°':'032°')+
+      pair('Selected altitude',s.orbit?'1,500 ft':s.climbCap===0?'10,000 ft':'12,000 ft')+
+      pair('Selected V/S',s.orbit||s.climbCap===0?'0 ft/min':'+700 ft/min'))+
+    pair('Requested outputs',['speed','heading','alt'].filter(yes).map(k=>k==='alt'?'altitude':k).join(', ')||'None')+
+    pair('Lead data',s.label||s.lost?'Unavailable':latest.hz+' Hz · '+s.src)+pair('Relay round trip','24 ms')+
+    '<p>Armed does not confirm active speed control. WingMan leaves AP master and autothrottle to you. Escape stops further commands while the app has focus.</p>');
+};
+$('diagnostics').onclick=()=>show('Traffic diagnostics',pair('List updates','1 Hz')+pair('MSFS scan','Every 5 s')+pair('Lead source',data().src)+pair('Position',latest.g?latest.hz+' Hz':'Unavailable')+
+  '<p>Discovery runs automatically. MSFS contacts can be AI or multiplayer traffic. Contacts with names only cannot be followed.</p>');
+$('locateRuntime').onclick=()=>show('SimConnect','<p>WingMan loads its own client DLL. In the desktop app you can locate a compatible runtime manually. This offline preview does not load a DLL or change any files.</p>');
+$('scan').onclick=()=>{
+  text('scan','Scanning…');setTimeout(()=>{text('scan','Scan MSFS');writeLog('MSFS scan complete. Two local contacts.');},700);
+};
+function finishUpdate(){
+  clearInterval(updateTimer);updateTimer=undefined;
+  $('updateActions').hidden=true;text('version','v1.1.11');writeLog('Update completed in the demo. No files changed.');
+}
+function previewUpdate(){
+  clearInterval(updateTimer);$('updateActions').hidden=false;
+  const automatic=yes('autoUpdate');
+  $('countdown').hidden=!automatic;$('install').hidden=false;$('skip').hidden=false;
+  text('updateText',automatic?'Update in':'Update available');
+  if(!automatic)return;
+  const until=Date.now()+60000;
+  function tick(){
+    const left=Math.max(0,Math.ceil((until-Date.now())/1000));
+    text('countdown',left+'s');$('countdown').dateTime='PT'+left+'S';
+    if(!left)finishUpdate();
+  }
+  updateTimer=setInterval(tick,250);tick();
+}
+$('check').onclick=$('version').onclick=()=>{
+  if(!$('updateActions').hidden)return;
+  text('check','Checking…');$('check').disabled=$('version').disabled=true;
+  setTimeout(()=>{
+    text('check','Check for updates');$('check').disabled=$('version').disabled=false;
+    if($('version').textContent==='v1.1.11'){writeLog('No updates found.');return}
+    previewUpdate();
+  },600);
+};
+$('install').onclick=finishUpdate;
+$('skip').onclick=()=>{
+  clearInterval(updateTimer);updateTimer=undefined;$('updateActions').hidden=true;writeLog('Update skipped for now.');
+};
+$('autoUpdate').onchange=()=>{if(!$('updateActions').hidden)previewUpdate()};
+// desktop.js starts the appropriate data source.

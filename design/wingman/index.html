@@ -1,0 +1,177 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'none'; form-action 'none'">
+<title>WingMan · Formation preview</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<svg aria-hidden="true" class="icons" xmlns="http://www.w3.org/2000/svg"><defs>
+  <symbol id="i-jet" viewBox="-12 -12 24 24"><path fill="currentColor" stroke="none" d="M0 -11Q1.5 -11 1.65 -7L2 -3 10 2V4L2 2 1.4 7 4 9V10L0 9.5 -4 10V9L-1.4 7 -2 2 -10 4V2L-2 -3 -1.65 -7Q-1.5 -11 0 -11"/></symbol>
+  <symbol id="i-pin" viewBox="0 0 24 24"><path d="M15 3l6 6m-2-2-5 5-.5 5.5-2 2-7-7 2-2L12 10l5-5M8 16l-6 6"/></symbol>
+  <symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="7" r="4"/><path d="M4 21a8 7 0 0 1 16 0"/></symbol>
+  <symbol id="i-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+  <symbol id="i-right" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol>
+  <symbol id="i-inbox" viewBox="0 0 24 24"><path d="M5 4h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-9l-6 4v-4a2 2 0 0 1-1-2V6a2 2 0 0 1 2-2ZM7 9h10M7 13h7"/></symbol>
+  <symbol id="i-compact" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M11 12h7v5h-7z"/></symbol>
+  <symbol id="i-expand" viewBox="0 0 24 24"><path d="M8 4H4v4m16 0V4h-4M4 16v4h4m8 0h4v-4"/></symbol>
+  <symbol id="i-split" viewBox="0 0 24 24"><rect x="2.5" y="4" width="19" height="16" rx="2"/><path d="M9 4v16"/></symbol>
+  <symbol id="i-theme" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 1 0 18Z" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="i-target" viewBox="0 0 24 24"><circle cx="12" cy="12" r="7"/><path d="M12 2v5m0 10v5M2 12h5m10 0h5"/><circle cx="12" cy="12" r="1"/></symbol>
+  <symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M6 18 18 6"/></symbol>
+  <symbol id="i-compass" viewBox="0 0 24 24"><path d="m12 3 8 18-8-4-8 4Z"/></symbol>
+  <symbol id="i-layout" viewBox="0 0 24 24"><path d="M12 2v6m-3-3h6m-10 8v6m-3-3h6m11-3v6m-3-3h6"/></symbol>
+  <symbol id="i-stop" viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" fill="currentColor" rx="2"/></symbol>
+  <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-9v.4"/></symbol>
+</defs></svg>
+<div class="demo" lang="nl">
+  <span><i></i> Ontwerp <span class="wide">· Voorbeeldgegevens</span> · Offline</span>
+  <label>Scenario <select id="scene">
+    <option value="join">Inlopen</option><option value="stable">In formatie</option>
+    <option value="ahead">Voor de lead</option><option value="open">Lead loopt uit</option>
+    <option value="lost">Signaal weg</option><option value="climb">Klim begrensd</option>
+    <option value="orbit">Cirkelen</option><option value="turn">Bocht</option>
+    <option value="ground">Voor vertrek</option><option value="timing">Onregelmatige timing</option>
+    <option value="conflict">Snelheidsconflict</option>
+    <option value="rate">Inhalen op 2×</option><option value="route">Route volgen</option>
+  </select></label>
+  <button id="returnSignal" hidden>Signaal terug</button>
+  <button id="reset">Herstel</button>
+</div>
+<main id="app">
+  <header>
+    <div class="brand"><img src="../../assets/branding/wingman-48.png" width="25" height="25" alt="">WingMan</div>
+    <button id="identity" title="Edit pilot name"><svg><use href="#i-user"/></svg><span id="pilot">Rogier</span><svg class="tiny"><use href="#i-down"/></svg></button>
+    <span class="grow"></span>
+    <button id="review" title="Flight analysis" aria-label="Flight analysis"><svg viewBox="0 0 24 24"><path d="M3 4v16h18M6 14l4-5 4 3 6-8"/></svg><span class="wide">Flight analysis</span></button>
+    <button id="messages" title="Session messages" aria-label="Messages"><svg><use href="#i-inbox"/></svg><span class="wide">Messages</span><span id="unread" hidden></span></button>
+    <label class="picker" title="Appearance"><svg><use href="#i-theme"/></svg>
+      <select id="theme" aria-label="Appearance"><option value="system">System</option><option value="dark">Dark</option><option value="light">Light</option></select>
+    </label>
+    <button id="pin" aria-pressed="false" title="Keep on top (simulated)" aria-label="Keep on top"><svg><use href="#i-pin"/></svg></button>
+    <button id="compact" title="Compact view"><svg><use href="#i-compact"/></svg><span>Compact</span></button>
+  </header>
+  <div class="sharebar">
+    <label class="switch"><input type="checkbox" id="sharing" checked> Followable</label>
+    <div id="followers"><span>Following you</span><b>Skylark <em>0.42 NM</em></b><b>Northstar <em>1.16 NM</em></b></div>
+    <span id="private" hidden>Only the relay receives your position for discovery.</span>
+    <button id="toggleList" aria-expanded="true" aria-controls="aircraft"><svg><use href="#i-split"/></svg><span>Hide list</span></button>
+  </div>
+  <div id="columns">
+    <section class="pane" id="aircraft" aria-label="Nearby aircraft">
+      <div class="listTitle"><h2>Nearby aircraft <span id="count"></span></h2>
+        <button id="sort" title="Sort by pilot name or distance">Range ↑</button></div>
+      <div class="filters" role="group" aria-label="WingMan pilots are always included">
+        <button class="filter" data-filter="wingman" aria-pressed="false" title="WingMan only">WingMan</button>
+        <button class="filter" data-filter="live" aria-pressed="false" title="WingMan &amp; followable MSFS aircraft">+ Live MSFS</button>
+        <button class="filter" data-filter="all" aria-pressed="true" title="WingMan &amp; all MSFS contacts">+ All MSFS</button>
+      </div>
+      <div id="traffic"></div>
+    </section>
+    <section class="pane" id="tracking" aria-labelledby="target-name">
+      <div class="trackHead">
+        <h2 id="target-name"></h2><button id="favorite" title="Add to favourites" aria-label="Favourite pilot" aria-pressed="false">☆</button><span id="target-detail"></span>
+        <button id="presets" title="Formation presets"><svg><use href="#i-layout"/></svg><span>Formation</span><svg class="tiny"><use href="#i-down"/></svg></button>
+      </div>
+      <div class="instrument">
+        <div class="scope">
+          <div class="dial">
+            <button id="orientation" title="North up or your own ground track up" aria-pressed="false">N ↑</button>
+            <svg id="map" viewBox="-112 -112 224 224" role="img" aria-label="Lead centered, with your current and requested positions">
+              <g id="rose"></g>
+              <g id="marks"></g>
+            </svg>
+            <span id="scale"></span>
+          </div>
+          <div class="rail side"><input type="range" min="-80" max="80" step="1" value="0" id="side" aria-label="Left or right of lead"><output id="sideValue" for="side"></output></div>
+          <div class="rail height"><div><input type="range" min="-80" max="80" step="1" value="0" id="height" aria-label="Below or above lead"></div><output id="heightValue" for="height"></output></div>
+        </div>
+        <div class="readout">
+          <div class="legend"><span><svg><use href="#i-jet"/></svg>Lead</span><span><svg><use href="#i-jet"/></svg>You</span><span><i></i><span id="slotLabel">Slot</span></span></div>
+          <div class="stats">
+            <div><span>Range</span><strong id="distance"></strong></div>
+            <button id="etaDetail" title="Inspect timing, airspeed and altitude"><span id="etaTitle">Slot ETA <svg><use href="#i-info"/></svg></span>
+              <strong><output id="eta" for="height behind side"></output></strong></button>
+          </div>
+          <button class="breakdown" id="times" type="button" aria-label="Explain this ETA"></button>
+          <div id="trend"><div><b id="trendRate"></b><span id="trendProjection"></span></div>
+            <svg viewBox="0 0 172 15" preserveAspectRatio="none" aria-hidden="true" id="vector"></svg>
+          </div>
+          <div class="position"><span id="along"></span><span id="across"></span><span id="altitude"></span></div>
+        </div>
+      </div>
+      <div class="adjust">
+        <label><span id="spacingLabel">Behind</span><input id="behind" type="number" min="0" max="100" step="0.1" value="0.1"> NM</label>
+        <div class="axes">
+          <label><input id="speed" type="checkbox" checked>Speed</label>
+          <label><input id="heading" type="checkbox" checked>Heading</label>
+          <label><input id="alt" type="checkbox" checked>Altitude</label>
+        </div>
+      </div>
+    </section>
+  </div>
+  <div id="mini"><b id="miniName"></b><span id="miniRange"></span><span id="miniHeight"></span><span id="miniEta"></span></div>
+  <div class="actions">
+    <button class="primary" id="follow"><svg><use href="#i-target"/></svg><span>Follow user</span></button>
+    <label class="switch" id="resumeLabel"><input type="checkbox" id="autoResume" checked>Auto-resume</label>
+    <button id="state" aria-live="polite" title="Flight details"><strong id="phase"></strong><small id="why"></small></button>
+    <button id="limits" title="Edit the active speed limits"></button>
+    <button id="more" aria-controls="advanced" aria-expanded="false" aria-label="More settings" title="More settings"><svg><use href="#i-down"/></svg></button>
+  </div>
+  <div id="advanced" hidden>
+    <section>
+      <h3>Flight control</h3>
+      <div class="setting"><label for="autoVs">Automatic V/S</label><input id="autoVs" type="checkbox" checked></div>
+      <div class="setting"><label for="maxVs">Max V/S</label><div><input id="maxVs" type="number" min="100" max="6000" step="100" value="1500"> ft/min</div></div>
+      <div class="setting"><label for="smoothing">Smoothing</label><div><select id="smoothing"><option value="auto">Auto</option><option value="manual">Manual</option></select><input id="samples" aria-label="Manual smoothing samples" type="number" min="3" max="30" step="1" value="5" hidden></div></div>
+      <button id="samplesInfo" class="detail"></button>
+      <div class="setting"><label for="assist">Auto AP / A/T / V/S</label><input id="assist" type="checkbox"></div>
+    </section>
+    <section>
+      <h3>Airspeed</h3>
+      <div class="setting"><label for="minIas">Minimum IAS</label><div><input id="minIas" type="number" value="190" min="40" max="599"> kt</div></div>
+      <div class="setting"><label for="manual">Manual maximum</label><input id="manual" type="checkbox"></div>
+      <div class="setting" id="manualValues"><label for="maxIas">IAS / Mach</label><div><input id="maxIas" type="number" min="41" max="600" value="320" disabled><input id="maxMach" aria-label="Mach cap" type="number" min="0.20" max="0.95" step="0.01" value="0.78" disabled></div></div>
+      <button id="redline" class="detail"></button>
+      <div class="setting"><label for="ceiling">Altitude ceiling</label><div><input id="ceiling" type="number" min="1000" max="45000" step="100" value="45000"> ft</div></div>
+    </section>
+    <section>
+      <h3>Circling</h3>
+      <div class="setting"><label for="circleBelow">Circle below threshold</label><input id="circleBelow" type="checkbox"></div>
+      <div class="setting"><label for="circleHeight">Lead height (AGL)</label><div><input id="circleHeight" type="number" min="500" max="20000" step="100" value="1000" disabled> ft</div></div>
+      <div class="setting"><label for="circleIas">Circle IAS</label><div><input type="number" id="circleIas" min="40" max="600" value="200"> kt</div></div>
+      <button id="circleRule" class="detail"></button>
+      <div class="setting"><label for="holdLast" title="Continue on estimated lead data for up to 45 seconds. Available with Auto-resume and Route off.">Last course · 45 s</label><input type="checkbox" id="holdLast" disabled></div>
+    </section>
+    <section class="system">
+      <label><input id="autoUpdate" type="checkbox" checked>Automatic updates</label>
+      <label title="For this session, show guidance without writing to the simulator"><input id="observeOnly" type="checkbox">Read only</label>
+      <div class="dev"><label><input type="checkbox" id="dev">Dev mode</label><button id="devHelp" title="What is recorded?" aria-label="About Dev mode"><svg><use href="#i-info"/></svg></button></div>
+      <button id="check">Check for updates</button>
+      <button id="scan">Scan MSFS</button>
+      <button id="diagnostics">Traffic diagnostics</button>
+      <button id="locateRuntime">SimConnect</button>
+    </section>
+  </div>
+  <footer>
+    <button id="connection"><i></i> MSFS <span class="wide">2024</span></button>
+    <span id="relay"><i></i> Relay <span>24 ms</span></span>
+    <button id="ap">AP · V/S</button>
+    <button id="simRate" title="Simulation rate and real-time catch-up estimates">1×</button>
+    <button id="help" title="Context help" aria-label="Help">?</button>
+    <span class="grow"></span>
+    <span id="updateActions" hidden><span id="updateText"></span><time id="countdown"></time><button id="install" hidden>Update now</button><button id="skip">Skip for now</button></span>
+    <button id="version" title="Check for updates">v1.1.10</button>
+  </footer>
+</main>
+<dialog id="dialog" aria-labelledby="dialogTitle">
+  <div><h2 id="dialogTitle"></h2><button id="close" aria-label="Close dialog"><svg><use href="#i-close"/></svg></button></div>
+  <div id="body"></div>
+</dialog>
+<script src="formation.js"></script>
+<script src="app.js"></script>
+<script src="desktop.js"></script>
+</body>
+</html>

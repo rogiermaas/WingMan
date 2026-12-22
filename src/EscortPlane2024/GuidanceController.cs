@@ -3,12 +3,13 @@ namespace EscortPlane2024;
 internal sealed record FormationSettings(double BehindNm = 1, double RightNm = 0, double AboveNm = 0,
     double MinIas = 210, double MaxIas = 320, double MaxMach = 0.78, double MaxVs = 1500,
     bool Speed = true, bool Heading = true, bool Altitude = true, bool VerticalSpeed = false, int SmoothingSamples = 10,
-    int CircleBelowFeet = 0, double CircleIas = 0, bool OverrideMaxSpeed = false)
+    int CircleBelowFeet = 0, double CircleIas = 0, bool OverrideMaxSpeed = false,
+    bool Route = false, bool AutoSmoothing = false, bool HoldLast = false, bool Assist = false, int AltitudeCeiling = 45000)
 {
     public bool Valid => new[] { BehindNm, RightNm, AboveNm, MinIas, MaxIas, MaxMach, MaxVs }.All(double.IsFinite)
         && BehindNm is >= 0 and <= 100 && Math.Abs(RightNm) <= 20 && Math.Abs(AboveNm) <= 5
         && MinIas >= 40 && MaxIas <= 600 && MinIas < MaxIas && MaxMach is >= 0.2 and <= 0.95 && MaxVs is >= 100 and <= 6000 && SmoothingSamples is >= 3 and <= 30
-        && (CircleBelowFeet == 0 || CircleBelowFeet is >= 500 and <= 20000 && CircleBelowFeet % 100 == 0)
+        && AltitudeCeiling is >= 1000 and <= 45000 && (CircleBelowFeet == 0 || CircleBelowFeet is >= 500 and <= 20000 && CircleBelowFeet % 100 == 0)
         && (CircleIas == 0 || double.IsFinite(CircleIas) && CircleIas is >= 40 and <= 600);
 }
 
@@ -22,6 +23,9 @@ internal sealed record GuidanceSolution(string Mode, double AlongErrorNm, double
     public string CatchUpCap { get; init; } = "";
     public double OpeningKnots { get; init; }
     public double RangeOpeningKnots { get; init; }
+    public double Track { get; init; }
+    public double LeadSpeed { get; init; }
+    public bool Route { get; init; }
 }
 
 internal static class FormationGeometry
@@ -88,6 +92,7 @@ internal sealed partial class GuidanceController
         var t = target.Latest;
         var track = target.GroundTrackDegrees.Value;
         var measuredSpeed = target.GroundSpeedKnots.Value;
+        if (s.AutoSmoothing && target.CheckedSpeed is > 40 and < 1500) measuredSpeed = target.CheckedSpeed.Value;
         // WingMan peers report their own groundspeed directly. Fresh coordinate
         // motion is still required before trusting that faster speed signal.
         var speed = target.TrustedGroundStatus && t.ReportedGroundSpeedKnots is > 40 and <= 1500
@@ -98,6 +103,18 @@ internal sealed partial class GuidanceController
         var targetPosition = FormationGeometry.Offset(target.SmoothedPosition ?? new(t.Latitude, t.Longitude, t.RawAltitude / 0.3048),
             speed * targetAge / 3600 * Math.Cos(tr), speed * targetAge / 3600 * Math.Sin(tr), (target.VerticalSpeedFpm ?? 0) * targetAge / 60);
         var slot = FormationGeometry.Slot(targetPosition, track, s);
+        if (s.Route && s.BehindNm > 0)
+        {
+            // Older path points supply the tangent through bends. Use the lead's current
+            // altitude so route mode never replays a completed descent or a ground phase.
+            var lag = Math.Max(0, s.BehindNm - speed * targetAge / 3600);
+            if (lag > 0)
+            {
+                var fix = target.Trail.Behind(lag) ?? throw new InvalidOperationException("Building lead route");
+                track = fix.Track; tr = track * Math.PI / 180;
+                slot = FormationGeometry.Slot(fix.Position with { AltitudeFeet = targetPosition.AltitudeFeet }, track, s with { BehindNm = 0 });
+            }
+        }
         var ownAge = Math.Clamp((now - own.ReceivedAt).TotalSeconds, 0, 2); var ownTrack = own.TrueTrack * Math.PI / 180;
         var ownPosition = FormationGeometry.Offset(own.Position, own.GroundSpeedKnots * ownAge / 3600 * Math.Cos(ownTrack),
             own.GroundSpeedKnots * ownAge / 3600 * Math.Sin(ownTrack), own.VerticalSpeedFpm * ownAge / 60);
@@ -109,6 +126,7 @@ internal sealed partial class GuidanceController
         var separation = Math.Sqrt(leadNorth * leadNorth + leadEast * leadEast);
         var leadAlong = leadNorth * Math.Cos(tr) + leadEast * Math.Sin(tr);
         var trackDifference = Math.Abs(FormationGeometry.Angle(track - own.TrueTrack));
+        if (s.Route && s.BehindNm > 0) leadAlong = along + s.BehindNm;
         if (overtakenTrack == null && (leadAlong < -.03 && trackDifference <= 75 || separation <= .6 && trackDifference > 60))
             overtakenTrack = own.TrueTrack;
         if (overtakenTrack is double heldTrack)
@@ -184,7 +202,7 @@ internal sealed partial class GuidanceController
             FormationGeometry.Normalize(headingTrue - magVariation), Math.Clamp(selectedAltitude, 0, 45000), vs,
             limit, slot)
         {
-            IasCap = upper, MachCap = MachFromCas(upper / calibration, flight.AmbientPressure), OpeningKnots = opening, RangeOpeningKnots = rangeOpening,
+            Track = track, LeadSpeed = speed, Route = s.Route, IasCap = upper, MachCap = MachFromCas(upper / calibration, flight.AmbientPressure), OpeningKnots = opening, RangeOpeningKnots = rangeOpening,
             CatchUpCap = ias <= upper + .1 ? "" : limitLabel
         };
     }

@@ -18,6 +18,7 @@ internal sealed record AutopilotReadback(double Ias, double Mach, double Heading
 internal sealed class StandardAutopilot(Diagnostics log, Func<nint> handle, Action<int, string> check)
 {
     public const uint Speed = 800, Mach = 801, Heading = 802, Altitude = 803, Vs = 804, VsOn = 805;
+    public const uint ApMaster=806, AtArm=807;
     public AutopilotReadback? State { get; set; }
     internal static AutopilotReadback ResolveAutothrottle(AutopilotReadback standard, string title, bool workingTitle787, double boeingArm)
     {
@@ -34,14 +35,13 @@ internal sealed class StandardAutopilot(Diagnostics log, Func<nint> handle, Acti
     }
     public void Initialize()
     {
-        foreach (var (id, name) in new[] { (Speed, "AP_SPD_VAR_SET"), (Mach, "AP_MACH_VAR_SET"),
+        foreach (var (id, name) in new[] { (ApMaster,"AUTOPILOT_ON"), (AtArm,"AUTO_THROTTLE_ARM"), (Speed, "AP_SPD_VAR_SET"), (Mach, "AP_MACH_VAR_SET"),
             (Heading, "HEADING_BUG_SET"), (Altitude, "AP_ALT_VAR_SET_ENGLISH"), (Vs, "AP_VS_VAR_SET_ENGLISH"), (VsOn, "AP_PANEL_VS_ON") })
             check(SimConnect_MapClientEventToSimEvent(handle(), id, name), $"Standard AP map {name}");
     }
     public void Send(uint id, uint value)
     {
-        // Index 0 copies selections to all slots. VsOn explicitly enables V/S;
-        // AP master and autothrottle are never switched here.
+        // AP and A/T requests are gated by ModePreparation on explicit starts only.
         check(SimConnect_TransmitClientEvent_EX1(handle(), 0, id, 1, 0x10, value, 0, 0, 0, 0), $"Follower standard event {id}={value}");
         log.Write("autopilot_command", new { id, value, adapter = "Standard SimConnect", slot = 0 });
     }

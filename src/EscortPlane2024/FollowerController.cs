@@ -1,6 +1,6 @@
 namespace EscortPlane2024;
 
-// Updates selections and optionally V/S mode. AP master and autothrottle arm remain with the pilot.
+// Tracks selectors. Optional initial cockpit requests are isolated in ModePreparation.
 internal sealed class FollowerController(IFollowerSession sim, Diagnostics log)
 {
     private readonly GuidanceController guidance = new();
@@ -42,7 +42,7 @@ internal sealed class FollowerController(IFollowerSession sim, Diagnostics log)
         var usable = live.Latest is { } t && (now - t.SourceTime).TotalSeconds is >= -1 and <= 2 && live.LastIssue == null
             && (live.GroundOrbitTarget != null || live.GroundSpeedKnots is > 40 && live.GroundTrackDegrees != null
                 || Settings.CircleBelowFeet > 0 && t.AboveGroundFeet <= Settings.CircleBelowFeet);
-        UsingRememberedData = Active && !ResumeWhenTelemetryReturns && !usable && rememberedTarget != null
+        UsingRememberedData = Active && Settings.HoldLast && !Settings.Route && RememberedAgeSeconds(now)<=45 && !ResumeWhenTelemetryReturns && !usable && rememberedTarget != null
             && sim.OwnTitle == engagedAircraft && live.TargetId == engagedTarget && live.Name == engagedTargetName;
         return UsingRememberedData ? rememberedTarget!.ContinueAt(now, rememberedCircle) : live;
     }
@@ -68,6 +68,7 @@ internal sealed class FollowerController(IFollowerSession sim, Diagnostics log)
         }
         Settings = settings;
         sim.Focus.SampleLimit = settings.SmoothingSamples;
+        sim.Focus.ReferencePosition = settings.AutoSmoothing ? sim.Own?.Position : null;
         if (!(settings.Speed || settings.Heading || settings.Altitude)) Stop("All autopilot outputs are off");
         log.Write("formation_settings_applied", new { Settings, Active });
         return true;
@@ -76,10 +77,12 @@ internal sealed class FollowerController(IFollowerSession sim, Diagnostics log)
     public bool Active { get; private set; }
     public string Status { get; private set; } = "Preview only — choose target and outputs, then ENGAGE";
     public bool IsPmdg => sim.Pmdg737Identified;
-    public string Adapter => IsPmdg ? "PMDG 737 SDK" : "Standard SimConnect";
+    public string Adapter => AircraftControls.Identify(sim.OwnTitle,IsPmdg) switch {
+        AircraftPanel.Pmdg737=>"PMDG 737 SDK", AircraftPanel.Fenix=>"Fenix FCU · experimental", AircraftPanel.IniBuilds=>"iniBuilds FCU · experimental",
+        AircraftPanel.UnsupportedPmdg=>"Unsupported PMDG", _=>"Standard SimConnect" };
     public AutopilotReadback? Readback => IsPmdg ? sim.PmdgState is { } p
         ? new(p.Speed >= 10 ? p.Speed : 0, p.Speed < 10 ? p.Speed : 0, p.Heading, p.Altitude, p.VerticalSpeed,
-            p.Speed < 10, p.VsMode, p.Powered, p.AtArmed, p.ReceivedAt) { AtArmSource = "PMDG 737 SDK" } : null : sim.StandardState;
+            p.Speed < 10, p.VsMode, p.Powered, p.AtArmed, p.ReceivedAt) { AtArmSource = "PMDG 737 SDK", AltitudeHold=p.AltHold,MasterEngaged=p.Cmd } : null : sim.StandardState;
     public string? BlockReason(DateTimeOffset now)
     {
         var data = DataBlockReason(now);
@@ -89,6 +92,8 @@ internal sealed class FollowerController(IFollowerSession sim, Diagnostics log)
         if (IsPmdg && sim.PmdgState == null) return "PMDG SDK data unavailable — reload the aircraft after enabling data broadcast";
         var read = Readback;
         if (read == null || now - read.ReceivedAt > TimeSpan.FromSeconds(3) || !read.Available) return "Autopilot readback unavailable";
+        if (Settings.Assist && (!read.MasterEngaged || Settings.Speed && (!read.AtArmKnown || !read.AtArmed)))
+            return "Confirm AP and autothrottle arm before continuing";
         if (IsPmdg && Settings.Speed && sim.PmdgState!.SpeedBlank) return "PMDG speed window is blank — select a speed mode first";
         if (Settings.VerticalSpeed && Settings.Altitude && IsPmdg && !sim.PmdgState!.Cmd) return "Automatic PMDG height matching requires CMD A or CMD B engaged";
         if (Settings.VerticalSpeed && Settings.Altitude && !IsPmdg && !read.MasterEngaged) return "Automatic height matching requires the aircraft autopilot engaged";
@@ -100,6 +105,8 @@ internal sealed class FollowerController(IFollowerSession sim, Diagnostics log)
     }
     public string? DataBlockReason(DateTimeOffset now)
     {
+        if (AircraftControls.Identify(sim.OwnTitle,IsPmdg)==AircraftPanel.UnsupportedPmdg) return "Unsupported PMDG family. Select the 737 NG3 adapter aircraft.";
+        if (sim is SimConnectManager native && native.AdapterBlock(Settings) is string issue) return issue;
         var focus = GuidanceTarget(now);
         if (!sim.Connected || sim.Own == null || sim.Flight == null) return "Waiting for own-aircraft telemetry";
         if (sim.Paused || sim.Flight.SimRate != 1) return "Requires unpaused flight at 1× simulation rate";
@@ -130,6 +137,9 @@ internal sealed class FollowerController(IFollowerSession sim, Diagnostics log)
         }
         else if (focus.GroundSpeedKnots is not > 40 || focus.GroundTrackDegrees == null) return "Acquiring target flight motion";
         if (sim.Own.Position.DistanceNm(new(focus.Latest.Latitude, focus.Latest.Longitude, 0)) > 100) return "Target beyond 100 NM";
+        if (Settings.Route && Settings.BehindNm > focus.Trail.Length && focus.GroundOrbitTarget==null
+            && !(Settings.CircleBelowFeet>0 && focus.Latest.AboveGroundFeet<=Settings.CircleBelowFeet))
+            return $"Building route · {focus.Trail.Length:F2} / {Settings.BehindNm:F2} NM";
         return null;
     }
     public void Engage(DateTimeOffset now)
@@ -152,12 +162,13 @@ internal sealed class FollowerController(IFollowerSession sim, Diagnostics log)
     {
         if (Active) log.Write("follower_stopped", new { reason, policy = "No further commands; last selected values and pilot modes retained" });
         Active = false; WaitingForTelemetry = false; pending.Clear(); initial.Clear(); verticalModeRequested = null; Status = reason;
+        Preview=null;
         rememberedTarget = null; UsingRememberedData = false;
         openingAtCapSince = null; CatchUpWarning = ""; belowDesignSpeedSince = null; DesignSpeedAdvisory = "";
     }
     public void TelemetryLost(string reason)
     {
-        if (Active && !ResumeWhenTelemetryReturns && rememberedTarget != null && (reason.StartsWith("Lead ") || reason.StartsWith("WingMan ")))
+        if (Active && Settings.HoldLast && !Settings.Route && !ResumeWhenTelemetryReturns && rememberedTarget != null && (reason.StartsWith("Lead ") || reason.StartsWith("WingMan ")))
         { UsingRememberedData = true; Status = "Continuing with last lead data: " + reason; return; }
         var resume = ResumeWhenTelemetryReturns && (Active || WaitingForTelemetry);
         Stop(reason);
@@ -260,6 +271,7 @@ internal sealed class FollowerController(IFollowerSession sim, Diagnostics log)
         if (now - lastTick < TimeSpan.FromSeconds(sim.Focus.FastTelemetry || WaitingForTelemetry ? 0.2 : 1)) return;
         var dt = Math.Clamp((now - lastTick).TotalSeconds, 0.1, 2); lastTick = now;
         sim.Focus.SampleLimit = Settings.SmoothingSamples;
+        sim.Focus.ReferencePosition = Settings.AutoSmoothing ? sim.Own?.Position : null;
         if (WaitingForTelemetry)
         {
             // Identity/mode changes and explicit stops must never become an automatic restart.
@@ -285,7 +297,7 @@ internal sealed class FollowerController(IFollowerSession sim, Diagnostics log)
             return;
         }
         var reason = DataBlockReason(now);
-        if (reason != null) { Preview = null; if (Active) { if (TelemetryUnavailable(now)) TelemetryLost(reason); else Stop(reason); } return; }
+        if (reason != null) { Preview = null; if (Active) { if (TelemetryUnavailable(now)||reason.StartsWith("Building route",StringComparison.Ordinal)) TelemetryLost(reason); else Stop(reason); } return; }
         try { Preview = guidance.Calculate(sim.Own!, sim.Flight!, guidanceTarget, Settings, now); }
         catch (InvalidOperationException ex) { Preview = null; if (Active) Stop(ex.Message); else Status = ex.Message; return; }
         if (Active && !UsingRememberedData && sim.Focus.TrustedGroundStatus)
@@ -295,12 +307,13 @@ internal sealed class FollowerController(IFollowerSession sim, Diagnostics log)
             var memory = $"LAST KNOWN DATA · {RememberedAgeSeconds(now):F0}s old · " + (rememberedCircle ? "holding circle centre" : "projecting last course/speed; altitude held");
             Preview = Preview with { Limit = string.Join(" · ", new[] { memory, Preview.Limit }.Where(x => x.Length > 0)) };
         }
-        if (IsPmdg && Preview.AltitudeFeet > 41000)
+        var maxAltitude=AircraftControls.Ceiling(sim.OwnTitle,IsPmdg,Settings.AltitudeCeiling);
+        if (Preview.AltitudeFeet > maxAltitude)
         {
-            var error = 41000 - sim.Flight!.IndicatedAltitude;
-            Preview = Preview with { AltitudeFeet = 41000, VerticalErrorFeet = error,
+            var error = maxAltitude - sim.Flight!.IndicatedAltitude;
+            Preview = Preview with { AltitudeFeet = maxAltitude, VerticalErrorFeet = error,
                 VerticalSpeedFpm = Math.Clamp(error * 1.5, -Settings.MaxVs, Settings.MaxVs),
-                Limit = "PMDG 737 altitude capped at 41,000 ft; requested height is unreachable" };
+                Limit = $"Altitude capped at {maxAltitude.ToString("N0",System.Globalization.CultureInfo.InvariantCulture)} ft; requested height is unreachable" };
         }
         if (!Active) return;
         reason = BlockReason(now);
@@ -382,12 +395,14 @@ internal sealed class FollowerController(IFollowerSession sim, Diagnostics log)
             {
                 // Leave room for V/S to reach the slot before a coarse ALT selector captures.
                 targetAltitude = Math.Clamp(solution.VerticalErrorFeet > 0
-                    ? Math.Ceiling(targetAltitude / 100) * 100 : Math.Floor(targetAltitude / 100) * 100, 0, IsPmdg ? 41000 : 45000);
+                    ? Math.Ceiling(targetAltitude / 100) * 100 : Math.Floor(targetAltitude / 100) * 100, 0, maxAltitude);
+                if (Settings.Assist && (targetAltitude-flight.IndicatedAltitude)*Math.Sign(solution.VerticalSpeedFpm)<100)
+                    targetAltitude = Math.Clamp((Math.Round(flight.IndicatedAltitude/100)+Math.Sign(solution.VerticalSpeedFpm))*100,0,maxAltitude);
             }
             if (!(Settings.VerticalSpeed && read.VsMode && Math.Abs(solution.VerticalErrorFeet) <= 15
                 && Math.Abs(read.Altitude - targetAltitude) <= 100))
             {
-                var value = RampSelection("altitude", read.Altitude, targetAltitude, 200 * dt);
+                var value = Math.Min(maxAltitude, RampSelection("altitude", read.Altitude, targetAltitude, 200 * dt));
                 if (Math.Abs(value - read.Altitude) >= 1)
                     Command("altitude", value, now, () => sim.SendSelection("altitude", value, false, IsPmdg));
             }

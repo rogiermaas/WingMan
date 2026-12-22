@@ -46,6 +46,9 @@ internal sealed class SimConnectManager(Diagnostics log) : IDisposable, IFollowe
     public bool Pmdg737Identified => AircraftIdentification.IsPmdg737(OwnTitle, PmdgViewDetected, Pmdg.State != null);
     private Pmdg737? pmdg;
     public Pmdg737 Pmdg => pmdg ??= new(log, () => handle, Check);
+    private void SetPmdgTelemetryPeriod(uint period) =>
+        Check(SimConnect_RequestClientData(handle, Pmdg737.DataId, Pmdg737.Request, Pmdg737.DataDefinition, period, 0, 0, 0, 0),
+            period == 0 ? "PMDG stop telemetry" : "PMDG request telemetry");
     private StandardAutopilot? standard;
     public StandardAutopilot Standard => standard ??= new(log, () => handle, Check);
     private FollowerController? follower;
@@ -53,17 +56,92 @@ internal sealed class SimConnectManager(Diagnostics log) : IDisposable, IFollowe
     public bool Paused { get; private set; }
     public bool CameraActive => Camera.Active;
     public PmdgState? PmdgState => Pmdg.State;
-    public AutopilotReadback? StandardState => Standard.State;
-    public void RequestPmdgVs() => Pmdg.Press(Pmdg737.VsButton);
-    public void RequestStandardVs() => Standard.Send(StandardAutopilot.VsOn, 0);
-    public void SendSelection(string axis, double value, bool mach, bool usePmdg)
+    private readonly AirbusPanel airbus = new();
+    internal DevReport? Recorder { get; set; }
+    private bool modesDefined, modesFailed, mcpListening, mcpFailed;
+    private bool fenixDefined, fenixFailed;
+    private void PollDiagnostics()
     {
+        // A separate ON_SET subscription never substitutes for the control loop's
+        // SECOND readback. Only subscribe after the SDK supplies a valid packet.
+        bool listen = Recorder != null && Pmdg.State != null && !mcpFailed;
+        if (mcpListening != listen)
+        {
+            try
+            {
+                Check(SimConnect_RequestClientData(handle, Pmdg737.DataId, 701, Pmdg737.DataDefinition,
+                    listen ? 3u : 0u, 0, 0, 0, 0), "Diagnostic MCP");
+                mcpListening = listen;
+            }
+            catch (InvalidOperationException) { mcpFailed = true; mcpListening = false; }
+        }
+        if (Recorder?.ProbeFenix == true && !fenixFailed)
+        {
+            try
+            {
+                if (!fenixDefined)
+                {
+                    foreach (var name in AirbusPanel.FenixTrace) Add(3401, "L:" + name, "number");
+                    fenixDefined = true;
+                }
+                Check(SimConnect_RequestDataOnSimObject(handle, 3401, 3401, 0, 1, 0, 0, 0, 0), "Diagnostic FCU");
+            }
+            catch (InvalidOperationException) { fenixFailed = true; }
+        }
+        if (Recorder == null || modesFailed) return;
+        try
+        {
+            if (!modesDefined)
+            {
+                foreach (var name in new[] { "AUTOTHROTTLE ACTIVE", "AUTOPILOT HEADING LOCK", "AUTOPILOT AIRSPEED HOLD",
+                    "AUTOPILOT MACH HOLD", "AUTOPILOT FLIGHT DIRECTOR ACTIVE:1", "AUTOPILOT NAV1 LOCK",
+                    "AUTOPILOT APPROACH HOLD", "AUTOPILOT FLIGHT LEVEL CHANGE" }) Add(3400, name, "bool");
+                modesDefined = true;
+            }
+            Check(SimConnect_RequestDataOnSimObject(handle, 3400, 3400, 0, 1, 0, 0, 0, 0), "Diagnostic modes");
+        }
+        catch (InvalidOperationException) { modesFailed = true; }
+    }
+    public AutopilotReadback? StandardState => airbus.Resolve(Standard.State);
+    internal string? AdapterBlock(FormationSettings settings) => airbus.Block(settings);
+    private void TraceOutput(string axis, double value, bool mach, Action send)
+    {
+        var recorder = Recorder;
+        if (recorder == null) { send(); return; }
+        var now = DateTimeOffset.UtcNow;
+        recorder.Feedback(now, Follower.Readback);
+        try { send(); }
+        catch { recorder.Sent(now, axis, value, mach, failed: true); throw; }
+        recorder.Sent(now, axis, value, mach);
+    }
+    public void PrepareMode(string axis) => TraceOutput(axis, 1, false, () => PrepareModeCore(axis));
+    private void PrepareModeCore(string axis)
+    {
+        if (Pmdg737Identified)
+        {
+            if (Pmdg.State == null || Pmdg.State.DisengageBar) throw new InvalidOperationException("Check the PMDG CMD disengage bar and SDK");
+            Pmdg.Press(axis switch { "ap" => Pmdg737.CmdA, "at" => Pmdg737.AtArm, _ => Pmdg737.VsButton }); return;
+        }
+        if (!airbus.TryWrite(handle, axis, 0, StandardState, Check))
+            Standard.Send(axis switch { "ap" => StandardAutopilot.ApMaster, "at" => StandardAutopilot.AtArm, _ => StandardAutopilot.VsOn }, 0);
+    }
+    public void RequestPmdgVs() => TraceOutput("vertical", 1, false, () => Pmdg.Press(Pmdg737.VsButton));
+    public void RequestStandardVs() => PrepareMode("vertical");
+    public void SendSelection(string axis, double value, bool mach, bool usePmdg)
+        => TraceOutput(axis, value, mach, () => SendSelectionCore(axis, value, mach, usePmdg));
+    private void SendSelectionCore(string axis, double value, bool mach, bool usePmdg)
+    {
+        if (!usePmdg && airbus.TryWrite(handle, axis, value, StandardState, Check)) return;
         var id = (axis, usePmdg) switch
         {
-            ("speed", true) => mach ? Pmdg737.Mach : Pmdg737.Ias, ("speed", false) => mach ? StandardAutopilot.Mach : StandardAutopilot.Speed,
-            ("heading", true) => Pmdg737.Heading, ("heading", false) => StandardAutopilot.Heading,
-            ("altitude", true) => Pmdg737.Altitude, ("altitude", false) => StandardAutopilot.Altitude,
-            ("vs", true) => Pmdg737.Vs, ("vs", false) => StandardAutopilot.Vs,
+            ("speed", true) => mach ? Pmdg737.Mach : Pmdg737.Ias,
+            ("speed", false) => mach ? StandardAutopilot.Mach : StandardAutopilot.Speed,
+            ("heading", true) => Pmdg737.Heading,
+            ("heading", false) => StandardAutopilot.Heading,
+            ("altitude", true) => Pmdg737.Altitude,
+            ("altitude", false) => StandardAutopilot.Altitude,
+            ("vs", true) => Pmdg737.Vs,
+            ("vs", false) => StandardAutopilot.Vs,
             _ => throw new ArgumentException("Unknown output axis")
         };
         var payload = EncodeSelection(axis, value, mach, usePmdg);
@@ -126,11 +204,9 @@ internal sealed class SimConnectManager(Diagnostics log) : IDisposable, IFollowe
             Add(9, "L:AS01B_AUTO_THROTTLE_ARM_STATE", "number");
             Add(9, "AUTOPILOT MASTER", "bool");
             Add(9, "AUTOPILOT ALTITUDE LOCK", "bool");
-            Check(SimConnect_RequestDataOnSimObject(handle, 9, 9, 0, 4, 0, 0, 0, 0), "Standard AP readback");
             Standard.Initialize();
             Check(SimConnect_SubscribeToSystemEvent(handle, 14, "Pause_EX1"), "Pause subscription");
             for (int i = 0; i < IdentityFields.Length; i++) Add((uint)(20 + i), IdentityFields[i], null, 9);
-            Check(SimConnect_RequestDataOnSimObject(handle, 1, 1, 0, 4, 0, 0, 0, 0), "Own telemetry");
             Check(SimConnect_RequestDataOnSimObject(handle, 6, 6, 0, 4, 0, 0, 0, 0), "Smart-camera target count");
             Check(SimConnect_SubscribeToSystemEvent(handle, 10, "ObjectRemoved"), "ObjectRemoved subscription");
             Check(SimConnect_SubscribeToSystemEvent(handle, 11, "SimStart"), "SimStart subscription");
@@ -182,11 +258,16 @@ internal sealed class SimConnectManager(Diagnostics log) : IDisposable, IFollowe
     }
     private void PollPositions(DateTimeOffset now)
     {
+        if (Connected) airbus.ReleaseButton(handle, Check);
         if (Connected && now >= nextShareRequest)
         {
-            nextShareRequest = now.AddMilliseconds(ShareTelemetry || Focus.FastTelemetry && Follower.Active ? 100 : 1000);
+            nextShareRequest = now.AddMilliseconds(Recorder != null || ShareTelemetry || Focus.FastTelemetry && Follower.Active ? 100 : 1000);
+            PollDiagnostics();
+            // Single scheduler at 1/10 Hz. Do not mix a SECOND subscription and
+            // ONCE requests on the same IDs, which also duplicates samples.
             Check(SimConnect_RequestDataOnSimObject(handle, 1, 1, 0, 1, 0, 0, 0, 0), "Shared own telemetry");
             Check(SimConnect_RequestDataOnSimObject(handle, 9, 9, 0, 1, 0, 0, 0, 0), "Formation AP readback");
+            airbus.Request(handle, Check);
         }
         foreach (var request in positionRequests.Where(p => now - p.Value.At > TimeSpan.FromSeconds(4)).Select(p => p.Key).ToArray())
         {
@@ -308,13 +389,34 @@ internal sealed class SimConnectManager(Diagnostics log) : IDisposable, IFollowe
                 ExceptionCount++;
                 var packet = U32(p, 16);
                 sentPackets.TryGetValue(packet, out var operation);
+                Recorder?.Failure(DateTimeOffset.UtcNow, U32(p, 12), operation?.StartsWith("Follower", StringComparison.Ordinal) == true);
+                if (operation == "Diagnostic modes" || operation?.StartsWith("Define 3400:", StringComparison.Ordinal) == true)
+                    modesFailed = true;
+                if (operation == "Diagnostic MCP") mcpFailed = true;
+                if (operation == "Diagnostic FCU" || operation?.StartsWith("Define 3401:", StringComparison.Ordinal) == true)
+                    fenixFailed = true;
                 log.Write("simconnect_exception", new { code = U32(p, 12), packet, index = U32(p, 20), operation });
                 Status = $"SimConnect exception {U32(p, 12)}: {operation ?? "unknown request"}";
                 if (operation?.StartsWith("Camera", StringComparison.Ordinal) == true) Camera.Stop(Status);
                 if (operation?.StartsWith("Follower", StringComparison.Ordinal) == true) Follower.Stop(Status);
                 break;
             case 40: Camera.OnData(p, size, Own); break;
-            case 16 when size >= 40 && U32(p, 12) == Pmdg737.Request: Pmdg.Receive(p, size); break;
+            case 16 when size >= 40 && U32(p, 12) == Pmdg737.Request:
+                Pmdg.Receive(p, size);
+                if (Recorder != null && Pmdg.State is { } sdk)
+                {
+                    Recorder.Identify(OwnTitle, Pmdg737Identified, OwnDetails[1]);
+                    Recorder.ObserveMcp(sdk);
+                }
+                break;
+            case 16 when size >= 40 + Pmdg737.DataSize && U32(p, 12) == 701:
+                if (Recorder != null && mcpListening && Pmdg.State != null)
+                {
+                    var raw = new byte[Pmdg737.DataSize];
+                    Marshal.Copy(p + 40, raw, 0, raw.Length);
+                    if (Pmdg737.Decode(raw, DateTimeOffset.UtcNow) is { } mcp) Recorder.ObserveMcp(mcp);
+                }
+                break;
             case 41 when size >= 20: Camera.OnStatus(U32(p, 12), U32(p, 16) != 0); break;
             case 43 when size > 32 && U32(p, 28) == 50:
                 // Bridge emits one small JSON message per aircraft; reject fragmented or oversized packets.
@@ -339,9 +441,18 @@ internal sealed class SimConnectManager(Diagnostics log) : IDisposable, IFollowe
                             }
                             var rejection = Focus.Observe(sample);
                             if (rejection?.StartsWith("target identity changed") == true) Follower.Stop($"Target sample rejected: {rejection}");
-                            log.Write("focus_motion", new { targetName = Focus.Name, Focus.TargetId, Focus.GroundSpeedKnots,
-                                Focus.GroundTrackDegrees, Focus.AcceptedSamples, Focus.RejectedSamples, rejection,
-                                status = Focus.StatusAt(DateTimeOffset.UtcNow), sample.SourceTime });
+                            log.Write("focus_motion", new
+                            {
+                                targetName = Focus.Name,
+                                Focus.TargetId,
+                                Focus.GroundSpeedKnots,
+                                Focus.GroundTrackDegrees,
+                                Focus.AcceptedSamples,
+                                Focus.RejectedSamples,
+                                rejection,
+                                status = Focus.StatusAt(DateTimeOffset.UtcNow),
+                                sample.SourceTime
+                            });
                         }
                         if (TargetSearch.Match(sample.Name) is string matchedName)
                             log.Write("target_search_match", new { searchName = matchedName, trafficId = sample.TrafficId, returnedName = sample.Name, sample.Model, source = "Coherent traffic name; uId is NOT a SimObject ID" });
@@ -393,11 +504,18 @@ internal sealed class SimConnectManager(Diagnostics log) : IDisposable, IFollowe
                     // An object identity is still useful even when FakeSim omits its SimVar payload.
                     if (!known && size < (definition == 2 ? 296 : 48)) Traffic.Seen(objectId, "", envelopeKind);
                 }
-                if (definition == 9 && request == 9 && size >= 136)
+                if (definition is 3100 or 3200 && request == definition)
+                    airbus.Receive(definition, size, i => F64(p, i), DateTimeOffset.UtcNow, Recorder);
+                else if (definition == 3400 && request == 3400 && size >= 104)
+                    Recorder?.Observe(DateTimeOffset.UtcNow, 4, Enumerable.Range(0, 8).Select(i => F64(p, 40 + 8 * i)).ToArray());
+                else if (definition == 3401 && request == 3401)
+                    AirbusPanel.RecordFenix(size, i => F64(p, i), DateTimeOffset.UtcNow, Recorder);
+                else if (definition == 9 && request == 9 && size >= 136)
                 {
+                    Recorder?.Observe(DateTimeOffset.UtcNow, 1, Enumerable.Range(0, 12).Select(i => F64(p, 40 + 8 * i)).ToArray());
                     var standardReadback = new AutopilotReadback(F64(p, 40), F64(p, 48), F64(p, 56), F64(p, 64), F64(p, 72),
                         F64(p, 80) != 0, F64(p, 88) != 0, F64(p, 96) != 0, F64(p, 104) != 0, DateTimeOffset.UtcNow)
-                        { MasterEngaged = F64(p, 120) == 1, AltitudeHold = F64(p, 128) == 1 };
+                    { MasterEngaged = F64(p, 120) == 1, AltitudeHold = F64(p, 128) == 1 };
                     Standard.State = StandardAutopilot.ResolveAutothrottle(standardReadback, OwnTitle, WorkingTitle787Detected, F64(p, 112));
                     log.Write("standard_ap_telemetry", Standard.State);
                 }
@@ -405,18 +523,27 @@ internal sealed class SimConnectManager(Diagnostics log) : IDisposable, IFollowe
                 {
                     Flight = new(F64(p, 40), F64(p, 48), F64(p, 56), F64(p, 64), F64(p, 72), F64(p, 80),
                         F64(p, 88), F64(p, 96), F64(p, 104), F64(p, 112), F64(p, 120), F64(p, 128), F64(p, 136), DateTimeOffset.UtcNow)
-                    { DesignCruiseSpeed = F64(p, 144), ThrottlePercent = size >= 192 ? ReadThrottle(p) : null,
+                    {
+                        DesignCruiseSpeed = F64(p, 144),
+                        ThrottlePercent = size >= 192 ? ReadThrottle(p) : null,
                         StallWarning = size >= 200 && F64(p, 192) is 1 or -1,
                         EffectiveFlapIndex = size >= 208 && F64(p, 200) is >= 0 and <= 100 ? F64(p, 200) : null,
                         BarberPoleIas = size >= 216 && F64(p, 208) is >= 45 and <= 650 ? F64(p, 208) : null,
-                        BarberPoleMach = size >= 224 && F64(p, 216) is >= .2 and <= 1.5 ? F64(p, 216) : null };
+                        BarberPoleMach = size >= 224 && F64(p, 216) is >= .2 and <= 1.5 ? F64(p, 216) : null
+                    };
                     log.Write("flight_telemetry", Flight);
                 }
                 else if (definition == 2 && request == 8 && size >= 296)
                 {
                     var title = Text(p, 40, 256);
-                    if (title != OwnTitle) Array.Clear(OwnDetails);
-                    OwnTitle = title;
+                    if (title != OwnTitle)
+                    {
+                        Array.Clear(OwnDetails);
+                        Pmdg.AircraftChanged(title, SetPmdgTelemetryPeriod);
+                        airbus.Select(title, handle, Check);
+                        OwnTitle = title;
+                        Recorder?.Identify(OwnTitle, Pmdg737Identified, OwnDetails[1]);
+                    }
                 }
                 else if (definition is >= 30 and <= 33 && request == definition + 30 && size >= 296) OwnDetails[definition - 30] = Text(p, 40, 256);
                 else if (definition == 1 && request == 1 && size >= 104)
@@ -538,7 +665,9 @@ internal sealed class SimConnectManager(Diagnostics log) : IDisposable, IFollowe
         CoherentTraffic.Clear();
         if (Follower.WaitingForTelemetry) Focus.ResetMotion(); else Focus.Reset();
         Flight = null; OwnTitle = ""; Array.Clear(OwnDetails); Pmdg.Clear();
-        Standard.State = null; Paused = false;
+        airbus.Reset(); Standard.State = null; Paused = false;
+        modesDefined = modesFailed = mcpListening = mcpFailed = false;
+        fenixDefined = fenixFailed = false;
         PmdgViewDetected = false;
         WorkingTitle787Detected = false;
         Status = "Disconnected"; Changed?.Invoke();

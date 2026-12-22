@@ -1,5 +1,5 @@
 param(
-    [string]$Version = '1.1.9',
+    [string]$Version = '1.1.10',
     [string]$SigningKey = (Join-Path $env:LOCALAPPDATA 'WingManPublisher\update-private.pem'),
     [string]$RuntimeBundle,
     [switch]$SkipPublish
@@ -31,7 +31,7 @@ try {
         if ($check.ExitCode -ne 0) { throw 'Bundled SimConnect failed verification' }
     }
     Copy-Item -LiteralPath 'docs\WINGMAN-USAGE.md' -Destination 'dist\WingMan\README.md'
-    Copy-Item -LiteralPath 'LICENSE.txt' -Destination 'dist\WingMan\LICENSE.txt'
+    Copy-Item -LiteralPath 'LICENSE.txt','THIRD-PARTY-NOTICES.md' -Destination 'dist\WingMan'
     & $wixTool build installer/WingMan.wxs -ext WixToolset.UI.wixext/4.0.6 -arch x64 -d "Version=$Version" -d 'PublishDir=dist\WingMan' -o dist/WingMan.msi
     if ($LASTEXITCODE -ne 0) { throw 'MSI build failed' }
     New-Item -ItemType Directory -Force -Path 'dist\wingman-server\web','dist\wingman-server\releases' | Out-Null
@@ -58,11 +58,12 @@ try {
     [System.IO.File]::WriteAllText((Join-Path $PSScriptRoot 'dist\wingman-server\web\index.html'), $webPage, [System.Text.UTF8Encoding]::new($false))
     Copy-Item -LiteralPath 'assets\branding\wingman-logo-concept.png','assets\branding\WingMan.ico' -Destination 'dist\wingman-server\web'
     Copy-Item -LiteralPath 'LICENSE.txt' -Destination 'dist\wingman-server\web'
-    Copy-Item -LiteralPath 'deploy\wingman.service','deploy\apache-wingman.inc.conf','docs\WINGMAN-DEPLOYMENT.md' -Destination 'dist\wingman-server'
+    Copy-Item -LiteralPath 'deploy\wingman.service','deploy\apache-wingman.inc.conf','docs\WINGMAN-DEPLOYMENT.md','docs\WINGMAN-USAGE.md','THIRD-PARTY-NOTICES.md' -Destination 'dist\wingman-server'
     Copy-Item -LiteralPath 'licenses\GORILLA-LICENSE.txt','licenses\GO-LICENSE.txt' -Destination 'dist\wingman-server'
     python tools/package-source.py
     if ($LASTEXITCODE -ne 0) { throw 'Source packaging failed' }
-    python tools/package-server.py
+    if ($SkipPublish) { python tools/package-server.py --unsigned }
+    else { python tools/package-server.py --version $Version }
     if ($LASTEXITCODE -ne 0) { throw 'Server packaging failed' }
     Get-FileHash -Algorithm SHA256 -LiteralPath 'dist\WingMan.msi','dist\WingMan\WingMan.exe','dist\wingman-server\wingman-relay' | Format-Table -AutoSize
 } finally { Pop-Location }

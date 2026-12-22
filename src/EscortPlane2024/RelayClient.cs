@@ -8,7 +8,7 @@ namespace EscortPlane2024;
 
 internal sealed record RelayOptions(string Server = "https://wingman.rogiermaas.nl/", string Room = "", string Name = "", string Id = "", string Token = "",
     bool Share = true, bool Reconnect = false, string Lead = "", bool AutomaticUpdates = true);
-internal sealed record RelayMember(string Id, string Name, bool Share, string Lead, bool Online);
+internal sealed record RelayMember(string Id, string Name, bool Share, string Lead, bool Online, string? PilotId = null);
 internal sealed record RelayTelemetry(long Sequence, long SampleTimeMs, double SampleAgeMs, double Latitude, double Longitude,
     double AltitudeFeet, double GroundSpeedKnots, double GroundTrackDegrees, double HeadingDegrees, double VerticalSpeedFpm,
     string Model, bool Paused, bool OnGround, double SimRate,

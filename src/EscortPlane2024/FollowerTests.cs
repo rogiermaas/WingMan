@@ -84,6 +84,21 @@ internal static class FollowerTests
         check(advisoryController.DesignSpeedAdvisory == "", "Effective flaps suppress an advisory based on the clean reference");
         check(AircraftIdentification.IsPmdg737("737-800 PAX BW HD", true, false), "PMDG preset without vendor in TITLE is identified by active instrument evidence");
         check(!AircraftIdentification.IsPmdg737("Boeing 737 MAX", false, false), "A stock Boeing title alone cannot select the PMDG adapter");
+        var periods = new List<uint>();
+        var subscription = new Pmdg737(log, () => throw new InvalidOperationException("Unexpected native access"), (_, _) => { });
+        foreach (var title in new[] { "", "787-10", "Airbus A320", "PMDG 777" })
+            subscription.AircraftChanged(title, periods.Add);
+        check(periods.Count == 0, "Other aircraft never request NG3 telemetry");
+        subscription.AircraftChanged("737-800 PAX BW HD", periods.Add);
+        subscription.AircraftChanged("PMDG 737-700", periods.Add);
+        check(periods.SequenceEqual([4u]), "Vendor-less 737 starts one NG3 subscription across 737 changes");
+        subscription.AircraftChanged("787-10", periods.Add);
+        subscription.AircraftChanged("Cessna 172", periods.Add);
+        check(periods.SequenceEqual([4u, 0u]), "Leaving a 737 cancels NG3 telemetry once");
+        subscription.AircraftChanged("PMDG 737-800", periods.Add);
+        subscription.Clear();
+        subscription.AircraftChanged("PMDG 737-800", periods.Add);
+        check(periods.SequenceEqual([4u, 0u, 4u, 4u]), "NG3 subscriptions restart on return and on a new SimConnect session");
         var origin = new Position(0, 0, 10000);
         var north = FormationGeometry.Slot(origin, 0, new(1, 0.2, 0.1));
         var d = FormationGeometry.Displacement(origin, north);

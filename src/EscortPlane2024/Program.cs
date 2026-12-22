@@ -30,6 +30,8 @@ internal static class Program
             var replayIndex = Array.IndexOf(args, "--replay-focus");
             if (replayIndex >= 0) return ReplayFocus(args[replayIndex + 1], log);
             if (args.Contains("--probe")) return RunProbe(args, log);
+            log.Compact=true;
+            log.Write("session_started",new {version=ApplicationUpdates.Version});
             using var instance = new Mutex(true, @"Local\WingMan.MainWindow." + (Environment.GetEnvironmentVariable("WINGMAN_TEST_PROFILE") ?? "pilot"), out var firstInstance);
             if (!firstInstance)
             {
@@ -71,7 +73,13 @@ internal static class Program
                 form.Location = new(area.Left + (area.Width - form.Width) / 2, area.Top + (area.Height - form.Height) / 2);
                 form.Shown += (_, _) => log.Write("preview_monitor", new { Screen.FromControl(form).DeviceName });
             }
-            form.Shown += (_, _) => ApplicationUpdates.Ready(readyIndex >= 0 && readyIndex + 1 < args.Length ? args[readyIndex + 1] : null);
+            var readyFile = readyIndex >= 0 && readyIndex + 1 < args.Length ? args[readyIndex + 1] : null;
+            if (readyFile != null)
+                form.Shown += (_, _) =>
+                {
+                    ApplicationUpdates.Ready(readyFile);
+                    _ = ApplicationUpdates.CleanAfterUpdateAsync();
+                };
             var updateTest = Array.IndexOf(args, "--update-test");
             if (updateTest >= 0 && DemoMode)
                 form.Shown += async (_, _) =>

@@ -1,0 +1,194 @@
+const fs = require('node:fs/promises');
+const path = require('node:path');
+const { spawn } = require('node:child_process');
+const { pathToFileURL } = require('node:url');
+const assert = require('node:assert/strict');
+
+async function retry(fn) {
+    for (let i = 0; i < 80; i++) {
+        try { const result = await fn(); if (result) return result; } catch {}
+        await new Promise(resolve => setTimeout(resolve, 125));
+    }
+    throw new Error('Timed out waiting for Edge');
+}
+
+async function main() {
+    const width=970, height=800, verify=!process.argv.includes('--screenshots-only');
+    const root=await fs.realpath('artifacts');
+    const profile = await fs.mkdtemp(path.join(root,'wingman-preview-test-'));
+    const edge = spawn(String.raw`C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe`, [
+        '--headless=new', '--window-position=-2460,304', '--disable-gpu', '--no-first-run', '--disable-extensions', '--hide-scrollbars',
+        '--remote-debugging-port=0', '--user-data-dir=' + profile, 'about:blank'
+    ], {windowsHide: true, stdio: 'ignore'});
+    let socket;
+    try {
+        const [port] = await retry(async () => (await fs.readFile(path.join(profile, 'DevToolsActivePort'), 'utf8')).split(/\r?\n/));
+        const target = await retry(async () => {
+            const list = await (await fetch('http://127.0.0.1:' + port + '/json/list')).json();
+            return list.find(item => item.type === 'page');
+        });
+        socket = new WebSocket(target.webSocketDebuggerUrl);
+        await new Promise((resolve, reject) => {
+            socket.addEventListener('open', resolve, {once:true});
+            socket.addEventListener('error', reject, {once:true});
+        });
+        let next = 0;
+        const pending = new Map();
+        socket.addEventListener('message', event => {
+            const message = JSON.parse(event.data), job = pending.get(message.id);
+            if (!job) return;
+            pending.delete(message.id);
+            if (message.error) job.reject(new Error(message.error.message));
+            else job.resolve(message.result);
+        });
+        function call(method, params = {}) {
+            const id = ++next;
+            return new Promise((resolve,reject) => {
+                pending.set(id,{resolve,reject});
+                socket.send(JSON.stringify({id,method,params}));
+            });
+        }
+        async function evaluate(expression) {
+            const answer=await call('Runtime.evaluate',{expression,returnByValue:true,awaitPromise:true}); if(answer.exceptionDetails)throw new Error(JSON.stringify(answer.exceptionDetails)); return answer.result.value;
+        }
+        await call('Page.enable');
+        await call('Emulation.setDeviceMetricsOverride',{width,height,deviceScaleFactor:1,mobile:false});
+        const errors=[]; socket.addEventListener('message',e=>{const msg=JSON.parse(e.data);if(msg.method==='Runtime.exceptionThrown') errors.push(msg.params.exceptionDetails.exception?.description)}); await call('Runtime.enable');
+        await call('Page.navigate',{url:pathToFileURL(path.resolve('artifacts/WingMan-layout-preview.html')).href});
+        await retry(() => evaluate("document.readyState === 'complete' && !!document.querySelector('#more')"));
+        async function capture(name,w=970,h=780){
+            await call('Emulation.setDeviceMetricsOverride',{width:w,height:h,deviceScaleFactor:1,mobile:false});
+            await evaluate('new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(()=>r(true))))');
+            const dims=await evaluate(`(() => {
+                const els=[...document.querySelectorAll('main, .setting, .target-row, .readout, .stats, .axes, .actions, .adjust, .instrument, .setting>div, #phase, #why, .system, .detail, .filters, .filters button, .legend, #followers, #advanced, #mini, .sharebar, .position span, header, .side, .scope, .breakdown, #aircraft')];
+                return {height:document.body.scrollHeight,width:document.documentElement.scrollWidth,
+                 overflow:els.filter(el=>el.offsetWidth && el.scrollWidth>el.clientWidth+1).map(el=>(el.id||el.className)+': '+el.scrollWidth+' / '+el.clientWidth),
+                 alignment:[...document.querySelectorAll('.setting')].filter(el=>el.offsetWidth).map(el=>[...el.children].map(c=>{const r=c.getBoundingClientRect();return r.top+r.height/2})),
+                 eta:$('eta').textContent};
+            })()`);
+            const {data} = await call('Page.captureScreenshot',{format:'png',captureBeyondViewport:true,clip:{x:0,y:0,width:w,height:dims.height,scale:1}});
+            await fs.writeFile(path.resolve('artifacts/WingMan-layout-preview'+(name?'-'+name:'')+'.png'),Buffer.from(data,'base64'));
+            console.log(name||'main',w,dims.height,'ETA',dims.eta,dims.overflow);
+            if(verify){
+                assert.ok(dims.width<=w,'page clipped');
+                assert.deepEqual(dims.overflow,[]);
+                assert.ok(dims.alignment.every(([a,b])=>Math.abs(a-b)<1.1),'row not centered');
+            }
+        }
+        assert.deepEqual(errors,[]);
+        const run=expression=>evaluate('(()=>{'+expression+';return true})()');
+        const click=id=>run("$('"+id+"').click()");
+        const input=(id,value)=>run("var el=$('"+id+"');el.value='"+value+"';el.dispatchEvent(new Event('input'));el.dispatchEvent(new Event('change'))");
+        await input('theme','light');await capture('',970,602);
+        await input('theme','dark');await capture('dark',970,602);
+        await click('more');await capture('expanded',970,795);
+        await capture('expanded-narrow',640,860);
+        await capture('phone',390,1000);
+        await click('more');await click('follow');await click('compact');await capture('compact',560,240);await click('compact');
+        await run("previewUpdate()");await capture('update',970,602);await click('skip');
+        await run("previewUpdate()");assert.equal(await evaluate("$('install').hidden"),false);
+        await click('install');assert.equal(await evaluate("$('updateActions').hidden"),true);
+        await input('scene','join');
+        await click('favorite');assert.equal(await evaluate("$('favorite').getAttribute('aria-pressed')"),'true');
+        await click('presets');await click('pathMode');await click('close');
+        assert.equal(await evaluate("$('slotLabel').textContent"),'Route');
+        await click('review');await capture('review',970,640);await click('close');
+        await click('help');assert.match(await evaluate("$('body').textContent"),/No closure/);await click('close');
+        await click('devHelp');assert.match(await evaluate("$('body').textContent"),/Discard/);await click('close');
+        await input('scene','rate');assert.equal(await evaluate("$('follow').disabled"),true);
+        await click('simRate');assert.match(await evaluate("$('body').textContent"),/return to 1×/i);await click('close');
+        await input('scene','route');await capture('route',970,620);
+        await input('scene','orbit');await capture('orbit',970,602);
+        await input('scene','lost');await capture('lost',640,600);
+        await input('scene','join');
+        if(verify) await verifyControls({evaluate,run,input,click,capture});
+        await input('theme','system');
+        for(const value of ['light','dark','light']){
+            await call('Emulation.setEmulatedMedia',{features:[{name:'prefers-color-scheme',value}]});
+            await retry(()=>evaluate("document.documentElement.dataset.tone==='"+value+"'"));
+        }
+        assert.deepEqual(errors,[]);
+    } finally {
+        socket?.close(); edge.kill();
+        const owned=await fs.realpath(profile);
+        if(path.dirname(owned)===root && owned===profile && path.basename(owned).startsWith('wingman-preview-test-'))
+            await fs.rm(owned,{recursive:true,force:true,maxRetries:8,retryDelay:200});
+    }
+}
+main().catch(error=>{console.error(error);process.exitCode=1;});
+
+async function verifyControls({evaluate,run,input,click,capture}) {
+    const read=id=>evaluate("$('"+id+"').textContent");
+    const pick=i=>run("document.querySelector('[data-index=\""+i+"\"]').click()");
+    const checked=id=>evaluate("$('"+id+"').checked");
+    assert.equal(await read('eta'),'00:45');
+    await input('height',50);
+    assert.equal(await read('eta'),'02:04');
+    assert.match(await read('times'),/00:45.*02:04/);
+    await capture('climbing',970,602);
+    await input('height',-60);assert.match(await read('times'),/~/);
+    await input('height',0);assert.equal(await read('eta'),'00:45');
+    await input('behind',0.2);assert.notEqual(await read('eta'),'00:45');
+    await input('behind',0.1);await input('side',-30);assert.notEqual(await read('eta'),'00:45');
+    await input('side',0);
+    for(const id of ['side','height']){
+        await input(id,51);assert.equal(await read(id+'Value'),'+550 ft');
+        const color=()=>evaluate("getComputedStyle($('"+id+"')).getPropertyValue('--offset-marker').trim()");
+        assert.equal(await color(),'#ffcf64');
+        await run("const e=$('"+id+"'),r=e.getBoundingClientRect();e.dispatchEvent(new PointerEvent('pointerup',{clientX:r.x+r.width/2,clientY:r.y+r.height/2}))");
+        assert.equal(await color(),'#65d79e');assert.equal(await read(id+'Value'),'0 ft');
+    }
+    const before=await evaluate("$('marks').innerHTML");
+    await click('orientation');assert.notEqual(await evaluate("$('marks').innerHTML"),before);
+    assert.equal(await read('eta'),'00:45');await click('orientation');
+    await click('ap');assert.match(await read('body'),/Selected heading/);await click('close');
+    await click('etaDetail');assert.match(await read('body'),/Horizontal time/);await click('close');
+    await click('presets');await run("document.querySelector('[data-preset=\"1\"]').click()");
+    assert.equal(await read('sideValue'),'−300 ft');
+    await click('presets');await click('savePreset');await input('side',0);await click('presets');
+    await run("document.querySelector('[data-preset=\"0\"]').click()");assert.equal(await read('sideValue'),'−300 ft');await input('side',0);
+    await click('more');await click('circleBelow');
+    assert.match(await read('circleRule'),/1,100 ft AGL/);
+    await input('circleHeight',1500);assert.match(await read('circleRule'),/1,600 ft AGL/);
+    await click('circleBelow');
+    for(const [i,n] of [[0,3],[1,5],[2,3],[3,8],[4,12]]){
+        await pick(i);assert.match(await read('samplesInfo'),/^3 samples/);
+        await click('follow');assert.match(await read('samplesInfo'),new RegExp('^'+n+' samples'));
+        if(i===4) {
+            assert.match(await read('eta'),/^01:/);
+            await capture('distant',970,805);
+            await input('smoothing','manual');await input('samples',7);assert.match(await read('samplesInfo'),/^7 samples/);
+            await click('manual');await input('maxMach','0.45');assert.match(await read('redline'),/Mach/);
+            await capture('manual-narrow',640,883);await click('manual');await input('smoothing','auto');
+        }
+        await click('follow');
+    }
+    await pick(5);assert.equal(await read('eta'),'—');assert.ok(await evaluate("$('follow').disabled"));
+    await run("document.querySelector('[data-filter=wingman]').click()");assert.equal(await read('count'),'4');
+    await run("document.querySelector('[data-filter=live]').click()");assert.equal(await read('count'),'5');
+    await click('more');await input('scene','stable');assert.equal(await read('eta'),'00:00');
+    assert.equal(await read('trendRate'),'Steady range');
+    await input('scene','ahead');assert.equal(await read('eta'),'—');assert.equal(await read('phase'),'Ahead hold');
+    await input('scene','turn');assert.match(await read('samplesInfo'),/^5 samples/);assert.equal(await read('eta'),'—');
+    await input('scene','timing');assert.equal(await read('eta'),'00:45');
+    assert.equal(await evaluate('latest.speed.count'),10); // 9 intervals with jitter span exactly 1.10 s
+    assert.ok(await evaluate('latest.speed.span<=1.10001'));
+    await input('scene','conflict');assert.equal(await read('eta'),'—');assert.ok(await evaluate("$('follow').disabled"));
+    await input('scene','open');assert.match(await read('trendRate'),/Opening/);assert.equal(await read('eta'),'—');
+    await input('scene','climb');assert.equal(await read('eta'),'—');assert.equal(await read('phase'),'Climb paused');
+    await input('scene','ground');assert.equal(await read('eta'),'—');assert.ok(await evaluate("$('follow').disabled"));
+    await input('scene','lost');assert.equal(await read('phase'),'Waiting for Albatross');
+    await click('returnSignal');assert.match(await read('phase'),/Following/);
+    await input('scene','lost');await click('follow');await click('returnSignal');assert.equal(await read('phase'),'Ready to follow');
+    if(await checked('autoResume'))await click('autoResume');
+    await input('scene','lost');await click('returnSignal');assert.equal(await read('phase'),'Ready to follow');
+    await click('autoResume');await click('follow');await pick(1);
+    assert.equal(await read('target-name'),'Albatross');assert.ok(await evaluate("$('dialog').open"));await click('close');
+    await run("document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape'}))");assert.equal(await read('phase'),'Ready to follow');
+    await click('toggleList');await capture('focus',740,610);
+    await click('toggleList');await click('sharing');assert.ok(await evaluate("$('followers').hidden"));
+    await click('sharing');await click('more');await click('autoUpdate');await run('previewUpdate()');
+    assert.ok(await evaluate("$('countdown').hidden"));await click('install');assert.equal(await read('version'),'v1.1.11');
+    await input('theme','system');assert.equal(await evaluate('document.documentElement.dataset.tone=== (system.matches?"dark":"light")'),true);
+    console.log('Passed preview interaction and alignment checks');
+}

@@ -29,6 +29,14 @@ jobs:
         with:
           go-version: stable
           cache-dependency-path: relay/go.sum
+      - name: Check flight instruments and embedded UI scripts
+        shell: pwsh
+        run: |
+          node --test design/wingman/formation.test.cjs
+          if ($LASTEXITCODE -ne 0) { throw 'Instrument tests failed' }
+          node --check design/wingman/app.js
+          if ($LASTEXITCODE -ne 0) { throw 'Interface syntax error' }
+          node --check design/wingman/desktop.js
       - name: Install WiX
         shell: pwsh
         run: |

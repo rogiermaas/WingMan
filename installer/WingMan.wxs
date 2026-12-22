@@ -20,6 +20,8 @@
             <File Source="THIRD-PARTY-NOTICES.md" />
             <File Source="licenses\DOTNET-LICENSE.txt" />
             <File Source="licenses\DOTNET-THIRD-PARTY-NOTICES.txt" />
+            <File Source="licenses\WEBVIEW2-LICENSE.txt" />
+            <File Source="licenses\WEBVIEW2-NOTICE.txt" />
             <RegistryValue Root="HKCU" Key="Software\WingMan" Name="InstallFolder" Value="[INSTALLFOLDER]" Type="string" KeyPath="yes" />
             <RemoveFile Id="OldUpdateBackup" Name="WingMan.exe.previous" On="uninstall" />
             <RemoveFile Id="OldUpdateStage" Name="WingMan.exe.new" On="uninstall" />

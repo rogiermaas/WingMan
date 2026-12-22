@@ -23,6 +23,13 @@ internal static class NearbyAircraftTests
         var (ahead, right) = FormationPositionControl.RelativePosition(own, native.Position!, 90);
         check(Math.Abs(ahead) < .001 && Math.Abs(right - 4) < .001 && rows.Single(r => r.WingMan).Track == 90,
             "The formation display centers the follower and places a southerly lead to its right on an eastbound track");
+        using var display = new FormationPositionControl();
+        display.UpdatePosition("Lead", own, native.Position, 90);
+        check(display.AccessibleDescription!.Contains("4.00 NM south"), "The formation display starts north-up");
+        display.TrackUp = true;
+        check(display.AccessibleDescription!.Contains("4.00 NM right"), "Switching to own track-up rotates the same displayed position");
+        display.UpdatePosition("Lead", own, native.Position, null);
+        check(display.AccessibleDescription!.Contains("4.00 NM south"), "Track-up falls back to north while ground track is unavailable");
         check(FormationOffsetSlider.FeetForStep(49) == 490 && FormationOffsetSlider.FeetForStep(50) == 500
             && FormationOffsetSlider.FeetForStep(51) == 550 && FormationOffsetSlider.FeetForStep(-51) == -550
             && FormationOffsetSlider.FeetForStep(80) == 2000, "Both offset sliders use 10 ft then 50 ft steps and stop at 2000 ft");

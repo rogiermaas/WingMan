@@ -95,6 +95,7 @@ internal static class SelfTests
             && !StandardAutopilot.ResolveAutothrottle(genericArm, "787-10", true, 2).AtArmKnown, "Invalid Boeing arm data is unknown, not a definite disarmed indication");
         Check(genericArm.AutothrottleStatus.Contains("does not report"), "Generic zero readback is described as reported status, not proven cockpit switch state");
         FollowerTests.Run(log, Check);
+        FlightFeatureTests.Run(log,Check);
         ReacquisitionTests.Run(log, Check);
         VerticalModeTests.Run(log, Check);
         CatchUpTests.Run(log, Check);

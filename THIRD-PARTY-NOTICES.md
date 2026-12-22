@@ -4,6 +4,8 @@ WingMan's project code is distributed under the **GNU General Public License, ve
 
 Third-party components retain their own licenses:
 
+- The Windows UI embeds the Microsoft WebView2 SDK 1.0.4402.50. The license and notice are included in `licenses/WEBVIEW2-LICENSE.txt` and `licenses/WEBVIEW2-NOTICE.txt`. The Edge WebView2 Runtime is supplied separately by Windows or Microsoft.
+
 - .NET runtime / Windows Forms: Microsoft and contributors, MIT license. The self-contained Windows publish contains the .NET runtime. Official repository notices: https://github.com/dotnet/runtime/blob/main/LICENSE.TXT and https://github.com/dotnet/runtime/blob/main/THIRD-PARTY-NOTICES.TXT .
 - Gorilla WebSocket v1.5.3: Gorilla WebSocket authors, BSD 2-Clause. Its license is copied into the server bundle as `GORILLA-LICENSE.txt`.
 - Go runtime: Go Authors, BSD 3-Clause. Its license is copied into the server bundle as `GO-LICENSE.txt`.

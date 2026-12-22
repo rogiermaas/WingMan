@@ -1,4 +1,15 @@
-# WingMan 1.1.0 validation
+# WingMan 1.1.10 validation
+
+22 December 2026. All flights and diagnostic records for these checks were synthetic. No live simulator controls were used.
+
+- The self-contained win-x64 executable passed 361 checks. Coverage includes route interpolation and gaps, the date line, automatic smoothing, the altitude ceiling, cockpit mode confirmation, simulated Airbus FCU readback, session metrics and the diagnostic archive.
+- The standalone preview passed 10 instrument tests and Edge interaction checks across widths of 390 to 970 pixels. The Windows application opened on DISPLAY2 in offline demo mode. The settings test sent +550 ft vertically and −300 ft laterally through the WebView2 bridge, then checked the values in the Windows host.
+- Go tests and vet passed. The Linux amd64 executable was cross-compiled. Two isolated Windows test clients received 20 synthetic packets over loopback. A synthetic report made the full trip from the C# ZIP sender to the relay’s private JSON storage with 24-field flight samples and schema 2 cockpit events, including a simulated FCU reading and selector confirmation.
+- The MSI was built locally. This release uses existing runtime discovery and the pinned fallback. No signed replacement SDK bundle was included.
+
+The pilot-facing checks still needed are in-simulator validation of AP and selector response by aircraft variant, real network behaviour, and a complete update and restart under flight conditions. The simulator tests require a separate flight decision.
+
+## WingMan 1.1.0 validation
 
 Tested locally on Windows, 18 September 2026:
 
