@@ -8,6 +8,7 @@ const explain={
   'Leaving slot':'You are moving away from the square. Check your speed and heading.',
   'Height not closing':'You are still too high or too low. Check the set altitude and climb or descent rate.',
   'Lead turning':'The other pilot is turning. Wait for a new time.',
+  'Lead speed mismatch':'The lead reports a different ground speed than their positions show. Your speed can differ. ETA is paused.',
   'Recording route':'WingMan needs more of the route before it can keep that distance.',
   'Waiting for track':'Waiting for the other pilot’s direction and speed.',
   'Climb paused':'WingMan slows your climb to help you regain speed.',
@@ -139,7 +140,9 @@ function details(){
   const why=g?.reason||blocked;
   show('Flight details · '+s.name,
     pair('Guidance',safe($('phase').textContent))+'<p>'+safe($('why').textContent)+'</p>'+
+    (live?.missing737Panel?'<p>WingMan cannot read the 737 panel. For PMDG, enable SDK data sharing and restart MSFS after the flight.</p>':'')+
     (why?'<p><b>'+safe(why)+'</b> · '+safe(explain[why]||'No reliable slot ETA right now.')+'</p>':'')+
+    (s.speedIssue&&s.reportedGs!=null?pair('Lead · reported / calculated',fmt(s.reportedGs)+' / '+fmt(s.gs)+' kt'):'')+
     (g?pair('Ground speed · you / lead',fmt(g.gs)+' / '+(s.unknown?'—':fmt(s.gs))+' kt')+
       pair('True track · you / lead',heading(g.track)+' / '+(s.unknown?'—':heading(s.track)))+
       pair('Height correction',sign(g.dz)+' ft')+
@@ -253,10 +256,11 @@ function renderDesktop(s,g,p){
   $('follow').title=mode==='observing'?'Stop the preview. You keep flying.':busy?'Stop following. Keep the current cockpit settings.':yes('observeOnly')?'You fly. Follow the suggested values below.':live.why;
   const phase=warning?live.paused?'Simulation paused':'Manual · '+live.simRate+'×':
     live.holding?'Data hold · Commands paused':live.remembered?'Last known course':
-    mode==='observing'?'Read only · '+s.name:wait?'Waiting for '+s.name:pending?s.routeBuilding?'Recording route':'Preparing to follow':
+    mode==='observing'?'Read only · '+s.name:wait?'Waiting for '+s.name:pending?live.missing737Panel?'No 737 MCP data':s.routeBuilding?'Recording route':'Preparing to follow':
     busy?(s.orbit?'Circling ':routeMode?'Following route · ':'Following ')+s.name:live.canFollow?'Ready to follow':'Follow off';
-  text('phase',phase);text('why',live.why);$('state').title=phase+' · '+live.why;
-  $('state').dataset.kind=warning||wait||live.holding||live.remembered?'warn':mode==='active'?'good':'';
+  const why=live.missing737Panel&&live.why==='No 737 MCP data'?'PMDG? Check data sharing.':live.why;
+  text('phase',phase);text('why',why);$('state').title=phase+' · '+why;
+  $('state').dataset.kind=warning||wait||live.holding||live.remembered||live.missing737Panel?'warn':mode==='active'?'good':'';
   text('sampleReading',live.samples?sampleCount(live.samples)+' · '+live.span.toFixed(1)+' s':'');
   $('limits').innerHTML='IAS <b>'+p.min+'–'+p.max+' kt</b> '+safe(p.source)+icon('right');
   text('speedReading',p.source+' · '+p.max+' kt');

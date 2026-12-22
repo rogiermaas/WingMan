@@ -469,9 +469,18 @@ internal sealed partial class MainForm
         var track = live ? focus.GroundTrackDegrees ?? info?.GroundTrackDegrees : info?.GroundTrackDegrees ?? row?.Track;
         var deg = track ?? 0;
         var gs = live ? focus.CheckedSpeed ?? focus.GroundSpeedKnots ?? 0 : info?.GroundSpeedKnots ?? 0;
-        var speedConflict = live && info != null && gs > 40 && Math.Abs(info.GroundSpeedKnots - gs) > Math.Max(15, gs * .05);
-        if (live && info != null && !speedConflict) gs = info.GroundSpeedKnots;
-        var (forward, right) = FormationPositionControl.RelativePosition(lead, own.Position, deg);
+        var speedConflict = live && focus.SpeedDisagreement;
+        if (speedConflict) gs = focus.ComparisonSpeed ?? gs;
+        if (live && !speedConflict && focus.Latest!.ReportedGroundSpeedKnots is double reported) gs = reported;
+        var ownDisplay = own.Position;
+        if (live && focus.TrustedGroundStatus && focus.Latest is { IsOnGround: false } leadFix &&
+            !sim.Paused && f.SimRate == 1 && f.OnGround == 0 && !speedConflict && track != null && gs > 40)
+        {
+            lead = FormationGeometry.DisplayPosition(lead, deg, gs, (now - leadFix.SourceTime).TotalSeconds);
+            ownDisplay = FormationGeometry.DisplayPosition(own.Position, own.TrueTrack, own.GroundSpeedKnots,
+                (now - own.ReceivedAt).TotalSeconds);
+        }
+        var (forward, right) = FormationPositionControl.RelativePosition(lead, ownDisplay, deg);
         var rate = f.SimRate is > 0 and <= 128 ? f.SimRate : 1;
         double angle = (own.TrueTrack - deg) * Math.PI / 180;
         var solution = sim.Follower.Active || observeOnly && Busy ? sim.Follower.Preview : null;
@@ -496,7 +505,8 @@ internal sealed partial class MainForm
             src,
             track = deg,
             gs,
-            speedIssue = speedConflict ? "Speed disagreement" : null,
+            speedIssue = speedConflict ? "Lead speed mismatch" : null,
+            reportedGs = speedConflict ? focus.Latest?.ReportedGroundSpeedKnots : null,
             f = forward * FormationGeometry.FeetPerNm,
             r = right * FormationGeometry.FeetPerNm,
             z = own.Position.AltitudeFeet - lead.AltitudeFeet,
@@ -551,6 +561,7 @@ internal sealed partial class MainForm
         var pilotAction = CurrentPilotAction(why, now);
         var packet = new
         {
+            missing737Panel = phase == "pending" && sim.Connected && !reconnectingToSim && follower.Missing737Panel(now),
             holding = follower.Active && follower.Preview == null,
             remembered = follower.Active && follower.UsingRememberedData,
             pilotAction,

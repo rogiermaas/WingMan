@@ -56,6 +56,15 @@ internal static class FormationGeometry
         return Offset(target, -settings.BehindNm * Math.Cos(r) - settings.RightNm * Math.Sin(r),
             -settings.BehindNm * Math.Sin(r) + settings.RightNm * Math.Cos(r), settings.AboveNm * FeetPerNm);
     }
+    // The two position reports rarely have the same timestamp. Align the
+    // horizontal display only, bounded even if an update arrives late.
+    public static Position DisplayPosition(Position fix, double course, double knots, double ageSeconds)
+    {
+        if (ageSeconds <= 0 || !double.IsFinite(course + knots + ageSeconds) || knots is < 3 or > 1500) return fix;
+        var distance = knots * Math.Min(ageSeconds, .75) / 3600;
+        var radians = course * Math.PI / 180;
+        return Offset(fix, distance * Math.Cos(radians), distance * Math.Sin(radians));
+    }
 }
 
 internal sealed partial class GuidanceController
@@ -93,12 +102,15 @@ internal sealed partial class GuidanceController
         var track = target.GroundTrackDegrees.Value;
         var measuredSpeed = target.GroundSpeedKnots.Value;
         if (s.AutoSmoothing && target.CheckedSpeed is > 40 and < 1500) measuredSpeed = target.CheckedSpeed.Value;
+        measuredSpeed = target.StableSpeed(measuredSpeed);
         // WingMan peers report their own groundspeed directly. Fresh coordinate
         // motion is still required before trusting that faster speed signal.
         var speed = target.TrustedGroundStatus && t.ReportedGroundSpeedKnots is > 40 and <= 1500
             && Math.Abs(t.ReportedGroundSpeedKnots.Value - measuredSpeed) < 70
             ? measuredSpeed * .3 + t.ReportedGroundSpeedKnots.Value * .7 : measuredSpeed;
         var tr = track * Math.PI / 180;
+        var leadRadians = tr;
+        double trailLag = 0;
         var targetAge = Math.Clamp((now - t.SourceTime).TotalSeconds, 0, 2);
         var targetPosition = FormationGeometry.Offset(target.SmoothedPosition ?? new(t.Latitude, t.Longitude, t.RawAltitude / 0.3048),
             speed * targetAge / 3600 * Math.Cos(tr), speed * targetAge / 3600 * Math.Sin(tr), (target.VerticalSpeedFpm ?? 0) * targetAge / 60);
@@ -111,6 +123,7 @@ internal sealed partial class GuidanceController
             if (lag > 0)
             {
                 var fix = target.Trail.Behind(lag) ?? throw new InvalidOperationException("Building lead route");
+                trailLag = lag;
                 track = fix.Track; tr = track * Math.PI / 180;
                 slot = FormationGeometry.Slot(fix.Position with { AltitudeFeet = targetPosition.AltitudeFeet }, track, s with { BehindNm = 0 });
             }
@@ -134,8 +147,13 @@ internal sealed partial class GuidanceController
             var heldRadians = heldTrack * Math.PI / 180;
             var leadAheadOnHeldTrack = leadNorth * Math.Cos(heldRadians) + leadEast * Math.Sin(heldRadians);
             var rejoinMargin = Math.Clamp(s.BehindNm / 2, .035, .12);
-            if (leadAlong >= rejoinMargin && leadAheadOnHeldTrack >= rejoinMargin
-                && Math.Abs(FormationGeometry.Angle(track - heldTrack)) <= 45)
+            var change = Math.Abs(FormationGeometry.Angle(track - heldTrack));
+            // After a bend the lead can be well ahead on the new leg without
+            // ever passing the nose on the old heading. Don't hold it forever.
+            var clearOfTurn = change is > 45 and <= 110 && separation >= 1.5 && leadAlong >= .75
+                && leadAheadOnHeldTrack >= -.25 && targetAge < 1 && target.LastIssue == null &&
+                !target.SpeedDisagreement && (!s.Route || along >= 0);
+            if (clearOfTurn || leadAlong >= rejoinMargin && leadAheadOnHeldTrack >= rejoinMargin && change <= 45)
                 overtakenTrack = null;
         }
         if (overtakenTrack != null || along < -0.2) { mode = "AHEAD HOLD"; settledSince = null; }
@@ -152,17 +170,39 @@ internal sealed partial class GuidanceController
         // Heading always follows the target's forward direction: a slot behind cannot command a U-turn.
         var maxIntercept = mode == "AHEAD HOLD" ? 10 : 25;
         var intercept = Math.Clamp(Math.Atan2(cross, Math.Max(0.7, speed * 30 / 3600)) * 180 / Math.PI, -maxIntercept, maxIntercept);
-        var course = overtakenTrack ?? FormationGeometry.Normalize(track + intercept); var cr = course * Math.PI / 180;
+        // Keep spacing and altitude tied to the actual slot. Anticipate only
+        // the steering direction, never invent a future route segment.
+        double turnLead = 0;
+        if (overtakenTrack == null && targetAge < 1 && target.LastIssue == null && !target.SpeedDisagreement)
+        {
+            if (trailLag > 0)
+            {
+                var ahead = Math.Clamp(own.GroundSpeedKnots * 4 / 3600 - along, 0, trailLag);
+                if (ahead > .01 && target.Trail.Behind(trailLag - ahead) is { } next)
+                {
+                    var change = FormationGeometry.Angle(next.Track - track);
+                    if (Math.Abs(change) <= 90) turnLead = Math.Clamp(change, -18, 18);
+                }
+            }
+            else if (!s.Route && target.Turning && leadAlong > 0 && trackDifference < 45)
+                turnLead = Math.Clamp(target.TurnRate * 4, -12, 12);
+        }
+        var course = overtakenTrack ?? FormationGeometry.Normalize(track + intercept + turnLead);
+        var cr = course * Math.PI / 180;
         // Use the remaining distance to the formation slot, not distance to the lead.
         var ownAlongSpeed = own.GroundSpeedKnots * Math.Cos((own.TrueTrack - track) * Math.PI / 180);
         var opening = speed - ownAlongSpeed;
         var rangeOpening = separation < .001 ? 0
-            : ((speed * Math.Cos(tr) - own.GroundSpeedKnots * Math.Cos(ownTrack)) * leadNorth
-                + (speed * Math.Sin(tr) - own.GroundSpeedKnots * Math.Sin(ownTrack)) * leadEast) / separation;
+            : ((speed * Math.Cos(leadRadians) - own.GroundSpeedKnots * Math.Cos(ownTrack)) * leadNorth
+                + (speed * Math.Sin(leadRadians) - own.GroundSpeedKnots * Math.Sin(ownTrack)) * leadEast) / separation;
         var tight = s.BehindNm <= .3;
         var positionGain = tight ? 25 + 40 * Math.Clamp((.5 - Math.Abs(along)) / .3, 0, 1) : 25;
         var correction = !tight && Math.Abs(along) < .04 && Math.Abs(opening) < 3
             ? 0 : CatchUpCorrection(along, -opening, positionGain);
+        // Projected forward speed falls during a turn even at constant GS.
+        // Do not accelerate through a bend when already at or past the slot.
+        if (trackDifference > 12 || Math.Abs(turnLead) > 2)
+            correction = Math.Min(correction, Math.Max(0, along - .04) * positionGain);
         var diverging = overtakenTrack is double previousTrack && Math.Abs(FormationGeometry.Angle(track - previousTrack)) > 45;
         var gs = Math.Max(40, overtakenTrack == null ? speed + correction
             : Math.Min(own.GroundSpeedKnots, diverging ? own.GroundSpeedKnots - 10 : speed + Math.Min(-3, correction)));

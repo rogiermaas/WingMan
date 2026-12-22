@@ -517,6 +517,7 @@ internal sealed partial class MainForm : Form
         review.Observe(now,sim.Follower.Active,sim.Follower.WaitingForTelemetry,sim.Follower.Preview,sim.Follower.Status);
         if(devMode)
         {
+            devReport.Preparing = followSelectedAt != null;
             devReport.Record(now,sim,sim.Follower,relay.RoundTripMs);
             TickDiagnostics(now);
         }

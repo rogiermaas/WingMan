@@ -59,6 +59,7 @@ internal sealed partial class DevReport
         bytes = model = serial = 0; aircraft = null; lastPanel = default; Rolling = false;
         boeingBits = reportedBoeingBits = 0;
         nextMotion = default; lastLead = default; lastSource = default;
+        Preparing = false; interruptions = FlightObservation.None;
         events.Clear(); previous.Clear(); commands.Clear();
     }
     internal void Identify(string title, bool pmdg, string? type = null)

@@ -22,6 +22,10 @@ internal sealed class Pmdg737(Diagnostics log, Func<nint> handle, Action<int, st
     public const uint SpeedButton = 70014, HeadingButton = 70024, VsButton = 70027;
     public const uint AtArm = 69632 + 380, CmdA = 69632 + 402;
     public PmdgState? State { get; private set; }
+    private DateTimeOffset received;
+    private FlightObservation packetIssue;
+    internal FlightObservation PacketIssue(DateTimeOffset now) =>
+        (now - received).TotalSeconds is >= 0 and <= 2 ? packetIssue : FlightObservation.None;
     private bool subscribed;
     public void Initialize()
     {
@@ -36,6 +40,7 @@ internal sealed class Pmdg737(Diagnostics log, Func<nint> handle, Action<int, st
     internal void AircraftChanged(string title, Action<uint> setPeriod)
     {
         State = null;
+        received = default; packetIssue = FlightObservation.None;
         var needed = AircraftIdentification.CouldBe737(title);
         if (needed == subscribed) return;
         const uint never = 0, second = 4; // SIMCONNECT_CLIENT_DATA_PERIOD
@@ -46,9 +51,16 @@ internal sealed class Pmdg737(Diagnostics log, Func<nint> handle, Action<int, st
     public void Receive(nint data, uint size)
     {
         if (!subscribed) return; // A final packet may have been queued before cancellation.
-        if (size < 40 + DataSize) { log.Write("pmdg_packet_rejected", new { size }); return; }
+        received = DateTimeOffset.UtcNow;
+        if (size < 40 + DataSize)
+        {
+            State = null; packetIssue = FlightObservation.Invalid737;
+            log.Write("pmdg_packet_rejected", new { size }); return;
+        }
         var bytes = new byte[DataSize]; Marshal.Copy(data + 40, bytes, 0, DataSize);
-        State = Decode(bytes, DateTimeOffset.UtcNow);
+        State = Decode(bytes, received);
+        packetIssue = State != null ? FlightObservation.None :
+            bytes.AsSpan().ContainsAnyExcept((byte)0) ? FlightObservation.Invalid737 : FlightObservation.Empty737;
         if (State != null) log.Write("pmdg_telemetry", State);
     }
     internal static PmdgState? Decode(byte[] b, DateTimeOffset time)
@@ -69,5 +81,5 @@ internal sealed class Pmdg737(Diagnostics log, Func<nint> handle, Action<int, st
         log.Write("autopilot_command", new { id, value, adapter = "PMDG 737 NG3 SDK" });
     }
     public void Press(uint id) => Send(id, 0x20000000);
-    public void Clear() { State = null; subscribed = false; }
+    public void Clear() { State = null; subscribed = false; received = default; packetIssue = FlightObservation.None; }
 }

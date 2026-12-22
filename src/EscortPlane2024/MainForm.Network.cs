@@ -170,6 +170,7 @@ internal sealed partial class MainForm
                     foreach (var track in relayTracks.All.ToArray()) if (!members.TryGetValue(track.Id, out var m) || !m.Online || !m.Share) relayTracks.Remove(track.Id);
                     if (relayLead.Length > 0 && (!members.TryGetValue(relayLead, out var lead) || !lead.Online || !lead.Share))
                     {
+                        if (devMode) devReport.NoteInterruption(lead is { Online: true } ? FlightObservation.SharingOff : FlightObservation.LeadOffline);
                         if (lead is { Online: true, Share: false } && !sim.Follower.ResumeWhenTelemetryReturns && resumeAfterUpdate == null)
                         { sim.Follower.Stop("Lead stopped sharing"); followSelectedAt = null; sim.Focus.ResetMotion(); confirmedLead = ""; }
                         else SuspendRelayLead(lead is { Online: true, Share: false } ? "Lead stopped sharing" : "Lead disconnected", subscriptionLost: true);
@@ -189,6 +190,7 @@ internal sealed partial class MainForm
                         relayTracks.Remove(id);
                         if (id == relayLead && sim.Focus.Latest != null)
                         {
+                            if (devMode) devReport.NoteInterruption(FlightObservation.LeadPausedOrAccelerated);
                             if (sim.Follower.ResumeWhenTelemetryReturns) sim.Follower.TelemetryLost("Lead is paused or not at 1x simulation speed");
                             else sim.Follower.Stop("Lead is paused or not at 1x simulation speed");
                             sim.Focus.ResetMotion();
@@ -200,15 +202,21 @@ internal sealed partial class MainForm
                     if (id == relayLead && confirmedLead == id)
                     {
                         if (sim.Focus.TargetId != RelayTracks.Contact(id).TrackingId) { sim.SelectTarget(members.GetValueOrDefault(id)?.Name ?? id, RelayTracks.Contact(id).TrackingId, true); sim.Focus.FastTelemetry = true; sim.Focus.TrustedGroundStatus = true; }
-                        sim.Focus.Observe(new(RelayTracks.Contact(id).TrackingId, sim.Focus.Name, t.Model, t.Latitude, t.Longitude, t.AltitudeFeet * .3048, t.HeadingDegrees, t.OnGround, at, received)
+                        var issue = sim.Focus.Observe(new(RelayTracks.Contact(id).TrackingId, sim.Focus.Name, t.Model, t.Latitude, t.Longitude, t.AltitudeFeet * .3048, t.HeadingDegrees, t.OnGround, at, received)
                             { AboveGroundFeet = t.AboveGroundFeet, ThrottlePercent = t.ThrottlePercent, ReportedGroundSpeedKnots = t.GroundSpeedKnots });
+                        if (devMode && issue != null) devReport.NoteInterruption(FlightObservation.PositionRejected);
                     }
                     break;
                 case "unavailable":
                     var missing = message.GetProperty("id").GetString()!; relayTracks.Remove(missing);
-                    if (missing == relayLead) SuspendRelayLead("Lead telemetry unavailable", subscriptionLost: false);
+                    if (missing == relayLead)
+                    {
+                        if (devMode) devReport.NoteInterruption(FlightObservation.LeadUnavailable);
+                        SuspendRelayLead("Lead telemetry unavailable", subscriptionLost: false);
+                    }
                     break;
                 case "disconnected":
+                    if (devMode && relayLead.Length > 0) devReport.NoteInterruption(FlightObservation.RelayDisconnected);
                     reportKey=null; supportsParts=false; followerRanges.Clear();
                     relayTracks.Clear(); members.Clear(); confirmedLead = ""; confirmedShare = false;
                     if (relayLead.Length > 0) SuspendRelayLead("WingMan connection lost", subscriptionLost: true);

@@ -714,6 +714,9 @@ Lead at centre, your aircraft {} away. Outer ring {} NM.|Leider in het midden, j
 Recent horizontal error, scale 0 to {} feet|Recente horizontale afwijking van 0 tot {} ft|Letzte horizontale Abweichung von 0 bis {} ft|Écart horizontal récent de 0 à {} ft
 Aircraft selectors: {}|Cockpitinstellingen · {}|Cockpitwerte · {}|Réglages du cockpit · {}
 Speed disagreement|Snelheden wijken af|Widersprüchliche Fahrtwerte|Vitesses incohérentes
+Lead speed mismatch|Snelheid leider onzeker|Tempo unklar (Leader)|Vitesse du leader incertaine
+The lead reports a different ground speed than their positions show. Your speed can differ. ETA is paused.|De gemelde grondsnelheid van de leider wijkt af van wat zijn posities laten zien. Jij mag sneller of langzamer vliegen. De aankomsttijd is tijdelijk onbekend.|Die gemeldete Geschwindigkeit des Leaders über Grund weicht von seinen Positionsdaten ab. Du darfst schneller oder langsamer fliegen. Die Ankunftszeit ist vorerst unbekannt.|La vitesse sol annoncée par le leader diffère de celle calculée à partir de ses positions. Votre vitesse peut être différente. L’heure d’arrivée est temporairement indisponible.
+Lead · reported / calculated|Leider · gemeld / berekend|Leader · gemeldet / berechnet|Leader · annoncée / calculée
 In orbit|In cirkel|Im Kreis|En cercle
 Over 24 hours|Meer dan 24 uur|Über 24 Stunden|Plus de 24 heures
 Waiting|Wachten|Warten|En attente
@@ -728,6 +731,10 @@ Waiting for valid on-ground status from MSFS|Wacht op grondstatus|Warte auf Bode
 Waiting for valid height above ground from MSFS|Wacht op hoogte (AGL)|Warte auf Höhe über Grund von MSFS|En attente de la hauteur au-dessus du sol de MSFS
 Waiting for valid own-aircraft position from MSFS|Wacht op je positie|Warte auf eigene Position von MSFS|En attente de votre position dans MSFS
 Waiting for cockpit confirmation|Wacht op bevestiging cockpit|Warte auf Bestätigung im Cockpit|En attente de confirmation du cockpit
+Waiting for AP data|Wacht op AP-gegevens|Warte auf AP-Daten|Attente des données du PA
+No 737 MCP data|Geen MCP-data van 737|Keine 737-MCP-Daten|MCP du 737 indisponible
+PMDG? Check data sharing.|PMDG? Controleer datadeling.|PMDG? Datenfreigabe prüfen.|PMDG ? Vérifiez le partage.
+WingMan cannot read the 737 panel. For PMDG, enable SDK data sharing and restart MSFS after the flight.|WingMan kan het paneel van de 737 niet uitlezen. Zet bij PMDG het delen van SDK-gegevens aan en herstart MSFS na de vlucht.|WingMan kann das 737-Panel nicht auslesen. Aktiviere bei PMDG die SDK-Datenfreigabe und starte MSFS nach dem Flug neu.|WingMan ne peut pas lire le panneau du 737. Pour PMDG, activez le partage des données du SDK et redémarrez MSFS après le vol.
 Waiting for a valid guidance solution|Wacht op stuurgegevens|Warte auf gültige Steuerdaten|En attente d’un guidage valide
 Check stall warning, AP controls and selector readback.|Controleer de overtrekwaarschuwing, de AP en de ingestelde waarden.|Prüfe Überziehwarnung, AP und eingestellte Werte.|Vérifiez l’alerte de décrochage, le pilote automatique et les réglages.
 FCU data unavailable|Geen FCU-gegevens|Keine FCU-Daten|Données FCU indisponibles

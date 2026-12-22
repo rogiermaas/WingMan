@@ -13,11 +13,35 @@ internal sealed class TargetEstimator(string targetName)
     public double SpanSeconds => history.Count < 2 ? 0 : (history[^1].SourceTime-history[0].SourceTime).TotalSeconds;
     private readonly AdaptiveWindow window = new();
     private readonly List<CoherentAircraft> speedWindow = [];
-    public bool Turning { get; private set; }
+    private readonly List<CoherentAircraft> comparisonWindow = [];
+    public bool Turning => TurnRate != 0;
+    public double TurnRate { get; private set; }
     public double? CheckedSpeed { get; private set; }
-    private void ClearHistory()
+    public bool SpeedDisagreement { get; private set; }
+    public double? ComparisonSpeed { get; private set; }
+    // A very short regression can contain one stalled frame followed by a jump.
+    // Prefer the longer position estimate only when it corroborates the peer.
+    public double StableSpeed(double measured)
     {
-        history.Clear(); Trail.Clear(); window.Reset(); speedWindow.Clear(); CheckedSpeed = null; Turning = false;
+        if (TrustedGroundStatus && !SpeedDisagreement && Latest is { IsOnGround: false, ReportedGroundSpeedKnots: > 40 and <= 1500 } t
+            && ComparisonSpeed is > 40 and <= 1500)
+        {
+            double reported = t.ReportedGroundSpeedKnots.Value, limit = Math.Max(15, reported * .05);
+            if (Math.Abs(measured - reported) > limit && Math.Abs(ComparisonSpeed.Value - reported) <= limit)
+                return ComparisonSpeed.Value;
+        }
+        return measured;
+    }
+    private DateTimeOffset? speedChangeSince;
+    private void ResetSpeeds()
+    {
+        speedWindow.Clear(); comparisonWindow.Clear(); CheckedSpeed = ComparisonSpeed = null;
+        speedChangeSince = null; SpeedDisagreement = false;
+    }
+    private void ClearHistory(bool keepTrail = false)
+    {
+        if (!keepTrail) Trail.Clear();
+        history.Clear(); window.Reset(); ResetSpeeds(); TurnRate = 0;
     }
     public bool FastTelemetry { get; set; }
     // Only the lead's own SimConnect telemetry is authoritative. The legacy
@@ -48,7 +72,10 @@ internal sealed class TargetEstimator(string targetName)
         {
             var dt = (sample.SourceTime - previous.SourceTime).TotalSeconds;
             if (dt <= 0) return Reject("non-increasing timestamp");
-            if (dt > 2) Trail.Clear();
+            if (dt > 2)
+            {
+                Trail.Clear(); ResetSpeeds();
+            }
             if (dt > 5)
             {
                 ClearHistory(); GroundSpeedKnots = null; GroundTrackDegrees = null; VerticalSpeedFpm = null; SmoothedPosition = null;
@@ -63,9 +90,16 @@ internal sealed class TargetEstimator(string targetName)
                 var movement = new Position(previous.Latitude, previous.Longitude, 0).DistanceNm(new(sample.Latitude, sample.Longitude, 0));
                 if (movement < 0.002 && dt >= 0.5) return RejectMotion("multiplayer position frozen", sample);
                 var angle = course * Math.PI / 180;
+                if (TrustedGroundStatus && previous.ReportedGroundSpeedKnots > 40 && movement > .002)
+                {
+                    var (n, e) = Displacement(previous.Latitude, previous.Longitude, sample.Latitude, sample.Longitude);
+                    if (n * Math.Cos(angle) + e * Math.Sin(angle) < -4)
+                        return RejectMotion("multiplayer position moved backwards", sample);
+                }
+                var distance = StableSpeed(GroundSpeedKnots.Value) * dt / 3600;
                 var expected = FormationGeometry.Offset(SmoothedPosition ?? new(previous.Latitude, previous.Longitude, previous.RawAltitude / 0.3048),
-                    GroundSpeedKnots.Value * dt / 3600 * Math.Cos(angle), GroundSpeedKnots.Value * dt / 3600 * Math.Sin(angle), (VerticalSpeedFpm ?? 0) * dt / 60);
-                if (expected.DistanceNm(new(sample.Latitude, sample.Longitude, 0)) > Math.Max(0.03, GroundSpeedKnots.Value * dt / 3600 * 0.65)
+                    distance * Math.Cos(angle), distance * Math.Sin(angle), (VerticalSpeedFpm ?? 0) * dt / 60);
+                if (expected.DistanceNm(new(sample.Latitude, sample.Longitude, 0)) > Math.Max(0.03, distance * 0.65)
                     || Math.Abs(expected.AltitudeFeet - sample.RawAltitude / 0.3048) > Math.Max(150, Math.Abs(VerticalSpeedFpm ?? 0) * dt / 60 + 80))
                     return RejectMotion("multiplayer position correction", sample);
             }
@@ -89,10 +123,11 @@ internal sealed class TargetEstimator(string targetName)
         speedWindow.Add(sample);
         while (speedWindow.Count > 12 || speedWindow.Count > 3 && (sample.SourceTime-speedWindow[0].SourceTime).TotalSeconds > 1.1)
             speedWindow.RemoveAt(0);
-        Turning = IsTurning(speedWindow.Count >= 5 ? speedWindow : history);
+        TurnRate = EstimateTurnRate(speedWindow.Count >= 5 ? speedWindow : history);
         if (Turning && history.Count > 5) history.RemoveRange(0, history.Count - 5);
         if (Turning && speedWindow.Count > 5) speedWindow.RemoveRange(0, speedWindow.Count - 5);
-        CheckedSpeed = IndependentSpeed();
+        CheckedSpeed = IndependentSpeed(speedWindow);
+        CheckReportedSpeed(sample);
         Estimate();
         UpdateGroundOrbitTarget(sample);
         return null;
@@ -102,13 +137,13 @@ internal sealed class TargetEstimator(string targetName)
         if (TrustedGroundStatus && sample.IsOnGround) GroundOrbitTarget = sample;
         else if (!TrustedGroundStatus || (GroundSpeedKnots is > 40 && GroundTrackDegrees != null)) GroundOrbitTarget = null;
     }
-    private double? IndependentSpeed()
+    private static double? IndependentSpeed(List<CoherentAircraft> samples)
     {
-        if (speedWindow.Count < 3) return null;
-        var origin = speedWindow[0];
-        var mean = speedWindow.Average(s => (s.SourceTime - origin.SourceTime).TotalSeconds);
+        if (samples.Count < 3) return null;
+        var origin = samples[0];
+        var mean = samples.Average(s => (s.SourceTime - origin.SourceTime).TotalSeconds);
         double nn=0, ee=0, tt=0;
-        foreach (var sample in speedWindow)
+        foreach (var sample in samples)
         {
             double dt=(sample.SourceTime-origin.SourceTime).TotalSeconds - mean;
             var (n,e)=Displacement(origin.Latitude,origin.Longitude,sample.Latitude,sample.Longitude);
@@ -116,9 +151,37 @@ internal sealed class TargetEstimator(string targetName)
         }
         return tt > .001 ? Math.Sqrt(nn*nn+ee*ee)/tt*3600/1852 : null;
     }
-    private static bool IsTurning(List<CoherentAircraft> history)
+    // Both readings belong to the same lead and end at this accepted fix.
+    // Repainting the instrument or replaying a packet cannot advance either timer.
+    private void CheckReportedSpeed(CoherentAircraft sample)
     {
-        if (history.Count < 5) return false;
+        if (!TrustedGroundStatus || sample.IsOnGround || sample.ReportedGroundSpeedKnots is not (> 40 and <= 1500))
+        {
+            speedChangeSince = null; SpeedDisagreement = false; comparisonWindow.Clear(); ComparisonSpeed = null;
+            return;
+        }
+        comparisonWindow.Add(sample);
+        while (comparisonWindow.Count > 40 || (sample.SourceTime - comparisonWindow[0].SourceTime).TotalSeconds > 3)
+            comparisonWindow.RemoveAt(0);
+        ComparisonSpeed = (sample.SourceTime - comparisonWindow[0].SourceTime).TotalSeconds >= 1
+            ? IndependentSpeed(comparisonWindow) : null;
+        if (ComparisonSpeed is not (> 40 and <= 1500))
+        {
+            speedChangeSince = null;
+            return;
+        }
+        var measured = ComparisonSpeed.Value;
+        var error = Math.Abs(sample.ReportedGroundSpeedKnots.Value - measured);
+        var changing = SpeedDisagreement ? error <= Math.Max(10, measured * .03) : error > Math.Max(15, measured * .05);
+        if (!changing) { speedChangeSince = null; return; }
+        speedChangeSince ??= sample.SourceTime;
+        if ((sample.SourceTime - speedChangeSince.Value).TotalSeconds < (SpeedDisagreement ? 1 : 2)) return;
+        SpeedDisagreement = !SpeedDisagreement;
+        speedChangeSince = null;
+    }
+    private static double EstimateTurnRate(List<CoherentAircraft> history)
+    {
+        if (history.Count < 5) return 0;
         // Three consecutive course changes in the same direction indicate a turn.
         // Discard the old straight leg so a long jitter filter cannot delay a waypoint
         // turn for half its window. Alternating coordinate jitter does not qualify.
@@ -128,12 +191,13 @@ internal sealed class TargetEstimator(string targetName)
         {
             var a = recent[i-1]; var b = recent[i];
             var (n, e) = Displacement(a.Latitude, a.Longitude, b.Latitude, b.Longitude);
-            if (Math.Sqrt(n*n + e*e) < 4) return false;
+            if (Math.Sqrt(n*n + e*e) < 4) return 0;
             courses.Add(Math.Atan2(e, n) * 180 / Math.PI);
         }
         var turns = Enumerable.Range(1,3).Select(i => FormationGeometry.Angle(courses[i]-courses[i-1])
             * 2 / (recent[i+1].SourceTime-recent[i-1].SourceTime).TotalSeconds).ToArray();
-        return turns.All(t => t is > .4 and < 10) || turns.All(t => t is < -.4 and > -10);
+        return turns.All(t => t is > .4 and < 10) || turns.All(t => t is < -.4 and > -10)
+            ? turns.Average() : 0;
     }
     private string Reject(string reason) { RejectedSamples++; return reason; }
     private string? RejectMotion(string reason, CoherentAircraft sample)
@@ -156,13 +220,35 @@ internal sealed class TargetEstimator(string targetName)
             if (speeds.All(v => v is > 40 and < 1500) && speeds.Max() / speeds.Min() < 1.5
                 && courses.All(c => Math.Abs(FormationGeometry.Angle(c-courses[0])) < 15))
             {
-                // A persistent server correction needs a fresh local trajectory, never a velocity across the jump.
-                ClearHistory(); history.AddRange(recovery); recovery.Clear();
+                // Never differentiate across a correction. Keep the route only if
+                // four consistent fixes confirm the original leg within two seconds.
+                var continuous = CanRejoinTrail(sample, speeds.Average(), courses[0]);
+                ClearHistory(keepTrail: continuous);
+                if (continuous) Trail.Add(sample);
+                else if (!TrustedGroundStatus || recovery.All(r => !r.IsOnGround))
+                    foreach (var fix in recovery) Trail.Add(fix);
+                history.AddRange(recovery); recovery.Clear();
                 Latest = sample; AcceptedSamples++; Estimate(); UpdateGroundOrbitTarget(sample); LastIssue = null; LastIssueAt = null;
                 return null;
             }
         }
         return reason;
+    }
+    private bool CanRejoinTrail(CoherentAircraft sample, double recoveredSpeed, double course)
+    {
+        if (!TrustedGroundStatus || Latest is not { IsOnGround: false, ReportedGroundSpeedKnots: > 40 } last
+            || GroundTrackDegrees is not double previousCourse || Trail.Length <= 0 ||
+            recovery.Any(r => r.IsOnGround || r.ReportedGroundSpeedKnots is not (> 40 and <= 1500))) return false;
+        var seconds = (sample.SourceTime - last.SourceTime).TotalSeconds;
+        if (seconds is <= 0 or > 2 || Math.Abs(FormationGeometry.Angle(course - previousCourse)) > 8) return false;
+        var (n,e) = Displacement(last.Latitude, last.Longitude, sample.Latitude, sample.Longitude);
+        var speed = last.ReportedGroundSpeedKnots.Value;
+        var distance = speed * 1852 * seconds / 3600;
+        return Math.Abs(recoveredSpeed - speed) <= speed * .15 &&
+            Math.Abs(sample.ReportedGroundSpeedKnots!.Value - speed) <= speed * .1 &&
+            Math.Abs(Math.Sqrt(n*n + e*e) - distance) <= distance * .12 &&
+            Math.Abs(FormationGeometry.Angle(Math.Atan2(e,n)*180/Math.PI - previousCourse)) <= 8 &&
+            Math.Abs(sample.RawAltitude - last.RawAltitude) / .3048 * 60 <= 10000 * seconds;
     }
     private void Estimate()
     {

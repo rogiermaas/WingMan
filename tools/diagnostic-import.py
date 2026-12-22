@@ -306,6 +306,12 @@ def pull(directory,host,remove):
     return results
 
 
+# FlightObservation in FlightContext.cs. Counts are reports of a condition,
+# not durations or unique outages. No pilot identity or location is recorded.
+FLIGHT_OBSERVATIONS=("preparing","no737Panel","empty737Packet","invalid737Packet","speedConflict",
+                     "positionRejected","staleLead","relayDisconnected","leadOffline","sharingOff",
+                     "leadUnavailable","leadPausedOrAccelerated")
+
 def analyse(directory):
     groups={}
     errors=0
@@ -330,6 +336,10 @@ def analyse(directory):
         for row in obj.get("events",[]):
             group["events"]+=1
             group["aircraft"].add(AIRCRAFT[int(row[1])])
+            if row[2]==5 and int(row[16]) >= 1<<17:
+                counts=group.setdefault("observations",{})
+                for bit,label in enumerate(FLIGHT_OBSERVATIONS,17):
+                    if int(row[16]) & (1<<bit): counts[label]=counts.get(label,0)+1
             if row[2]==5 and row[1] in (1,7) and int(row[16]) & 256:
                 # Counts are observed packets, not commands or time spent in a mode.
                 lamps=group.setdefault("boeing787",dict(packets=0,**dict.fromkeys(BOEING_LAMPS,0)))

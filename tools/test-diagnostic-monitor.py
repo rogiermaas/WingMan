@@ -1,5 +1,6 @@
 """Exercise the local monitor and the SSH reader with isolated sample data."""
 import base64
+import gzip
 import json
 from pathlib import Path
 import runpy
@@ -26,6 +27,18 @@ class Monitor(unittest.TestCase):
         self.now = int(time.time())
         self.inbox = self.root / "reports"
         self.inbox.mkdir()
+
+    def test_distinguish_telemetry_outages_and_empty_737_panel(self):
+        session = "b"*32
+        row = [0,8,5]+[0]*18
+        row[16] = (1<<17)|(1<<19)|(1<<24)|(1<<27)
+        obj = dict(schema=3,version="1.1.13",session=session,part=0,final=True,
+                   samples=[],events=[row,[0,8,5]+[0]*18])
+        path = self.inbox / f"part-{session}-000000000.json.gz"
+        path.write_bytes(gzip.compress(json.dumps(obj).encode()))
+        summary = app["analyse"](self.inbox)["sessions"][session]
+        self.assertEqual(summary["observations"],dict(preparing=1,empty737Packet=1,
+                         relayDisconnected=1,leadUnavailable=1))
 
     def test_bounds_and_types(self):
         p = point(self.now)

@@ -68,7 +68,7 @@ internal sealed partial class DevReport
             (settings.Route ? 16 : 0) | (settings.Assist ? 32 : 0) | (settings.AutoSmoothing ? 64 : 0) | (ReadOnly ? 128 : 0);
         Event(now, 5, [f.IndicatedAltitude,f.MagneticHeading,f.Mach,f.TrueAirspeed,f.AboveGround,f.OnGround,
             f.Flaps,f.Gear,f.BarberPoleIas??Missing,f.BarberPoleMach??Missing,g?.MagneticHeading??Missing,
-            g?.AltitudeFeet??Missing,g?.Mach??Missing,flags | lamps,(now-own.ReceivedAt).TotalMilliseconds,
+            g?.AltitudeFeet??Missing,g?.Mach??Missing,flags | lamps | FlightObservations(sim, follower, now),(now-own.ReceivedAt).TotalMilliseconds,
             (now-f.ReceivedAt).TotalMilliseconds,r==null?Missing:(now-r.ReceivedAt).TotalMilliseconds,sim.Paused?1:0]);
         // A mode change may emit an extra context event, never an extra flight sample.
         if (now < next) return;

@@ -93,6 +93,8 @@ internal sealed class FollowerController(IFollowerSession sim, Diagnostics log)
     public AutopilotReadback? Readback => IsPmdg ? sim.PmdgState is { } p
         ? new(p.Speed >= 10 ? p.Speed : 0, p.Speed < 10 ? p.Speed : 0, p.Heading, p.Altitude, p.VerticalSpeed,
             p.Speed < 10, p.VsMode, p.Powered, p.AtArmed, p.ReceivedAt) { AtArmSource = "PMDG 737 SDK", AltitudeHold=p.AltHold,MasterEngaged=p.Cmd } : null : sim.StandardState;
+    internal bool Missing737Panel(DateTimeOffset now, int maxAgeSeconds = 2) => AircraftIdentification.CouldBe737(sim.OwnTitle) &&
+        (Readback is not { Available: true } panel || now - panel.ReceivedAt > TimeSpan.FromSeconds(maxAgeSeconds));
     public string? BlockReason(DateTimeOffset now)
     {
         if (PilotOnly) return "Read only";
@@ -100,7 +102,7 @@ internal sealed class FollowerController(IFollowerSession sim, Diagnostics log)
         if (data != null) return data;
         if (sim.CameraActive) return "Stop the camera experiment before engaging";
         if (string.IsNullOrWhiteSpace(sim.OwnTitle)) return "Waiting for aircraft identification";
-        if (IsPmdg && sim.PmdgState == null) return "PMDG SDK data unavailable — reload the aircraft after enabling data broadcast";
+        if (Missing737Panel(now, 3)) return "No 737 MCP data";
         var read = Readback;
         if (read == null || now - read.ReceivedAt > TimeSpan.FromSeconds(3) || !read.Available) return "Autopilot readback unavailable";
         if (Settings.Assist && (!read.MasterEngaged || Settings.Speed && (!read.AtArmKnown || !read.AtArmed)))

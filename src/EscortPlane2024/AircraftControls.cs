@@ -187,8 +187,9 @@ internal sealed class ModePreparation
         if (follower.DataBlockReason(now) is { } block) { failed = sent.Count != 0; return block; }
         var read = follower.Readback;
         if (pending != null && now - issued > TimeSpan.FromSeconds(5)) { failed = true; return pending.ToUpperInvariant() + " not confirmed. Check cockpit."; }
+        if (follower.Missing737Panel(now)) return "No 737 MCP data";
         if (read is not { Available: true } || now - read.ReceivedAt > TimeSpan.FromSeconds(2) || sim.OwnTitle.Length == 0 || sim.CameraActive)
-            return "Waiting for cockpit confirmation";
+            return "Waiting for AP data";
         if (sim.Flight!.StallWarning || sim.PmdgState is { DisengageBar: true } && follower.IsPmdg)
         { failed = true; return "Check stall warning, AP controls and selector readback."; }
         if (follower.Settings.Speed && follower.IsPmdg && sim.PmdgState!.SpeedBlank)

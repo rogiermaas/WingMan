@@ -46,7 +46,7 @@ const Formation = (() => {
     if(!(derived>40 && derived<=1500))return missing;
     if(reported==null)return {...window,derived,gs:derived,source:'Position estimate'};
     if(!(reported>40 && reported<=1500) || Math.abs(derived-reported)>Math.max(15,reported*.05))
-      return {...missing,derived,source:'Speed disagreement'};
+      return {...missing,derived,source:'Lead speed mismatch'};
     return {...window,derived,gs:reported,source:'WingMan GS'};
   }
   function geometry(s,settings) {
@@ -75,8 +75,8 @@ const Formation = (() => {
     let reason='';
     if (s.lost) reason='Waiting for data';
     else if(s.paused)reason='Simulation paused';
-    else if(s.speedIssue)reason='Speed disagreement';
     else if(s.routeBuilding)reason='Recording route';
+    else if(s.speedIssue)reason='Lead speed mismatch';
     else if(s.unknown)reason='Waiting for track';
     else if(s.unavailable)reason='Altitude limit';
     else if (s.orbit) reason='In orbit';

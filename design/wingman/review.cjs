@@ -309,7 +309,8 @@ async function main() {
                     const why=$('why'), failures=[];
                     for(const reason of ['Connected to WingMan. No live position available.', 'Reconnecting to MSFS…',
                         'Select a live aircraft','Waiting for fresh lead data','Take off and climb to 500 ft AGL',
-                        'Waiting for valid vertical speed from MSFS','Waiting for cockpit confirmation']){
+                        'Waiting for valid vertical speed from MSFS','Waiting for AP data','No 737 MCP data',
+                        'PMDG? Check data sharing.','Lead speed mismatch']){
                         text('why',reason);
                         await Promise.resolve();
                         const box=why.getBoundingClientRect(),row=$('state').getBoundingClientRect();
@@ -318,6 +319,10 @@ async function main() {
                         if(document.documentElement.lang==='nl'&&reason.startsWith('Connected to WingMan')&&
                            (why.textContent!=='Online, geen positie'||box.height>14))failures.push('Dutch pilot status');
                     }
+                    text('phase','No 737 MCP data');
+                    await Promise.resolve();
+                    const phase=$('phase');
+                    if(phase.scrollWidth>phase.clientWidth+1)failures.push(phase.textContent);
                     render();
                     return failures;
                 })()`);

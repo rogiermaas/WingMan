@@ -9,6 +9,7 @@ internal static class FlightFeatureTests
     internal static void Run(Diagnostics log, Action<bool, string> check)
     {
         var now = DateTimeOffset.UtcNow;
+        FlightMotionTests.Run(log, check, now);
         var darkCaption = MainForm.CaptionColors("dark", false, false);
         var lightCaption = MainForm.CaptionColors("light", true, false);
         check(darkCaption == (0x352417, 0xf7ece0) && lightCaption == (0xffffff, 0x402a17),

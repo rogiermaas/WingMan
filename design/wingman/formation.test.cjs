@@ -4,6 +4,13 @@ const {offset,step,kt,nm,geometry,duration,sampleWindow,speedCheck,orbitRadius,c
 const lead={f:-.32*nm,r:-.06*nm,z:-120,vf:30,vr:8,gs:285,vs:650,leadVs:350,track:32};
 const slot={behind:.1,right:0,height:0,altitude:true,autoVs:true,maxVs:1500};
 const calc=(s,p)=>geometry({...lead,...s},{...slot,...p});
+test('A faster follower is normal and a real lead mismatch pauses only the ETA',()=>{
+  assert.ok(calc({vf:65*kt}).reason!=='Lead speed mismatch');
+  const conflict=calc({speedIssue:'Lead speed mismatch'});
+  assert.equal(conflict.reason,'Lead speed mismatch');
+  assert.equal(conflict.seconds,null);
+  assert.equal(calc({speedIssue:true,routeBuilding:true}).reason,'Recording route');
+});
 test('Both clocks and small height changes',()=>{
   const base=calc(),up=calc({}, {height:500}),nudge=calc({}, {height:10});
   assert.equal(duration(base.seconds),'00:45');assert.equal(duration(up.seconds),'02:04');
