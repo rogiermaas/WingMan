@@ -35,6 +35,8 @@ internal static class NativeSimConnect
     internal static extern int SimConnect_AICreateSimulatedObject(nint handle, string title, GroundPosition position, uint request);
     [DllImport(Dll, ExactSpelling = true)]
     internal static extern int SimConnect_AIRemoveObject(nint handle, uint id, uint request);
+    [DllImport(Dll, ExactSpelling = true)]
+    internal static extern int SimConnect_AIReleaseControl(nint handle, uint id, uint request);
     [DllImport(Dll, EntryPoint = "SimConnect_SetDataOnSimObject", ExactSpelling = true)]
     internal static extern int SetGroundPosition(nint handle, uint definition, uint id, uint flags, uint count, uint size, ref GroundPosition position);
     [DllImport(Dll, CharSet = CharSet.Ansi, ExactSpelling = true)]

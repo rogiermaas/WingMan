@@ -16,18 +16,70 @@ internal sealed class GroundSimulator : IGroundRenderer, IDisposable
     private GroundReading[] nearby=[];
     private readonly Dictionary<uint,uint> creates = [];
     private readonly Dictionary<uint,GroundReading> local = [];
-    private readonly List<LocalJetway> jetways = [], pendingJets=[];
-    private uint nextJetPacket;
+    private readonly Dictionary<uint,(uint Id,DateTimeOffset Deadline)> freezeChecks=[];
+    private readonly Dictionary<uint,DateTimeOffset> verifyAfter=[];
+    private readonly Dictionary<uint,double> groundFeet=[];
+    private readonly bool actorSupport;
+    private readonly List<LocalJetway> jetways = [];
+    private readonly GroundJetways.Receiver jetReceiver=new();
     private DateTimeOffset nextScan,nextMove,nextGate,nextSystems,jetwayAt,systemAt,cargoAt,scanAt,lastComplete;
     private string airport="";
     private GroundFlags systemFlags,cargoFlags;
     private uint? ownId;
     private uint scan;
-    private bool scanComplete;
+    private bool scanComplete,detailedScan;
+    private DateTimeOffset retryDetails;
     internal int Drawn => replicas.Count;
     internal int DrawnFor(string id) => replicas.DrawnFor(id);
     internal int Unavailable => replicas.Unavailable;
     internal GsxMonitor.Reading GsxReading => gsx.Last;
+    // Keep diagnostics numeric. Never record the full GSX snapshot or a pilot identifier.
+    internal (string Connection,bool Stand,int Operations,int? Cargo) Evidence(DateTimeOffset now)
+    {
+        var current=gsx.Current;
+        return (gsx.Last.State,current.Stand.Length>0,(int)current.Services,
+            now-cargoAt<TimeSpan.FromSeconds(1.5) ? (int)cargoFlags : null);
+    }
+    private readonly Dictionary<string,JetwayDemand> demands=[];
+    private readonly JetwayLab lab=new();
+    private DateTimeOffset nextMirror;
+    internal void UpdateJetways(PilotDisplayCache pilots,Position own,DateTimeOffset now,bool enabled,
+        Func<GroundScene,bool> held,Action<string> report)
+    {
+        if (!enabled || ownId is not >0)
+        {
+            demands.Clear();
+            lab.Tick(null,jetways,0,now,false,report);
+            return;
+        }
+        if (now<nextMirror) return;
+        nextMirror=now.AddMilliseconds(200);
+        bool fresh=(now-jetwayAt).TotalSeconds is >=0 and <3;
+        foreach(var id in demands.Keys.ToArray())
+            if (pilots.Scene(id)==null) demands.Remove(id);
+        foreach(var s in pilots.Scenes)
+        {
+            if (pilots.Last(s.Pilot) is not {} pilot || own.DistanceNm(s.Origin)*1852 is <25 or >650)
+            { demands.Remove(s.Pilot); continue; }
+            if (!demands.TryGetValue(s.Pilot,out var demand)) demands[s.Pilot]=demand=new();
+            demand.Expire(now);
+            if (fresh && !held(s)) demand.Read(s,pilot.Data,airport,jetways,ownId.Value,now);
+        }
+        // One isolated experiment at a time, never choose between two pilots.
+        var active=demands.Values.Select(d=>d.Active).OfType<JetwayDemand.Request>().Take(2).ToArray();
+        lab.Tick(active.Length==1 ? active[0] : null,jetways,ownId.Value,now,fresh,report);
+    }
+
+    internal double[] Trace(ApronTrace trace,DateTimeOffset now,GroundFrame? queued,
+        IEnumerable<GroundScene> peers,bool exchange,bool busy)
+    {
+        bool fresh=(now-jetwayAt).TotalSeconds is >=0 and <3;
+        int flags=(gsx.Last.State=="ready"?1:0) | (airport.Length==4?2:0) | (ownId is >0?4:0) |
+            (fresh?8:0) | (gsx.Current.Stand.Length>0?16:0) | (exchange?32:0) | (busy?64:0);
+        return trace.Read(now,flags,jetReceiver.Layout,fresh?jetways:[],ownId,queued,peers,
+            airport,demands.Values.Count(d=>d.Active!=null),Drawn,Unavailable);
+    }
+
     internal string? JetwayStatus(GroundScene scene,GroundJet jet,DateTimeOffset now)
     {
         if (scene.Frame.Airport==null || now-jetwayAt>TimeSpan.FromSeconds(4)) return null;
@@ -53,7 +105,28 @@ internal sealed class GroundSimulator : IGroundRenderer, IDisposable
             Add(1,"PLANE LONGITUDE","degrees");
             Add(1,"PLANE HEADING DEGREES TRUE","degrees");
             Add(1,"PLANE ALT ABOVE GROUND","feet");
+            // Optional definitions go in a separate scan so an unsupported
+            // variable can never prevent ordinary vehicles from being shared.
             Add(2,"Initial Position",null,12);
+            try
+            {
+                Add(5,"TITLE",null,9);
+                Add(5,"PLANE LATITUDE","degrees");
+                Add(5,"PLANE LONGITUDE","degrees");
+                Add(5,"PLANE HEADING DEGREES TRUE","degrees");
+                Add(5,"PLANE ALT ABOVE GROUND","feet");
+                Add(5,"VELOCITY BODY Y","m/s");
+                Add(5,"WAGON FRONT LINK ORIENTATION","number");
+                Add(5,"WAGON BACK LINK ORIENTATION","number");
+                Add(6,"IS ALTITUDE FREEZE ON");
+                Add(6,"PLANE ALTITUDE","feet");
+                Add(6,"PLANE ALT ABOVE GROUND","feet");
+                Add(7,"VELOCITY BODY Y","m/s");
+                Add(8,"WAGON FRONT LINK ORIENTATION","number");
+                Add(9,"WAGON BACK LINK ORIENTATION","number");
+                actorSupport=SimConnect_MapClientEventToSimEvent(handle,22,"FREEZE_ALTITUDE_SET")>=0;
+            }
+            catch(IOException) { actorSupport=false; }
             Add(3,"ATC ON PARKING SPOT");
             Add(3,"EXTERNAL POWER AVAILABLE:1");
             Add(4,"L:FSDT_GSX_BOARDING_CARGO","Number");
@@ -77,6 +150,8 @@ internal sealed class GroundSimulator : IGroundRenderer, IDisposable
                 break;
             case 5 when size>=28:
                 uint removed=U(p,20);
+                groundFeet.Remove(removed);
+                verifyAfter.Remove(removed);
                 replicas.Removed(removed);
                 local.Remove(removed);
                 break;
@@ -86,15 +161,35 @@ internal sealed class GroundSimulator : IGroundRenderer, IDisposable
                 var sent=creates.FirstOrDefault(e=>e.Value==U(p,12));
                 creates.Remove(sent.Key);
                 replicas.Created(U(p,12),created);
+                if (replicas.IsActor(created))
+                {
+                    if (SimConnect_AIReleaseControl(handle,created,++request)<0 ||
+                        SimConnect_TransmitClientEvent(handle,created,22,1,1,16)<0)
+                        replicas.RejectActor(created);
+                    // The simulator can return the previous frame if queried in
+                    // the same dispatch as the event. Never animate before ACK.
+                    else verifyAfter[created]=now.AddMilliseconds(250);
+                }
                 local.Remove(created);
                 break;
-            case 9 when size>=328 && U(p,12)==scan && U(p,20)==1:
+            case 8 when size>=64 && U(p,20)==6:
+                if (freezeChecks.Remove(U(p,12),out var check) && check.Id==U(p,16) && replicas.IsActor(check.Id))
+                {
+                    double elevation=D(p,48)-D(p,56);
+                    if (D(p,40)==1 && double.IsFinite(elevation) && Math.Abs(D(p,56))<3)
+                        groundFeet[check.Id]=elevation;
+                    else replicas.RejectActor(check.Id);
+                }
+                break;
+            case 9 when size>=328 && U(p,12)==scan && (U(p,20)==1 || U(p,20)==5 && size>=352):
                 uint id=U(p,16);
                 if (!replicas.Owns(id) && id!=ownId && local.Count<256)
                 {
                     var title=Marshal.PtrToStringAnsi(p+40,256)?.Split('\0')[0] ?? "";
                     if (GroundItem.Classify(title)!=null)
                         local[id]=new(id,title,new(D(p,296),D(p,304),0),D(p,312),D(p,320));
+                    else if (U(p,20)==5 && GroundActor.Kind(title)!=null && GroundItem.SafeTitle(title))
+                        local[id]=new(id,title,new(D(p,296),D(p,304),0),D(p,312),D(p,320),D(p,328),D(p,336),D(p,344));
                 }
                 if (U(p,28)+1>=U(p,32)) scanComplete=true;
                 break;
@@ -107,29 +202,27 @@ internal sealed class GroundSimulator : IGroundRenderer, IDisposable
                 cargoFlags=(D(p,40)==1?GroundFlags.Loading:0) | (D(p,48)==1?GroundFlags.Unloading:0);
                 break;
             case 31 when size>=28:
-                // SIMCONNECT_RECV_JETWAY_DATA / SIMCONNECT_JETWAY_DATA, pack(1).
-                uint count=U(p,16);
-                if (count>(size-28)/172 || airport.Length!=4) return;
-                uint page=U(p,20),pages=Math.Max(1u,U(p,24));
-                if (page==0) {pendingJets.Clear();nextJetPacket=0;}
-                if (page!=nextJetPacket || page>=pages || count>1024-pendingJets.Count) return;
-                for(int i=0;i<count;i++)
-                {
-                    nint j=p+28+i*172;
-                    if (Marshal.PtrToStringAnsi(j,4)!=airport) return;
-                    pendingJets.Add(new(new(D(j,12),D(j,20),0),Marshal.ReadInt32(j,64),
-                        Marshal.ReadInt32(j,60),Marshal.ReadInt32(j,8),U(j,164),U(j,168)));
-                }
-                if(++nextJetPacket==pages)
-                {
-                    jetways.Clear();jetways.AddRange(pendingJets);
-                    jetwayAt=now;
-                }
+                if (jetReceiver.Accept(p,size,airport,now,ownId,jetways)) jetwayAt=now;
                 break;
         }
     }
 
-    internal GroundFrame? Step(RelayTelemetry? source, uint? ownObject, DateTimeOffset now, IEnumerable<GroundTarget> targets, bool distant=false)
+    // Prefer the current GSX operation over an incompatible simulator hint.
+    // If only the two conflicting L-vars are available the direction is unknown.
+    internal static GroundFlags MergeCargo(GroundFlags gsx, GroundFlags simulator)
+    {
+        const GroundFlags both=GroundFlags.Loading | GroundFlags.Unloading;
+        bool loading=(gsx & (GroundFlags.Loading | GroundFlags.Boarding))!=0;
+        bool unloading=(gsx & (GroundFlags.Unloading | GroundFlags.Deboarding))!=0;
+        if (loading && unloading) return gsx & ~both;
+        var hint=simulator & both;
+        if (hint==both) return gsx;
+        if (loading) hint&=~GroundFlags.Unloading;
+        if (unloading) hint&=~GroundFlags.Loading;
+        return gsx | hint;
+    }
+
+    internal GroundFrame? Step(RelayTelemetry? source, uint? ownObject, DateTimeOffset now, IEnumerable<GroundTarget> targets, bool distant=false, bool includeJet16=false, bool shareActors=false)
     {
         ownId=ownObject;
         for(int i=0;i<512;i++)
@@ -137,6 +230,22 @@ internal sealed class GroundSimulator : IGroundRenderer, IDisposable
             if (SimConnect_GetNextDispatch(handle,out var packet,out uint size)<0 || packet==0) break;
             if (size>=12) Dispatch(packet,size,now);
         }
+        if (verifyAfter.Count!=0)
+            foreach(var (id,after) in verifyAfter.Where(p=>now>=p.Value).ToArray())
+            {
+                verifyAfter.Remove(id);
+                if (id==ownId || !replicas.IsActor(id)) continue;
+                uint test=++request;
+                if (SimConnect_RequestDataOnSimObject(handle,test,6,id,1,0,0,0,0)<0)
+                    replicas.RejectActor(id);
+                else freezeChecks[test]=(id,now.AddSeconds(2));
+            }
+        if (freezeChecks.Count!=0)
+            foreach(var pair in freezeChecks.Where(p=>now>=p.Value.Deadline).ToArray())
+            {
+                freezeChecks.Remove(pair.Key);
+                replicas.RejectActor(pair.Value.Id);
+            }
         if (now>=nextMove)
         {
             nextMove=now.AddMilliseconds(100);
@@ -146,7 +255,7 @@ internal sealed class GroundSimulator : IGroundRenderer, IDisposable
         var state=gsx.Current;
         if (state.Airport!=airport)
         {
-            airport=state.Airport; nextGate=jetwayAt=default; jetways.Clear();pendingJets.Clear();nextJetPacket=0;
+            airport=state.Airport; nextGate=jetwayAt=default; jetways.Clear();jetReceiver.Reset();
         }
         if (now>=nextGate && airport.Length==4)
         {
@@ -169,7 +278,12 @@ internal sealed class GroundSimulator : IGroundRenderer, IDisposable
             if (!replicas.Waiting) nearby=local.Values.Where(o=>!replicas.Owns(o.Id)).ToArray();
         }
         else if(now-lastComplete>=TimeSpan.FromSeconds(2)) nearby=[];
-        var objects=complete ? GroundServices.Capture(origin,nearby,replicas.Owns) : [];
+        var objects=complete ? GroundServices.Capture(origin,nearby,replicas.Owns,includeJet16) : [];
+        // An older sim may reject a variable in the extended definition
+        // asynchronously. Retry with the baseline scan before retiring vehicles.
+        if (detailedScan && !complete && now>=nextScan) retryDetails=now.AddSeconds(15);
+        bool detailed=shareActors && actorSupport && source.GroundSpeedKnots<1.5 && now>=retryDetails;
+        var actors=complete && detailedScan && detailed ? GroundActor.Capture(origin,nearby,replicas.Owns) : [];
         // A single missed scan is not an authoritative empty stand. MSFS also
         // returns no packet for a genuinely empty area, so bound this wait.
         bool skip=replicas.Waiting || !complete && now-lastComplete<TimeSpan.FromSeconds(2);
@@ -178,19 +292,26 @@ internal sealed class GroundSimulator : IGroundRenderer, IDisposable
         {
             nextScan=now.AddMilliseconds(distant?750:275);
             scanAt=now; scan=++request;
-            if (SimConnect_RequestDataOnSimObjectType(handle,scan,1,150,5)<0) throw new IOException("Ground scan failed");
+            detailedScan=detailed;
+            if (detailed && SimConnect_RequestDataOnSimObjectType(handle,scan,5,150,5)<0)
+            {
+                retryDetails=now.AddSeconds(15);
+                detailedScan=false;
+            }
+            if (!detailedScan && SimConnect_RequestDataOnSimObjectType(handle,scan,1,150,5)<0)
+                throw new IOException("Ground scan failed");
         }
         if (skip) return null;
         var flags=state.Services;
         if (now-systemAt<TimeSpan.FromSeconds(1.5)) flags|=systemFlags;
-        if (now-cargoAt<TimeSpan.FromSeconds(1.5)) flags|=cargoFlags;
+        flags=MergeCargo(flags,now-cargoAt<TimeSpan.FromSeconds(1.5) ? cargoFlags : GroundFlags.None);
         var jets=new List<GroundJet>();
         if (now-jetwayAt<TimeSpan.FromSeconds(3))
             foreach(var j in jetways)
             {
-                if(j.Aircraft==0 || j.Aircraft!=ownId)continue;
+                if(!j.Ours(ownId))continue;
                 if(jets.Count>=4)break;
-                var stage=GroundServices.JetwayState(ownObject??0,j.Aircraft,j.Stage);
+                var stage=j.RetractingFromOwn ? GroundFlags.JetwayMoving : GroundServices.JetwayState(ownObject??0,j.Aircraft,j.Stage);
                 if (stage==0 || !j.Point.IsValid || origin.DistanceNm(j.Point)*1852>150) continue;
                 var (n,e)=FormationGeometry.Displacement(origin,j.Point);
                 var jet=new GroundJet((int)Math.Round(e*18520),(int)Math.Round(n*18520),j.Door,j.Stage,j.Parking);
@@ -200,7 +321,8 @@ internal sealed class GroundSimulator : IGroundRenderer, IDisposable
             flags.HasFlag(GroundFlags.Parked)) ? state.Stand : "";
         if (spot.Length>0) flags|=GroundFlags.Parked;
         if (spot.Contains("Gate",StringComparison.OrdinalIgnoreCase) || jets.Count!=0) flags|=GroundFlags.Gate;
-        return new(source.Sequence,objects,flags,jets.ToArray(),spot) {Airport=jets.Count>0 ? airport : null};
+        return new(source.Sequence,objects,flags,jets.ToArray(),spot)
+            {Airport=jets.Count>0 ? airport : null,Actors=actors.Length>0 ? actors : null};
     }
 
     private static GroundPosition Initial(GroundTarget target) => new()
@@ -211,7 +333,12 @@ internal sealed class GroundSimulator : IGroundRenderer, IDisposable
 
     uint IGroundRenderer.Create(GroundTarget target)
     {
-        if (GroundItem.Classify(target.Model)==null || !target.Point.IsValid) return 0;
+        if (!target.Point.IsValid) return 0;
+        if (target.Actor is {} a)
+        {
+            if (!actorSupport || !a.Valid || a.I!=target.Number || a.M!=target.Model) return 0;
+        }
+        else if (GroundItem.Classify(target.Model)==null) return 0;
         uint key=++request;
         int hr;
         try { hr=SimConnect_AICreateSimulatedObject_EX1(handle,target.Model,null,Initial(target),key); }
@@ -225,18 +352,34 @@ internal sealed class GroundSimulator : IGroundRenderer, IDisposable
     {
         if (id==ownId || id==0 || !replicas.Owns(id)) return;
         var pose=Initial(target);
-        SetGroundPosition(handle,2,id,0,1,56,ref pose);
+        if (target.Actor is {} actor)
+        {
+            // VELOCITY BODY Y drives GSX passenger animation, but an unfrozen
+            // object actually moves vertically. Require positive readback first.
+            if (!replicas.IsActor(id) || !groundFeet.TryGetValue(id,out var ground)) return;
+            if (actor.Z>3) { pose.Altitude=ground+actor.Z/30.48; pose.OnGround=0; }
+            if (SetGroundPosition(handle,2,id,0,1,56,ref pose)<0) return;
+            var channel=GroundActor.Channel(actor.M);
+            if (channel!=ApronChannel.None)
+            {
+                double sample=actor.A;
+                SimConnect_SetDataOnSimObject(handle,6u+(uint)channel,id,0,1,8,ref sample);
+            }
+        }
+        else SetGroundPosition(handle,2,id,0,1,56,ref pose);
     }
 
     void IGroundRenderer.Remove(uint id)
     {
+        groundFeet.Remove(id);
+        verifyAfter.Remove(id);
         if (id!=0 && id!=ownId && replicas.Owns(id)) SimConnect_AIRemoveObject(handle,id,++request);
     }
 
     public void Dispose()
     {
         if (handle==0) return;
-        try { replicas.Clear(); }
+        try { lab.Dispose(); replicas.Clear(); }
         finally { stopCatalog.Cancel();stopCatalog.Dispose();gsx.Dispose();SimConnect_Close(handle);handle=0; }
     }
 }

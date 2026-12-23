@@ -22,6 +22,7 @@ internal sealed partial class MainForm
         var stream = devReport.Stream;
         if (stream == null) return;
         devReport.Stream = null;
+        apronTrace.Clear();
         clearingParts = true;
         try { await stream.FinishAsync(discard: true); }
         catch (Exception) { Notice("Dev mode", "Could not remove queued parts. Check local storage."); }
@@ -491,6 +492,8 @@ internal sealed partial class MainForm
         finally { settingsLoading = false; }
         SettingsChanged(); SaveFlightOptions();
     }
+    private readonly ApronDisplay apronDisplay=new();
+
     private object DesktopTarget(NearbyAircraft? row, DateTimeOffset now)
     {
         var name = row?.Name ?? (Busy ? sim.Focus.Name : "Select a lead");
@@ -521,6 +524,20 @@ internal sealed partial class MainForm
         if (speedConflict) gs = focus.ComparisonSpeed ?? gs;
         if (live && !speedConflict && focus.Latest!.ReportedGroundSpeedKnots is double reported) gs = reported;
         var ownDisplay = own.Position;
+        double ownDirection=own.TrueTrack;
+        bool apron=f.OnGround!=0 && info is {OnGround:true} && double.IsFinite(f.TrueHeading) &&
+            own.GroundSpeedKnots<=45 && info.GroundSpeedKnots<=45;
+        if (apron)
+        {
+            // A stationary aircraft's ground track may change by 180 degrees at zero knots.
+            var pose=apronDisplay.Update(row!.Key,own.Position,f.TrueHeading,own.GroundSpeedKnots,
+                lead,info!.HeadingDegrees,info.GroundSpeedKnots);
+            ownDisplay=pose.Own.Point;
+            ownDirection=pose.Own.Heading;
+            lead=pose.Other.Point;
+            deg=pose.Other.Heading;
+        }
+        else apronDisplay.Reset();
         if (live && focus.TrustedGroundStatus && focus.Latest is { IsOnGround: false } leadFix &&
             !sim.Paused && f.SimRate == 1 && f.OnGround == 0 && !speedConflict && track != null && gs > 40)
         {
@@ -562,7 +579,7 @@ internal sealed partial class MainForm
             reportedGs = speedConflict ? focus.Latest?.ReportedGroundSpeedKnots : null,
             f = forward * FormationGeometry.FeetPerNm,
             r = right * FormationGeometry.FeetPerNm,
-            z = own.Position.AltitudeFeet - lead.AltitudeFeet,
+            z = ownDisplay.AltitudeFeet - lead.AltitudeFeet,
             vf = (own.GroundSpeedKnots * rate * Math.Cos(angle) - gs) * FormationGeometry.FeetPerNm / 3600,
             vr = own.GroundSpeedKnots * rate * Math.Sin(angle) * FormationGeometry.FeetPerNm / 3600,
             vs = own.VerticalSpeedFpm * rate,
@@ -570,7 +587,8 @@ internal sealed partial class MainForm
             agl = info?.AboveGroundFeet,
             ground = f.OnGround != 0,
             turning = live && focus.Turning,
-            ownTrack = own.TrueTrack,
+            apron,
+            ownTrack = ownDirection,
             ownGs = own.GroundSpeedKnots,
             unknown = track == null || gs < 3,
             routeBuilding,

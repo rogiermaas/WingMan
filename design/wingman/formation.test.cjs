@@ -133,3 +133,11 @@ test('Manual 2x and 4x estimates are real times to the 5 NM margin',()=>{
   for(const x of [{turning:true},{paused:true},{agl:1000},{vs:800},{ownTrack:45},{routeSlot:[-40,5]},{f:-2*nm}])
     assert.deepEqual(advise(x),[]);
 });
+
+test('Parked aircraft stay separate at OMDB even with five miles of airborne spacing',()=>{
+  const {mapScale}=require('./formation');
+  const g={distance:80.23/.3048,after:9000},p={behind:5,right:2000};
+  assert.equal(mapScale({apron:true},g,p,true),.05);
+  assert.equal(mapScale({},g,p,false),7.5);
+  assert.equal(mapScale({apron:true},{distance:.14*nm},p,false),.2);
+});

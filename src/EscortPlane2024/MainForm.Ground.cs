@@ -4,7 +4,11 @@ namespace EscortPlane2024;
 
 internal sealed partial class MainForm
 {
-    private bool groundEnabled,groundDeltas;
+    private bool groundEnabled,groundDeltas,supportsApronTrace;
+    private readonly ApronTrace apronTrace=new();
+    private bool TraceApron => devMode && supportsParts && supportsApronTrace && relay.Connected && devReport.Stream!=null;
+    private (string Connection,bool Stand,int Operations,int? Cargo)? previousGroundEvidence;
+    private DateTimeOffset nextGroundEvidence;
     private readonly GroundVisibility groundVisibility=new();
     private GroundFrame? fullGround;
     private DateTimeOffset nextFullGround;
@@ -80,6 +84,8 @@ internal sealed partial class MainForm
 
     private void ReceiveGround(JsonElement message,DateTimeOffset now)
     {
+        bool trace=TraceApron;
+        if(trace) {apronTrace.Received++;apronTrace.Rejected++;}
         if (!LocalGround(now)) return;
         try
         {
@@ -92,7 +98,7 @@ internal sealed partial class MainForm
             var t=relayTracks.Get(id)!.Telemetry;
             Position origin=new(message.GetProperty("latitude").GetDouble(),message.GetProperty("longitude").GetDouble(),t.AltitudeFeet);
             if (!origin.IsValid || origin.DistanceNm(sim.Own!.Position)>GroundServices.RangeNm) return;
-            pilotDisplay.Store(new(id,origin,at,frame));
+            if (pilotDisplay.Store(new(id,origin,at,frame)) && trace) apronTrace.Rejected--;
         }
         catch (Exception ex) when (ex is KeyNotFoundException or JsonException or InvalidOperationException or
             FormatException or ArgumentOutOfRangeException) { }
@@ -104,18 +110,21 @@ internal sealed partial class MainForm
         // A missing discovery pulse is not evidence that the other aircraft took off.
         // Keep existing replicas stationary. Only a fresh pair may exchange new data.
         pilotDisplay.Prune(now,sim.Own?.Position);
-        bool exchange=false, compact=groundDeltas, distant=true;
+        bool exchange=false, compact=groundDeltas, distant=true, includeJet16=true, shareActors=false;
         if (LocalGround(now))
         {
             foreach(var track in relayTracks.All)
             {
                 if (!NearbyGround(track.Id,now)) continue;
                 exchange=true;
+                includeJet16 &= GroundItem.SupportsJet16(members[track.Id].ClientVersion);
                 compact &= members[track.Id].GroundDeltas;
                 var t=track.Telemetry;
                 if (sim.Own!.Position.DistanceNm(new(t.Latitude,t.Longitude,t.AltitudeFeet))<=GroundServices.DespawnNm)
                     distant=false;
-                if (!compact && !distant) break;
+                if (t.GroundSpeedKnots<1.5 && sim.Own.Position.DistanceNm(new(t.Latitude,t.Longitude,t.AltitudeFeet))<=.35 &&
+                    GroundItem.SupportsJet16(members[track.Id].ClientVersion)) shareActors=true;
+                if (!compact && !distant && !includeJet16 && shareActors) break;
             }
         }
         if (!OnApron(now) || !exchange && pilotDisplay.SceneCount==0)
@@ -130,7 +139,24 @@ internal sealed partial class MainForm
             groundSimulator??=new(gsxInstallation?.VehicleDirectory);
             var models=groundVisuals && !observeOnly ?
                 groundVisibility.Targets(pilotDisplay.Scenes,own,s=>GroundHeld(s,now)) : Enumerable.Empty<GroundTarget>();
-            var frame=groundSimulator.Step(exchange ? groundSample : null,sim.OwnObjectId,now,models,distant);
+            var frame=groundSimulator.Step(exchange ? groundSample : null,sim.OwnObjectId,now,models,distant,includeJet16,shareActors);
+            groundSimulator.UpdateJetways(pilotDisplay,own,now,
+                devMode && groundVisuals && !observeOnly && sim.Own.GroundSpeedKnots<.35,
+                scene=>GroundHeld(scene,now),status=>log.Write("jetway_trial",new {status}));
+            if (TraceApron && apronTrace.Due(now))
+                devReport.Observe(now,14,groundSimulator.Trace(apronTrace,now,lastGround,
+                    pilotDisplay.Scenes.Where(s=>!GroundHeld(s,now)),exchange,relay.Backlogged));
+            if (devMode && now>=nextGroundEvidence)
+            {
+                var evidence=groundSimulator.Evidence(now);
+                if (previousGroundEvidence!=evidence)
+                {
+                    nextGroundEvidence=now.AddSeconds(1);
+                    previousGroundEvidence=evidence;
+                    log.Write("ground_sources",new {evidence.Connection,evidence.Stand,evidence.Operations,
+                        evidence.Cargo, vehicles=frame?.Items.Length, jets=frame?.Jets.Length});
+                }
+            }
             if(devMode && now>=nextGroundReport)
             {
                 nextGroundReport=now.AddSeconds(30);
@@ -138,19 +164,24 @@ internal sealed partial class MainForm
                     localVehicles=(frame??lastGround)?.Items.Length, localJets=(frame??lastGround)?.Jets.Length,
                     peers=pilotDisplay.SceneCount, reported=pilotDisplay.Scenes.Sum(s=>s.Frame.Items.Length),
                     jetways=pilotDisplay.Scenes.Sum(s=>s.Frame.Jets.Length),
+                    localActors=(frame??lastGround)?.Actors?.Length??0,actors=pilotDisplay.Scenes.Sum(s=>s.Frame.Actors?.Length??0),
                     drawn=groundSimulator.Drawn,rejected=groundSimulator.Unavailable,compact});
             }
-            if (frame==null || frame.Sequence<=lastGroundSequence || relay.Backlogged || !frame.Valid) return;
+            if (frame==null || frame.Sequence<=lastGroundSequence) return;
+            if (relay.Backlogged || !frame.Valid) {if (TraceApron) apronTrace.Missed++;return;}
             if (now<nextGroundRefresh && lastGround!=null && lastGround.Airport==frame.Airport && lastGround.Services==frame.Services && lastGround.Stand==frame.Stand &&
-                lastGround.Items.SequenceEqual(frame.Items) && lastGround.Jets.SequenceEqual(frame.Jets)) return;
+                lastGround.Items.SequenceEqual(frame.Items) && lastGround.Jets.SequenceEqual(frame.Jets) &&
+                (lastGround.Actors??[]).SequenceEqual(frame.Actors??[])) return;
             var send=compact && fullGround!=null && now<nextFullGround ? frame.Compress(fullGround) : frame;
-            if (relay.SendGround(send))
+            if (relay.SendGround(send,out bool included))
             {
                 if (send.Basis==0) { fullGround=frame; nextFullGround=now.AddSeconds(2); }
-                lastGround=frame;
+                lastGround=included ? frame : frame with {Actors=null};
+                if (TraceApron && send.Jets.Length>0) apronTrace.WithJetway++;
                 lastGroundSequence=frame.Sequence;
                 nextGroundRefresh=now.AddSeconds(1.25);
             }
+            else if (TraceApron) apronTrace.Missed++;
         }
         catch(Exception ex)
         {
@@ -169,6 +200,7 @@ internal sealed partial class MainForm
     {
         pilotDisplay.ClearScenes(); ResetGroundPublish();
         groundVisibility.Clear();
+        previousGroundEvidence=null;apronTrace.Clear();
         if (groundSimulator!=null) gsxReading=groundSimulator.GsxReading;
         groundSimulator?.Dispose();
         groundSimulator=null;
@@ -190,6 +222,7 @@ internal sealed partial class MainForm
             jets=f.Jets.Select(j=>new {j.X,j.Y,j.Stage,j.Door,local=groundSimulator?.JetwayStatus(scene,j,now)}),
             held=GroundHeld(scene,now), speed=fix.Data.GroundSpeedKnots, heading=fix.Data.HeadingDegrees,
             objects=f.Items.Where(o=>o.Kind!="Towbar").Select(o=>new {o.Kind,o.X,o.Y,o.H})
+                .Concat((f.Actors??[]).Select(a=>new {Kind=GroundActor.Kind(a.M),a.X,a.Y,a.H}))
         };
     }
 }

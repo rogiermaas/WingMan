@@ -1,7 +1,10 @@
 package main
 
 import (
+	"encoding/json"
+	"math"
 	"regexp"
+	"sync"
 	"time"
 )
 
@@ -14,6 +17,13 @@ type groundObject struct {
 	Y int    `json:"y"`
 	H int    `json:"h"`
 }
+
+// Animated people and equipment are independent of the vehicle delta baseline.
+type groundActor struct {
+	groundObject
+	Z int `json:"z"`
+	A int `json:"a"`
+}
 type groundJet struct {
 	X       int `json:"x"`
 	Y       int `json:"y"`
@@ -22,6 +32,7 @@ type groundJet struct {
 	Parking int `json:"parking"`
 }
 type groundFrame struct {
+	Actors   []groundActor  `json:"actors,omitempty"`
 	Airport  string         `json:"airport,omitempty"`
 	Basis    int64          `json:"basis,omitempty"`
 	Moves    []int          `json:"moves,omitempty"`
@@ -65,7 +76,18 @@ func (g *groundFrame) valid() bool {
 			return false
 		}
 	}
-	seen := make(map[uint32]bool, len(g.Items))
+	if len(g.Actors) > 12 {
+		return false
+	}
+	seen := make(map[uint32]bool, len(g.Items)+len(g.Actors))
+	for _, a := range g.Actors {
+		if a.I == 0 || seen[a.I] || a.X < -1500 || a.X > 1500 || a.Y < -1500 || a.Y > 1500 ||
+			a.X*a.X+a.Y*a.Y > 2250000 || a.H < 0 || a.H >= 360 || a.Z < -20 || a.Z > 1000 ||
+			a.A < 0 || a.A > 16384 || len(a.M) > 72 || !groundTitle.MatchString(a.M) {
+			return false
+		}
+		seen[a.I] = true
+	}
 	for _, o := range g.Items {
 		if o.I == 0 || seen[o.I] || o.X < -1500 || o.X > 1500 || o.Y < -1500 || o.Y > 1500 || o.X*o.X+o.Y*o.Y > 1500*1500 || o.H < 0 || o.H >= 360 || !groundTitle.MatchString(o.M) {
 			return false
@@ -75,11 +97,21 @@ func (g *groundFrame) valid() bool {
 	return true
 }
 
+// Ground distribution only needs a radius comparison, no inverse trig per peer.
+const actorNM, legacyNM, compactNM = .35, 1.5, 4.
+
+func haversineLimit(nm float64) float64 {
+	v := math.Sin(nm / (2 * earthRadiusNM))
+	return v * v
+}
+
+var actorLimit, legacyLimit, compactLimit = haversineLimit(actorNM), haversineLimit(legacyNM), haversineLimit(compactNM)
+
 func groundRange(a, b *member) float64 {
 	if a.GroundDeltas && b.GroundDeltas {
-		return 4
+		return compactNM
 	}
-	return 1.5
+	return legacyNM
 }
 
 func onApron(m *member, now time.Time) bool {
@@ -89,6 +121,25 @@ func onApron(m *member, now time.Time) bool {
 	age := now.Sub(m.peer.groundPosition)
 	t := m.peer.position
 	return t.OnGround && !t.Paused && t.SimRate == 1 && t.GroundSpeedKnots <= 45 && age >= 0 && age <= 1500*time.Millisecond
+}
+
+// One encoding per detail level, shared across all recipients. The writer
+// serializes outside the hub lock. Never mutate the source after enqueueing.
+type apronPacket struct {
+	at     time.Time
+	encode func() ([]byte, error)
+}
+
+func newApronPacket(p *peer, g *groundFrame) *apronPacket {
+	msg := struct {
+		Type       string       `json:"type"`
+		ID         string       `json:"id"`
+		ServerTime int64        `json:"serverTimeMs"`
+		Latitude   float64      `json:"latitude"`
+		Longitude  float64      `json:"longitude"`
+		Ground     *groundFrame `json:"ground"`
+	}{"ground", p.id, p.groundPosition.UnixMilli(), p.position.Latitude, p.position.Longitude, g}
+	return &apronPacket{p.groundPosition, sync.OnceValues(func() ([]byte, error) { return json.Marshal(msg) })}
 }
 
 // Best effort only. Never retain these packets or disconnect a slow peer for
@@ -110,17 +161,36 @@ func (h *hub) ground(p *peer, g *groundFrame, now time.Time) {
 	p.nextGround = now.Add(200 * time.Millisecond)
 	p.groundSequence = g.Sequence
 	src := p.position
-	packet := map[string]any{"type": "ground", "id": p.id, "serverTimeMs": p.groundPosition.UnixMilli(), "latitude": src.Latitude, "longitude": src.Longitude, "ground": g}
+	var full, basic *apronPacket
 	for id, m := range r.members {
-		if id == p.id || !onApron(m, now) || (g.Basis != 0 && !m.GroundDeltas) {
+		if id == p.id || !onApron(m, now) || (g.Basis != 0 && !m.GroundDeltas) || len(m.peer.send)*4 >= 3*cap(m.peer.send) || len(m.peer.apron) >= cap(m.peer.apron) {
 			continue
 		}
 		dest := m.peer.position
-		if distanceNm(src.Latitude, src.Longitude, dest.Latitude, dest.Longitude) > groundRange(from, m) || len(m.peer.send) >= 8 {
+		distance := haversine(src.Latitude, src.Longitude, dest.Latitude, dest.Longitude)
+		limit := legacyLimit
+		if from.GroundDeltas && m.GroundDeltas {
+			limit = compactLimit
+		}
+		if distance > limit {
 			continue
 		}
+		var out *apronPacket
+		if len(g.Actors) > 0 && p.acceptActors && m.peer.acceptActors && distance <= actorLimit && src.GroundSpeedKnots < 1.5 && dest.GroundSpeedKnots < 1.5 {
+			if full == nil {
+				full = newApronPacket(p, g)
+			}
+			out = full
+		} else {
+			if basic == nil {
+				base := *g
+				base.Actors = nil
+				basic = newApronPacket(p, &base)
+			}
+			out = basic
+		}
 		select {
-		case m.peer.send <- packet:
+		case m.peer.apron <- out:
 		default:
 		}
 	}

@@ -75,7 +75,7 @@ func normalizeReport(body []byte, kind string) ([]byte, error) {
 	return out, err
 }
 func validRows(rows [][]float64, maxKind int) bool {
-	widths := [...]int{0, 15, 33, 36, 11, 21, 14, 9, 5, 21, 21, 22, 12, 6}
+	widths := [...]int{0, 15, 33, 36, 11, 21, 14, 9, 5, 21, 21, 22, 12, 6, 27}
 	for _, row := range rows {
 		if len(row) < 3 || row[0] < 0 || row[1] < 0 || row[1] > 9 || row[1] != float64(int(row[1])) ||
 			row[2] < 1 || row[2] > float64(maxKind) || row[2] != float64(int(row[2])) || len(row) != widths[int(row[2])] {

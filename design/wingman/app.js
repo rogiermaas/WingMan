@@ -170,19 +170,18 @@ function draw(s,g,p,trend) {
     text('scale','');return;
   }
   const moving=trend.forecast;
-  const fit=Math.max(100,g.distance,s.orbit?s.radius*nm:Math.hypot(p.behind*nm,p.right),moving?g.after:0);
-  const scale=[.025,.05,.1,.15,.2,.25,.3,.4,.5,.75,1,1.5,2,2.5,3,4,5,7.5,10,15,20,30,40,50,75,100,150].find(m=>m*nm>=fit*1.14) || 150;
+  const scale=Formation.mapScale(s,g,p,moving);
   const units=90/(scale*nm);
   const xy=(f,r)=>[(f*Math.sin(ang)+r*Math.cos(ang))*units,(-f*Math.cos(ang)+r*Math.sin(ang))*units];
   const [x,y]=xy(s.f,s.r),[a,b]=xy(s.routeSlot?.[0]??-p.behind*nm,s.routeSlot?.[1]??p.right),[u,v]=xy(s.f+s.vf*10,s.r+s.vr*10);
   const jet=(x,y,course,color,size)=>'<g transform="translate('+x+' '+y+') rotate('+(course-rot)+')" color="'+color+'"><use href="#i-jet" x="'+(-size/2)+'" y="'+(-size/2)+'" width="'+size+'" height="'+size+'"/></g>';
   const trail=xy(65/units,0);
-  let marks='<path d="M0 0 L'+trail.join(' ')+'" stroke="#76d2fc" stroke-width="1" stroke-dasharray="3 4" opacity=".65"/>';
-  if(routeMode&&s.path?.length>1&&!s.orbit)
+  let marks=s.apron?'':'<path d="M0 0 L'+trail.join(' ')+'" stroke="#76d2fc" stroke-width="1" stroke-dasharray="3 4" opacity=".65"/>';
+  if(!s.apron&&routeMode&&s.path?.length>1&&!s.orbit)
     marks+='<polyline points="'+s.path.map(pair=>xy(...pair).join(',')).join(' ')+'" stroke="var(--mint)" stroke-width="1.7" fill="none" opacity=".86">'+(yes('showTips')?'<title>Recorded lead track</title>':'')+'</polyline>';
-  if(s.orbit){
+  if(!s.apron&&s.orbit){
     marks+='<circle r="'+s.radius*nm*units+'" stroke="var(--mint)" stroke-width="1.5" stroke-dasharray="5 4"/>';
-  } else if(!s.routeBuilding && !s.unknown) {
+  } else if(!s.apron && !s.routeBuilding && !s.unknown) {
     marks+'<path d="M'+x+' '+y+' L'+a+' '+b+'" stroke="var(--mint)" stroke-width="1.1" stroke-dasharray="2 4" opacity=".8"/>';
     const side=g.error<100?26:18;
     marks+='<rect x="'+(a-side/2)+'" y="'+(b-side/2)+'" width="'+side+'" height="'+side+'" rx="3" stroke="var(--mint)" stroke-width="1.7" stroke-dasharray="4 2" fill="#65d79e19"/>';

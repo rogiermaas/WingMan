@@ -1,5 +1,5 @@
 param(
-    [string]$Version = '1.1.18',
+    [string]$Version = '1.1.19',
     [string]$SigningKey = (Join-Path $env:LOCALAPPDATA 'WingManPublisher\update-private.pem'),
     [string]$RuntimeBundle,
     [switch]$SkipPublish
@@ -24,7 +24,7 @@ try {
         $runtimeProperties = @("-p:SimConnectBundleManifest=$manifestPath",
             "-p:SimConnectBundleDll=$runtimeDll", "-p:SimConnectBundleLicense=$runtimeLicense")
     }
-    dotnet publish src/EscortPlane2024/EscortPlane2024.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:UseSharedCompilation=false "-p:Version=$Version" @runtimeProperties -o dist/WingMan --nologo
+    dotnet publish src/EscortPlane2024/EscortPlane2024.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:UseSharedCompilation=false -p:RuntimeFrameworkVersion=10.0.16 "-p:Version=$Version" @runtimeProperties -o dist/WingMan --nologo
     if ($LASTEXITCODE -ne 0) { throw 'Windows publish failed' }
     if ($RuntimeBundle) {
         $check = Start-Process -FilePath 'dist/WingMan/WingMan.exe' -ArgumentList '--validate-runtime-bundle' -WindowStyle Hidden -Wait -PassThru

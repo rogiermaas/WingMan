@@ -67,11 +67,11 @@ func TestParts(t *testing.T) {
 		t.Fatal(err)
 	}
 	welcome := (<-p.send).(map[string]any)
-	if welcome["diagnosticParts"] != true {
+	if welcome["diagnosticParts"] != true || welcome["apronDiagnostics"] != true {
 		t.Fatal("missing capability")
 	}
 	v := diagnosticPart{3, "1.1.11", strings.Repeat("c", 32), 0, false, [][]float64{make([]float64, 24)}, [][]float64{}}
-	for i, n := range []int{21, 22, 12, 6} {
+	for i, n := range []int{21, 22, 12, 6, 27} {
 		row := make([]float64, n)
 		row[2] = float64(i + 10)
 		v.Events = append(v.Events, row)

@@ -29,7 +29,9 @@ internal sealed class GsxMonitor : IDisposable
         {
             var a=Get("airport");
             string? code=a.ValueKind==JsonValueKind.Object && a.TryGetProperty("icao",out var icao) ? icao.GetString() : null;
-            state = new(code is {Length:4} && code.All(char.IsAsciiLetterOrDigit) ? code : "",0);
+            string airport=code is {Length:4} && code.All(char.IsAsciiLetterOrDigit) ? code : "";
+            // A refresh of airport metadata does not cancel the current services.
+            if (full || airport.Length==0 || airport!=previous.Airport) state=new(airport,0);
         }
         if (full || path=="/parking")
         {

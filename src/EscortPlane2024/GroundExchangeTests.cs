@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using System.Text.Json;
 
 namespace EscortPlane2024;
@@ -64,6 +65,128 @@ internal static class GroundExchangeTests
             GroundServices.JetwayState(12,11,7)==GroundFlags.None,"Distinguish your own jetway from another pilot's");
         check(GroundItem.Classify("FSDT_TPX_100_E_UAE")=="Tugs" && GroundItem.Classify("FSDT_Trepel_700")=="Tugs" &&
             GroundItem.Classify("FSDT_Water_Truck_Man")==null,"Recognize GSX tow vehicles without replicating operators");
+        var apron=new ApronDisplay();
+        var h1=new Position(25.2350438,55.389044,24);
+        var h2=new Position(25.2346245,55.3896934,22);
+        var parked=apron.Update("a",h1,224.96,0,h2,259.87,0);
+        var slight=FormationGeometry.Offset(h2,.3/1852,0);
+        check(apron.Update("a",h1,225,.002,slight,260,.01)==parked &&
+            apron.Update("a",h1,225,0,slight,260,1).Other.Point==slight,
+            "Anchor apron jitter independently and release as soon as pushback begins");
+        check(apron.Update("b",h1,359.9,0,h2,260,0).Other.Point==h2 &&
+            apron.Update("b",h1,.1,0,h2,260,0).Own.Heading==359.9,"Changing pilots resets the anchor and north wraps");
+        const GroundFlags both=GroundFlags.Loading|GroundFlags.Unloading;
+        check(GroundSimulator.MergeCargo(GroundFlags.Deboarding,GroundFlags.Loading)==GroundFlags.Deboarding &&
+            GroundSimulator.MergeCargo(GroundFlags.Loading,GroundFlags.Unloading)==GroundFlags.Loading &&
+            GroundSimulator.MergeCargo(GroundFlags.Fuel,both)==GroundFlags.Fuel &&
+            GroundSimulator.MergeCargo(GroundFlags.None,GroundFlags.Unloading)==GroundFlags.Unloading &&
+            GroundSimulator.MergeCargo(both,GroundFlags.Unloading)==0,"Disputed cargo direction never produces both labels");
+        GroundReading[] tractor=[new(22,"FSDT_TLD_JET_16_EK",h1,22,0)];
+        check(GroundServices.Capture(h1,tractor,_=>false,true).Single().Kind=="Tugs" &&
+            GroundServices.Capture(h1,tractor,_=>false).Length==0 && !GroundItem.SupportsJet16("1.1.18") &&
+            !GroundItem.SupportsJet16(null) && GroundItem.SupportsJet16("1.1.19"),
+            "Keep legacy scenes readable when a JET-16 is present");
+        var receiver=new GroundJetways.Receiver();
+        var bridges=new List<LocalJetway>();
+        const uint own=540672;
+        bool Sample(uint owner,int stage,int seconds=0,int truncate=0,uint bridge=106708997,
+            string airport="OMDB",int page=0,int pages=1,int stride=160)
+        {
+            byte[] raw=new byte[28+stride];
+            BitConverter.GetBytes(1).CopyTo(raw,16);
+            BitConverter.GetBytes(page).CopyTo(raw,20);
+            BitConverter.GetBytes(pages).CopyTo(raw,24);
+            System.Text.Encoding.ASCII.GetBytes(airport).CopyTo(raw,28);
+            BitConverter.GetBytes(64).CopyTo(raw,28+8);
+            BitConverter.GetBytes(25.2346556).CopyTo(raw,28+12);
+            BitConverter.GetBytes(55.3890842).CopyTo(raw,28+20);
+            BitConverter.GetBytes(stage).CopyTo(raw,28+stride-112);
+            BitConverter.GetBytes(1).CopyTo(raw,28+stride-108);
+            BitConverter.GetBytes(-1.906).CopyTo(raw,28+stride-104);
+            BitConverter.GetBytes(.914).CopyTo(raw,28+stride-96);
+            BitConverter.GetBytes(12.769).CopyTo(raw,28+stride-88);
+            BitConverter.GetBytes(bridge).CopyTo(raw,28+stride-8);
+            BitConverter.GetBytes(owner).CopyTo(raw,28+stride-4);
+            var pin=GCHandle.Alloc(raw,GCHandleType.Pinned);
+            try { return receiver.Accept(pin.AddrOfPinnedObject(),(uint)(raw.Length-truncate),"OMDB",now.AddSeconds(seconds),own,bridges); }
+            finally { pin.Free(); }
+        }
+        check(Sample(own,7) && bridges.Single() is {Parking:64,Door:1,Stage:7,Aircraft:own} &&
+            Sample(0,4,2) && bridges[0].Ours(own) && Sample(0,6,4) && bridges[0].Ours(own) &&
+            Sample(0,0,6) && !bridges[0].Ours(own),"Decode 160-byte jetways and clear ownership after retraction");
+        check(Sample(own,7) && Sample(0,4,6) && !bridges[0].Ours(own) &&
+            Sample(own,7) && Sample(0,4,2,bridge:999) && !bridges[0].Ours(own) &&
+            Sample(own,7) && Sample(77,4,2) && !bridges[0].Ours(own),"Never inherit stale or foreign jetways");
+        check(!Sample(0,4,truncate:1) && !Sample(0,4,airport:"OMDW") && bridges[0].Aircraft==77 &&
+            !Sample(own,7,pages:2) && bridges[0].Aircraft==77 && Sample(0,0,bridge:22,page:1,pages:2) &&
+            bridges.Count==2 && Sample(own,7,stride:172) && bridges.Single().Stage==7,
+            "Commit only a complete jetway list from the expected airport and a known layout");
+        var trace=new ApronTrace{Received=2,Rejected=1,WithJetway=3,Missed=4};
+        var row=trace.Read(now,15,receiver.Layout,bridges,own,f,[scene],"OMDB",0,6,0);
+        check(row.Length==24 && row[1]==172 && row[3]==1 && row[4]==128 && row[5]==1 &&
+            row[6]==-1906 && row[7]==914 && row[8]==12769 && row[12]==3 && row[13]==2 &&
+            row[14]==1 && row[15]==1 && row[16]==128 && row[23]==4 && trace.Received==0 &&
+            !trace.Due(now) && trace.Due(now.AddSeconds(1)),"Numeric apron trace records only relative geometry, stages and counters");
+        check(Sample(own,7) && receiver.Layout==160 && bridges[0].Forward==12.769 &&
+            trace.Read(now,0,160,bridges,999,null,[],"",0,0,0)[6]==DevReport.Missing,
+            "Do not report a foreign door as our own");
+        const string pax="FSDT_Passenger_CASUAL_F_0002";
+        var line=Enumerable.Range(1,28).Select(i=>new GroundReading((uint)i+100,pax,
+            FormationGeometry.Offset(origin,0,(double)i/1852),90,1.5,316+i)).ToArray();
+        GroundReading handler=new(55,"FSDT_Baggage_Loader_Man_02_CARGO_EK",origin,34,0,0,0,1350);
+        GroundReading cleaner=new(65,"FSDT_cleaning_crew_M_0018",origin,50,0,0,42);
+        var actors=GroundActor.Capture(origin,[..line,handler,cleaner],i=>i==101);
+        var leadPax=actors.Single(a=>a.I==102);
+        check(actors.Length==12 && actors.All(a=>a.I!=101) && actors.Single(a=>a.I==55).A==1350 &&
+            actors.Single(a=>a.I==65).A==42 && leadPax is {Z:46,A:318},
+            "Dense queues keep crew, local animation channels and height above the pavement");
+        check(GroundItem.Classify("FSDT_Passenger_BUSINESS_F_0008")==null &&
+            GroundItem.Classify("FSDT_Van_Passengers_DUBAI")=="Service vehicles" &&
+            GroundActor.Kind("FSDT_Passengers_Seats_FNX_A320_01")==null &&
+            GroundActor.Kind("FSDT_GSX_Luggage_Large_Black")=="Baggage and equipment",
+            "Distinguish a business passenger, passenger van and seated cabin objects");
+        var busy=f with {Actors=actors};
+        var fast=busy with {Sequence=58, Actors=[leadPax with {X=90,A=417}]};
+        var slow=busy with {Sequence=58, Actors=[leadPax with {X=31,A=321}]};
+        var restored=JsonSerializer.Deserialize<GroundFrame>(JsonSerializer.Serialize(fast.Compress(busy),wire),wire)!.Expand(busy);
+        check(busy.Valid && restored?.Actors?.Single().A==417 && slow.Compress(busy).Expand(busy)?.Actors?.Single().A==321 &&
+            busy.Actors![Array.FindIndex(actors,a=>a.I==102)].A==318,"Per-pilot boarding speed survives deltas and never mutates the baseline");
+        var near=FormationGeometry.Offset(origin,.12,0);
+        var mix=new GroundVisibility().Targets([scene with {Frame=busy}],near,_=>false).ToArray();
+        check(mix.Length==48 && mix.Count(m=>m.Actor==null)==44 &&
+            new GroundVisibility().Targets([scene with {Frame=busy}],FormationGeometry.Offset(origin,.4,0),_=>false).Count()==44,
+            "Near passengers respect the vehicle budget and are suppressed beyond 0.35 NM");
+        check(!(busy with {Actors=[leadPax with {I=1}]}).Valid && !(busy with {Actors=[leadPax with {Z=1001}]}).Valid &&
+            !(busy with {Actors=[leadPax with {A=90000}]}).Valid && !(busy with {Actors=[leadPax with {M="FSDT_Passenger_../x"}]}).Valid &&
+            !(busy with {Actors=[..actors,leadPax]}).Valid,"Reject foreign models, duplicate IDs and invalid animation samples");
+        check(JsonSerializer.SerializeToUtf8Bytes(new {type="ground",ground=busy},wire).Length<8192,
+            "A 44-vehicle ramp with a full passenger sample stays within the relay budget");
+        var demand=new JetwayDemand();
+        var fenix=t with {Model="FenixA321 CFM SL SC",GroundSpeedKnots=0};
+        void Phase(int phase,int second,RelayTelemetry? peer=null)
+        {
+            var frame=f with {Sequence=100+second,Services=phase==7?GroundFlags.Jetway:GroundFlags.JetwayMoving,
+                Jets=phase==0 ? [] : [jet with {Stage=phase,Door=0}]};
+            var time=now.AddSeconds(second);
+            demand.Read(scene with {Frame=frame,At=time},peer??fenix,"OMDB",[gate],own,time);
+        }
+        Phase(0,0);Phase(7,1);Phase(7,2);Phase(1,3);Phase(1,3);
+        check(demand.Active==null,"Parking, a cached attachment and duplicate samples cannot start a jetway");
+        Phase(2,4);Phase(7,6);
+        var active=demand.Active;
+        check(active is {Profile:"A321-CEO",Parking:98,Bridge:22} && JetwayLab.Isolated(active,[gate]) &&
+            !JetwayLab.Isolated(active,[gate,gate with {Parking=62,Bridge=32}]) &&
+            !JetwayLab.Matches(active,gate with {Aircraft=11,Door=0},100),
+            "Only the matching model, real pivot, local helper ID and isolated gate qualify");
+        Phase(0,7);demand.Expire(now.AddSeconds(12));
+        check(demand.Active==active,"A GSX restart is not a request to retract");
+        Phase(4,13);
+        check(demand.Active==null,"Release on confirmed retraction");
+        Phase(1,14);Phase(2,15);demand.Expire(now.AddSeconds(28));
+        check(demand.Active==null && JetwayDemand.Profile("Fenix A321 NEO")==null &&
+            JetwayDemand.Profile("PMDG 737-800BDSF SSW")=="B738-BDSF","No stale or substitute helper");
+        Phase(1,30);Phase(2,31,fenix with {GroundSpeedKnots=2});
+        check(demand.Active==null,"Taxiing cancels a pending connection");
         var temp=Directory.CreateTempSubdirectory("WingMan-fleet-");
         try
         {

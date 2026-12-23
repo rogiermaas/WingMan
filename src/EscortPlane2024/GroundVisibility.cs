@@ -21,7 +21,7 @@ internal sealed class GroundVisibility
             active.Add(scene.Pilot);
             int interval=nm>1.5 ? 500 : nm>.5 ? 200 : 100;
             var targets=GroundServices.Targets(scene,frozen)
-                .Where(o=>own.DistanceNm(o.Point)*1852>12)
+                .Where(o=>own.DistanceNm(o.Point)*1852>12 && (o.Actor==null || nm<=.35))
                 .Select(o=>o with {MoveInterval=interval})
                 .OrderByDescending(o=>selected.Contains((o.Pilot,o.Number)))
                 .ThenBy(o=>scene.Origin.DistanceNm(o.Point)).ToArray();
@@ -33,18 +33,25 @@ internal sealed class GroundVisibility
         // Share the object budget between stands. Parked vehicles close to
         // their aircraft take priority over distant / unassigned vehicles.
         var order=candidates.OrderBy(c=>c.Held).ThenBy(c=>c.Distance).ToArray();
-        for(int i=0;i<44;i++)
+        // A fast boarding queue never evicts a previously supported vehicle.
+        // Round-robin within each layer, enforcing the existing total budget.
+        foreach(bool details in new[]{false,true})
         {
-            bool any=false;
-            foreach(var c in order)
-                if(i<c.Targets.Length)
+            var groups=order.Select(c=>c.Targets.Where(t=>(t.Actor!=null)==details).ToArray()).ToArray();
+            for(int i=0;i<(details ? GroundActor.Limit : 44);i++)
+            {
+                bool any=false;
+                foreach(var group in groups)
                 {
+                    if(i>=group.Length) continue;
+                    if(selected.Count>=48) yield break;
                     any=true;
-                    var target=c.Targets[i];
-                    if(selected.Count<48)selected.Add((target.Pilot,target.Number));
+                    var target=group[i];
+                    selected.Add((target.Pilot,target.Number));
                     yield return target;
                 }
-            if(!any) yield break;
+                if (!any) break;
+            }
         }
     }
 }

@@ -9,6 +9,7 @@ const GroundView=(()=>{
     [64,'Refueling'],[1024,'Catering'],[2048,'De-icing'],[4096,'Cleaning'],[8192,'Water service'],
     [16384,'Lavatory service'],[4,'Jetway moving'],[8,'Moving stairs'],[131072,'GPU service']];
   const colors={'Baggage carts':'#e9ad45','Stairs':'#57bfff','Loaders':'#b89aff','Buses':'#62d4bb',
+    'Passengers':'#ffd57b','Ground crew':'#98d89d','Baggage and equipment':'#d0b4ea',
     'Power units':'#f28866','Fuel trucks':'#e08ab2','Catering trucks':'#3cb9c9','Tugs':'#8ca2bc','Service vehicles':'#acc979'};
   const tr=k=>Languages.translate(k);
   const checks={checking:'Checking…',noSim:'Waiting for MSFS',notFound:'Not detected',stopped:'Couatl stopped',
@@ -44,7 +45,10 @@ const GroundView=(()=>{
   function describe(g){
     const moving=g.speed>=1.5;
     const place=g.flags&128?'Pushback':moving?'Taxiing':g.flags&65536?'At gate':g.flags&32768?'Parked':'Stopped';
-    const activities=operations.filter(([flag,name])=>(g.flags&flag)&&name!==place).map(([,name])=>name);
+    // Older senders can set both cargo bits. Do not invent a direction.
+    const flags=(g.flags&768)===768?g.flags&~768:g.flags;
+    const activities=operations.filter(([flag,name])=>(flags&flag)&&name!==place).map(([,name])=>name);
+    if(flags&2)activities.push('Jetway attached');
     return {place,activities,stand:!moving&&g.stand?g.stand:''};
   }
   function row(el,s){
@@ -69,6 +73,8 @@ const GroundView=(()=>{
     }).join('');
     const dots=g.objects.map(o=>{
       const cart=o.kind==='Baggage carts';
+      if(o.kind==='Passengers'||o.kind==='Ground crew')
+        return '<g transform="translate('+o.x*k+' '+(-o.y*k)+')"><title>'+safe(tr(o.kind))+'</title><circle r="2" fill="'+colors[o.kind]+'" stroke="var(--panel)" stroke-width=".45"/></g>';
       return '<g transform="translate('+o.x*k+' '+(-o.y*k)+') rotate('+o.h+')"><title>'+safe(tr(o.kind))+'</title>'+
         '<rect x="-2.6" y="-4" width="5.2" height="8" rx="1" stroke="var(--panel)" stroke-width=".6" fill="'+colors[o.kind]+'"/>'+
         (cart?'':'<path d="M-1.6 -2H1.6" stroke="#13263b" stroke-width="1.1"/>')+'</g>';
@@ -86,7 +92,7 @@ const GroundView=(()=>{
     const badges=[...counts].map(([key,n])=>'<span><i style="background:'+colors[key]+'"></i>'+safe(tr(key))+' <b>'+n+'</b></span>').join('');
     const status=activities.slice();
     if(g.flags&1)status.push('External power available');
-    if((g.flags&2)&&!g.jets.length)status.push('Jetway attached');
+    if(g.jets.length&&status.includes('Jetway attached'))status.splice(status.indexOf('Jetway attached'),1);
     const jets=g.jets.map(j=>'<span>'+safe(tr(j.stage===7?'Jetway attached at pilot':j.stage<=3?'Connecting':'Disconnecting'))+
       (j.door>=0?' · '+safe(tr('Door index'))+' '+j.door:'')+(j.local&&!g.held?' · '+safe(tr(j.local)):'')+'</span>').join('');
     return '<div class="pair"><b data-verbatim>'+safe(s.name)+'</b><span>'+safe(tr(g.held?'Last known':place))+(stand?' · '+safe(stand):'')+'</span></div>'+
@@ -210,7 +216,7 @@ $('devHelp').onclick=()=>{
   '<p>Live traffic comes first. If the connection slows down, uploads wait. They speed up when you park.</p>'+
   '<p>Offline? WingMan keeps up to 128 MiB and retries later. When full, recording pauses. Turning Dev mode off deletes unsent data.</p>'+
   '<p>Reports leave out names, pilot IDs, GPS positions and IP addresses. The web server logs your connection IP separately. Reports expire after 14 days.</p>'+
-  '<details><summary>What is recorded?</summary><p>App version, aircraft type, settings, flight data, movement of the other plane, delays and errors. WingMan records what it asks your plane to do and how it responds. Each pilot records their own controls. It sends no log files.</p><p>Optional copies cover up to 2 hours of recent samples and stay on your PC.</p></details>'+
+  '<details><summary>What is recorded?</summary><p>WingMan records your aircraft type, version, settings, flight data, nearby aircraft movement, commands, responses, delays and errors. On the ground it includes GSX status, jetway movement, relative door position and object counts. No log files are sent.</p><p>Optional copies cover up to 2 hours of recent samples and stay on your PC.</p></details>'+
   (live?'<button id="saveReport" class="choice" type="button">Save recent samples locally</button>':''));
   if(live){
     refreshRecorder();

@@ -164,6 +164,12 @@ const Formation = (() => {
         ? [{rate,until}]:[];
     });
   }
-  return {nm,kt,rad,clamp,step,offset,duration,sampleWindow,speedCheck,geometry,rangeTrend,orbitRadius,cas,EtaClock,ReadingGate,catchUp};
+  function mapScale(s,g,p,forecast) {
+    // At a stand the airborne slot can be miles away and would hide both aircraft.
+    const fit=s.apron ? Math.max(50,g.distance) :
+      Math.max(100,g.distance,s.orbit?s.radius*nm:Math.hypot(p.behind*nm,p.right),forecast?g.after:0);
+    return [.025,.05,.1,.15,.2,.25,.3,.4,.5,.75,1,1.5,2,2.5,3,4,5,7.5,10,15,20,30,40,50,75,100,150].find(m=>m*nm>=fit*1.14) || 150;
+  }
+  return {nm,kt,rad,clamp,step,offset,duration,sampleWindow,speedCheck,geometry,rangeTrend,mapScale,orbitRadius,cas,EtaClock,ReadingGate,catchUp};
 })();
 if (typeof module !== 'undefined') module.exports=Formation;

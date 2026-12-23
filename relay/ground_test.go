@@ -1,7 +1,9 @@
 package main
 
 import (
+	"encoding/json"
 	"fmt"
+	"math"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -96,7 +98,7 @@ func TestGroundGates(t *testing.T) {
 	h.rooms["PUBLIC"] = r
 	now := time.Now()
 	add := func(id string) *peer {
-		p := &peer{id: id, room: "PUBLIC", send: make(chan any, 8), done: make(chan struct{})}
+		p := &peer{id: id, room: "PUBLIC", send: make(chan any, 8), apron: make(chan *apronPacket, 32), done: make(chan struct{})}
 		r.members[id] = &member{ID: id, Online: true, Share: true, GroundSync: true, peer: p}
 		return p
 	}
@@ -154,18 +156,18 @@ func TestGroundGates(t *testing.T) {
 					b.send <- nil
 				}
 			}
-			before := len(b.send)
+			before := len(b.apron)
 			h.ground(a, g, now)
 			h.ground(a, g, now.Add(time.Millisecond*250))
 			wanted := 0
 			if tc == "parked" || tc == "taxiing" {
 				wanted = 1
 			}
-			if len(b.send)-before != wanted || len(a.send) > 0 || len(c.send) > 0 {
+			if len(b.apron)-before != wanted || len(a.apron) > 0 || len(c.apron) > 0 {
 				t.Fatal("unexpected recipient, duplicate or wrong ground eligibility")
 			}
-			for len(b.send) > 0 {
-				<-b.send
+			for len(b.apron) > 0 {
+				<-b.apron
 			}
 		})
 	}
@@ -207,6 +209,17 @@ func TestGroundWebsocket(t *testing.T) {
 	}
 }
 
+func TestGroundLimits(t *testing.T) {
+	for _, nm := range []float64{actorNM, legacyNM, compactNM} {
+		for _, p := range [][4]float64{{25, 55, 25, 55}, {0, 179.999, 0, -179.999}, {90, 1, 89.999, 70}, {25, 55, 26, 56},
+			{0, 0, (nm - .000001) / earthRadiusNM * 180 / math.Pi, 0}, {0, 0, (nm + .000001) / earthRadiusNM * 180 / math.Pi, 0}} {
+			if (distanceNm(p[0], p[1], p[2], p[3]) <= nm) != (haversine(p[0], p[1], p[2], p[3]) <= haversineLimit(nm)) {
+				t.Fatal("wrong ground range", p, nm)
+			}
+		}
+	}
+}
+
 func TestGroundCompactRange(t *testing.T) {
 	h := newHub(t.TempDir())
 	h.groundSync = true
@@ -218,7 +231,7 @@ func TestGroundCompactRange(t *testing.T) {
 		pos.OnGround = true
 		pos.GroundSpeedKnots = 12
 		pos.Latitude += miles / 60
-		p := &peer{id: id, room: "PUBLIC", position: pos, groundPosition: now, send: make(chan any, 8)}
+		p := &peer{id: id, room: "PUBLIC", position: pos, groundPosition: now, send: make(chan any, 8), apron: make(chan *apronPacket, 32)}
 		r.members[id] = &member{ID: id, Online: true, Share: true, GroundSync: true, GroundDeltas: compact, peer: p}
 		return p
 	}
@@ -229,7 +242,7 @@ func TestGroundCompactRange(t *testing.T) {
 	oldfar := add("oldfar", 2, false)
 	g := groundFrame{Items: []groundObject{}, Jets: []groundJet{}, Airport: "OMDB", Sequence: 7}
 	h.ground(a, &g, now)
-	if len(b.send) != 1 || len(old.send) != 1 || len(far.send) != 0 || len(oldfar.send) != 0 {
+	if len(b.apron) != 1 || len(old.apron) != 1 || len(far.apron) != 0 || len(oldfar.apron) != 0 {
 		t.Fatal("incorrect discovery rings")
 	}
 	a.position.Sequence = 10
@@ -238,7 +251,7 @@ func TestGroundCompactRange(t *testing.T) {
 	d.Basis = 7
 	d.Moves = []int{1, 1, -1, 359}
 	h.ground(a, &d, now.Add(time.Second))
-	if len(b.send) != 2 || len(old.send) != 1 || len(far.send) != 0 || len(oldfar.send) != 0 {
+	if len(b.apron) != 2 || len(old.apron) != 1 || len(far.apron) != 0 || len(oldfar.apron) != 0 {
 		t.Fatal("delta sent outside negotiated ground range")
 	}
 	for _, bad := range [][]int{{-1, 0, 0, 1}, {44, 0, 0, 1}, {1, 0, 0, 360}, {1, 0, 0}, {1, 0, 0, 0, 1, 0, 0, 0}, {0, 1499, 1499, 90}} {
@@ -270,27 +283,43 @@ func TestGroundNegotiationAndRecovery(t *testing.T) {
 			t.Fatal(err)
 		}
 		t.Cleanup(func() { c.Close() })
+		version := "1.1.19"
+		if id == 4 {
+			version = "1.1.18"
+		}
 		err = c.WriteJSON(message{Type: "join", Protocol: 1, PublicRoom: true, ID: fmt.Sprintf("%032x", id),
 			Token: strings.Repeat("x", 32), Name: fmt.Sprintf("Ground%d", id), Share: true, GroundSync: true,
-			GroundDeltas: true, ClientVersion: "1.1.18", Echo: time.Now().UnixMilli()})
+			GroundDeltas: true, ClientVersion: version, Echo: time.Now().UnixMilli()})
 		if err != nil || readType(t, c, "welcome")["groundDeltas"] != true {
 			t.Fatal("Ground negotiation")
 		}
 		pos := testSample(1)
 		pos.Latitude += dist / 60
 		pos.OnGround = true
-		pos.GroundSpeedKnots = 8
+		pos.GroundSpeedKnots = 0
+		if id == 5 {
+			pos.GroundSpeedKnots = 12
+		}
 		c.WriteJSON(message{Type: "telemetry", Telemetry: pos})
 		c.WriteJSON(message{Type: "ping"})
 		readType(t, c, "pong")
 		return c
 	}
 	a, b := dial(1, 0), dial(2, 3.8)
+	near, old, taxi := dial(3, .1), dial(4, .05), dial(5, .1)
 	f := groundFrame{Sequence: 1, Stand: "Gate B12", Airport: "OMDB", Items: []groundObject{{I: 5, M: "FSDT_BaggageWagon_Closed", X: 100}},
-		Jets: []groundJet{{Door: 1, Stage: 7, Parking: 592}}, Services: 32}
+		Actors: []groundActor{{groundObject: groundObject{I: 91, M: "FSDT_Passenger_CASUAL_F_0002", H: 90}, Z: 46, A: 340}},
+		Jets:   []groundJet{{Door: 1, Stage: 7, Parking: 592}}, Services: 32}
 	a.WriteJSON(message{Type: "ground", Ground: &f})
-	if readType(t, b, "ground")["ground"].(map[string]any)["airport"] != "OMDB" {
-		t.Fatal("full frame missing")
+	for _, c := range []*websocket.Conn{b, old, taxi} {
+		base := readType(t, c, "ground")["ground"].(map[string]any)
+		if base["airport"] != "OMDB" || base["actors"] != nil || len(base["items"].([]any)) != 1 {
+			t.Fatal("wrong level of detail")
+		}
+	}
+	full := readType(t, near, "ground")["ground"].(map[string]any)
+	if full["actors"].([]any)[0].(map[string]any)["a"] != float64(340) {
+		t.Fatal("passenger animation missing")
 	}
 	time.Sleep(220 * time.Millisecond)
 	pos := testSample(2)
@@ -317,5 +346,38 @@ func TestGroundNegotiationAndRecovery(t *testing.T) {
 	a.WriteJSON(message{Type: "ground", Ground: &f})
 	if readType(t, b, "ground")["ground"].(map[string]any)["sequence"] != float64(3) {
 		t.Fatal("fresh frame missing on rejoin")
+	}
+}
+
+func TestAnimatedApronSamples(t *testing.T) {
+	a := groundActor{groundObject: groundObject{I: 26456, M: "FSDT_Passenger_CASUAL_F_0002", X: -68, Y: 16, H: 330}, Z: 46, A: 340}
+	g := groundFrame{Items: []groundObject{{I: 1, M: "FSDT_Tug"}}, Sequence: 7, Actors: []groundActor{a}}
+	v, err := json.Marshal(g)
+	var read groundFrame
+	if err != nil || json.Unmarshal(v, &read) != nil || !read.valid() || len(read.Actors) != 1 || read.Actors[0] != a {
+		t.Fatal("actor pose lost")
+	}
+	for i := 0; i < 5; i++ {
+		b := a
+		switch i {
+		case 0:
+			b.I = 1
+		case 1:
+			b.M = "FSDT_Passenger_../"
+		case 2:
+			b.Z = 1001
+		case 3:
+			b.A = 99999
+		case 4:
+			b.H = 360
+		}
+		g.Actors = []groundActor{b}
+		if g.valid() {
+			t.Fatal("bad actor accepted", i)
+		}
+	}
+	g.Actors = make([]groundActor, 13)
+	if g.valid() {
+		t.Fatal("excess actors")
 	}
 }

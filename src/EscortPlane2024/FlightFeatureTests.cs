@@ -347,6 +347,7 @@ internal static class FlightFeatureTests
             now = now.AddSeconds(1); sim.Refresh(now, 1);
             sim.OwnTitle = "787-10";
             report.Identify(sim.OwnTitle, false);
+            report.Observe(now,14,new double[24]);
             report.ObserveBoeing(now, [1,0,0,0,1,0,0,0]);
             report.Record(now, sim, controller, 2);
             stream.Tick(now.AddSeconds(11), bad, "token"); await stream.Idle;
@@ -356,6 +357,7 @@ internal static class FlightFeatureTests
             using (var file = File.OpenRead(first))
             using (var gzip = new GZipStream(file, CompressionMode.Decompress))
                 part = JsonSerializer.Deserialize<DiagnosticPart>(gzip, RelayClient.Json)!;
+            check(part.Events.Any(r=>r[2]==14 && r.Length==27),"Ground trace included in the compressed stream");
             check(part.Events.Any(r => r[1] == 1 && r[2] == 5 && r.Length == 21 && (int)r[16] >> 8 == 35),
                 "Compressed auto-send parts contain 787 HDG SEL and VNAV lamp observations");
             check(part.Samples.Length == 1 && part.Samples[0][17] == 2 && part.Events.Any(r => r[2] == 10 && r.Length == 21)

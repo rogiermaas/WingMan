@@ -16,7 +16,7 @@ import time
 
 NAME = r"(?:flight-[0-9A-F]{20}\.json|part-[0-9a-f]{32}-[0-9]{9}\.json\.gz)"
 LIMIT = 16 << 20
-WIDTHS = (0,15,33,36,11,21,14,9,5,21,21,22,12,6)
+WIDTHS = (0,15,33,36,11,21,14,9,5,21,21,22,12,6,27)
 AIRCRAFT = ("Standard","787-10","PMDG 737-800","PMDG NG3","Fenix A321","Fenix","iniBuilds","787","737","A321")
 AXES = ("unknown","IAS","Mach","Heading","Altitude","VS","AP","AT","VS mode")
 BOEING_LAMPS = ("hdgSel","hdgHold","track","lnavArmed","vnavArmed","flch","vsFpa","altHold")
@@ -123,7 +123,7 @@ def validate(name, data):
                 if len(row)!=24:
                     raise ValueError("sample mismatch")
             elif (row[0]<0 or row[1] not in range(len(AIRCRAFT)) or row[2] not in range(1,len(WIDTHS))
-                  or len(row)!=WIDTHS[int(row[2])]):
+                  or (schema<3 and row[2]>9) or len(row)!=WIDTHS[int(row[2])]):
                 raise ValueError("event mismatch")
     return obj
 
@@ -353,6 +353,23 @@ def analyse(directory):
             if row[2]==8: group["faults"]+=1
             if row[2]==12: group["maxAgeMs"]=max(group["maxAgeMs"],row[3])
             if row[2]==13: group["missedRows"]+=max(0,row[4])
+            if row[2]==14:
+                apron=group.setdefault("apron",dict(observations=0,stale=0,layouts=[],maxBridges=0,
+                    ownStages=0,peerStages=0,maxMatched=0,maxConfirmed=0,queuedJetways=0,received=0,
+                    discarded=0,skipped=0,maxActors=0,maxDrawn=0,maxUnavailable=0,doorsMm=[]))
+                apron["observations"]+=1
+                if not int(row[3])&8: apron["stale"]+=1
+                if row[4] in (160,172) and row[4] not in apron["layouts"]: apron["layouts"].append(row[4])
+                apron["ownStages"]|=int(row[7])&255
+                apron["peerStages"]|=int(row[19])&255
+                if row[8]>=0 and all(abs(x)<90000 for x in row[9:12]):
+                    door=row[8:12]
+                    if door not in apron["doorsMm"] and len(apron["doorsMm"])<8: apron["doorsMm"].append(door)
+                for key,index in (("maxBridges",5),("maxMatched",20),("maxConfirmed",21),("maxActors",22),
+                                  ("maxDrawn",23),("maxUnavailable",24)):
+                    apron[key]=max(apron[key],row[index])
+                for key,index in (("queuedJetways",15),("received",16),("discarded",17),("skipped",26)):
+                    apron[key]+=max(0,row[index])
     for g in groups.values():
         g["aircraft"]=sorted(g["aircraft"])
         ids=g.pop("parts")

@@ -120,6 +120,8 @@ type peer struct {
 	aircraft           *telemetry
 	ws                 *websocket.Conn
 	send               chan any
+	apron              chan *apronPacket
+	acceptActors       bool
 	room               string
 	id                 string
 	done               chan struct{}
@@ -279,6 +281,8 @@ func (h *hub) join(p *peer, m message) error {
 	}
 	v.GroundSync = h.groundSync && m.GroundSync && (len(h.groundPilots) == 0 || h.groundPilots[strings.ToLower(strings.TrimSpace(m.Name))])
 	v.GroundDeltas = v.GroundSync && m.GroundDeltas
+	version, err := parseVersion(v.ClientVersion)
+	p.acceptActors = v.GroundDeltas && err == nil && compareVersions(version, [4]int{1, 1, 19}) >= 0
 	v.Share = m.Share
 	v.Online = true
 	v.peer = p
@@ -293,7 +297,7 @@ func (h *hub) join(p *peer, m message) error {
 		p.reportKey = randomCode() + randomCode()
 	}
 	r.touched = now
-	p.enqueue(map[string]any{"type": "welcome", "protocol": protocol, "room": m.Room, "id": m.ID, "pilotId": v.PilotID, "reportKey": p.reportKey, "diagnosticParts": h.reports != "", "repeatAircraft": true, "groundSync": v.GroundSync, "groundDeltas": v.GroundDeltas, "serverTimeMs": now.UnixMilli()})
+	p.enqueue(map[string]any{"type": "welcome", "protocol": protocol, "room": m.Room, "id": m.ID, "pilotId": v.PilotID, "reportKey": p.reportKey, "diagnosticParts": h.reports != "", "apronDiagnostics": h.reports != "", "repeatAircraft": true, "groundSync": v.GroundSync, "groundDeltas": v.GroundDeltas, "serverTimeMs": now.UnixMilli()})
 	h.rosterChanged(r)
 	return nil
 }
@@ -472,11 +476,15 @@ func (h *hub) sendFollowerRanges(r *room, lead *peer, now time.Time) {
 		lead.enqueue(map[string]any{"type": "follower_ranges", "ranges": ranges})
 	}
 }
+
+const earthRadiusNM = 3440.065
+
+func haversine(lat1, lon1, lat2, lon2 float64) float64 {
+	x, y := math.Sin((lat2-lat1)*math.Pi/360), math.Sin((lon2-lon1)*math.Pi/360)
+	return x*x + math.Cos(lat1*math.Pi/180)*math.Cos(lat2*math.Pi/180)*y*y
+}
 func distanceNm(lat1, lon1, lat2, lon2 float64) float64 {
-	dlat := (lat2 - lat1) * math.Pi / 180
-	dlon := (lon2 - lon1) * math.Pi / 180
-	a := math.Sin(dlat/2)*math.Sin(dlat/2) + math.Cos(lat1*math.Pi/180)*math.Cos(lat2*math.Pi/180)*math.Sin(dlon/2)*math.Sin(dlon/2)
-	return 3440.065 * 2 * math.Asin(math.Sqrt(math.Min(1, a)))
+	return earthRadiusNM * 2 * math.Asin(math.Sqrt(math.Min(1, haversine(lat1, lon1, lat2, lon2))))
 }
 func (h *hub) clearFollowers(r *room, id string) {
 	for _, m := range r.members {
@@ -542,7 +550,7 @@ func (h *hub) socket(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		return
 	}
-	p := &peer{ws: ws, send: make(chan any, 64), done: make(chan struct{})}
+	p := &peer{ws: ws, send: make(chan any, 64), apron: make(chan *apronPacket, 32), done: make(chan struct{})}
 	defer p.close()
 	defer h.leave(p)
 	ws.SetReadLimit(8192)
@@ -553,15 +561,34 @@ func (h *hub) socket(w http.ResponseWriter, r *http.Request) {
 	}
 	go func() {
 		for {
+			// Drain queued flight data before starting another scenery write.
+			var flight any
 			select {
 			case <-p.done:
 				return
-			case v := <-p.send:
-				ws.SetWriteDeadline(time.Now().Add(3 * time.Second))
-				if ws.WriteJSON(v) != nil {
-					p.close()
+			case flight = <-p.send:
+			default:
+				select {
+				case <-p.done:
 					return
+				case flight = <-p.send:
+				case ground := <-p.apron:
+					if time.Since(ground.at) > time.Second {
+						continue
+					}
+					data, err := ground.encode()
+					ws.SetWriteDeadline(time.Now().Add(3 * time.Second))
+					if err != nil || ws.WriteMessage(websocket.TextMessage, data) != nil {
+						p.close()
+						return
+					}
+					continue
 				}
+			}
+			ws.SetWriteDeadline(time.Now().Add(3 * time.Second))
+			if ws.WriteJSON(flight) != nil {
+				p.close()
+				return
 			}
 		}
 	}()

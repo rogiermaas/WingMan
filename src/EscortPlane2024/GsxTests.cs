@@ -23,6 +23,9 @@ internal static class GsxTests
         check(patch.Services==0 && patch.Stand==state.Stand,"Waiting services remain quiet");
         check(GsxMonitor.Parse(Json("""{"type":"event","gsxRunning":false}"""),state)==new GsxMonitor.Status("",0),"Clear service data on engine restart");
 
+        check(GsxMonitor.Parse(Json("""{"type":"patch","path":"/airport","value":{"icao":"EHAM"}}"""),state)==state &&
+            GsxMonitor.Parse(Json("""{"type":"patch","path":"/airport","value":{"icao":"OMDB"}}"""),state)==new GsxMonitor.Status("OMDB",0),
+            "Only a change of airport clears the previous stand and services");
         var temp = Directory.CreateTempSubdirectory("WingMan-GSX-");
         try
         {

@@ -23,6 +23,13 @@ internal sealed class GroundReplicas(IGroundRenderer renderer, Func<string,strin
     internal int Unavailable => unavailable.Count;
     internal bool Owns(uint id) => visible.ContainsKey(id) || removing.Contains(id);
     internal bool Waiting => waiting.Count != 0;
+    internal bool IsActor(uint id) => visible.GetValueOrDefault(id)?.Actor!=null;
+    internal void RejectActor(uint id)
+    {
+        if (!IsActor(id)) return;
+        unavailable.Add(visible[id].Model);
+        Delete(id);
+    }
 
     internal void Created(uint request, uint id)
     {
@@ -79,7 +86,7 @@ internal sealed class GroundReplicas(IGroundRenderer renderer, Func<string,strin
             if (target.Held || now<moveAfter.GetValueOrDefault(id)) continue;
             double distance=old.Point.DistanceNm(target.Point)*1852;
             double turn=FormationGeometry.Angle(target.Heading-old.Heading);
-            if (distance<.08 && Math.Abs(turn)<.5) continue;
+            if (distance<.08 && Math.Abs(turn)<.5 && target.Actor==null) continue;
             // Only blend close movements. Distant poses are already sampled less frequently.
             if (target.MoveInterval<=100 && distance is > .15 and < 12)
             {

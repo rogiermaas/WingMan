@@ -35,7 +35,7 @@ internal sealed record NearbyAircraft(string Key, string Name, string Model, str
                     rows.Add(new(key, member.Name, t.Model, Distance(position), "WingMan · Live",
                         true, simConnected && own != null, member.Id, null,
                         $"WingMan telemetry\nType/model: {t.AircraftType} {t.AircraftModel}\nRegistration: {t.Registration}\nLivery: {t.Livery}")
-                        { Position = position, Track = t.GroundSpeedKnots > 3 ? t.GroundTrackDegrees : null });
+                        { Position = position, Track = t.OnGround && t.GroundSpeedKnots<=45 ? t.HeadingDegrees : t.GroundSpeedKnots > 3 ? t.GroundTrackDegrees : null });
                     continue;
                 }
             }

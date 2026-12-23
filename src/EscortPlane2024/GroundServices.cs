@@ -19,10 +19,18 @@ internal sealed record GroundItem(uint I, string M, int X, int Y, int H)
     internal bool Valid => I != 0 && H is >= 0 and < 360 && X is >= -1500 and <= 1500 &&
         Y is >= -1500 and <= 1500 && X*X+Y*Y <= 1500*1500 && Kind != null;
 
+    // Older receivers reject an entire scene if even one model is unknown.
+    internal static bool SupportsJet16(string? version) =>
+        Version.TryParse(version,out var v) && v.Build>=0 && v>=new Version(1,1,19);
+    internal static bool Jet16(string name) => name.StartsWith("FSDT_TLD_JET_16_",StringComparison.Ordinal)
+        || name=="FSDT_TLD_JET_16";
+
+    internal static bool SafeTitle(string? title) => title is {Length:<=96} &&
+        Regex.IsMatch(title, @"\AFSDT_[A-Za-z0-9_+(). -]+\z", RegexOptions.CultureInvariant);
+
     internal static string? Classify(string title)
     {
-        if (title == null || title.Length > 96 ||
-            !Regex.IsMatch(title, @"\AFSDT_[A-Za-z0-9_+(). -]+\z", RegexOptions.CultureInvariant)) return null;
+        if (!SafeTitle(title) || GroundActor.Kind(title)!=null) return null;
         var name = title.ToUpperInvariant();
         if (name.Contains("TOWBAR")) return "Towbar";
         if (name.Contains("WINGWALKER") || name.Contains("MARSHALLER") || name.Contains("_MAN")
@@ -30,9 +38,11 @@ internal sealed record GroundItem(uint I, string M, int X, int Y, int H)
             name.Contains("FUELMAN") || name.Contains("ATTENDANT") || name.Contains("PASSENGERS_SEATS")) return null;
         if (name.Contains("WAGON") || name.Contains("BAGGAGECART") || name.Contains("DOLLY")) return "Baggage carts";
         if (name.Contains("STAIR")) return "Stairs";
+        if (name.StartsWith("FSDT_PASSENGER_") || name.StartsWith("FSDT_PASSENGERS_")) return null;
         if (name.Contains("BUS") || name.Contains("COACH")) return "Buses";
         if (name.Contains("GPU") || name.Contains("GROUNDPOWER")) return "Power units";
         if (name.Contains("TUG") || name.Contains("TRACTOR") || name.Contains("PUSHBACK") ||
+            Jet16(name) ||
             name.StartsWith("FSDT_TPX_") || name.StartsWith("FSDT_TMX_") || name.StartsWith("FSDT_TREPEL_")) return "Tugs";
         if (name.Contains("LOADER") || name.Contains("BELT")) return "Loaders";
         if (name.Contains("FUEL")) return "Fuel trucks";
@@ -53,12 +63,16 @@ internal sealed record GroundFrame(long Sequence, GroundItem[] Items, GroundFlag
 {
     [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)]
     public string? Airport {get;init;}
+    [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)]
+    public GroundActor[]? Actors {get;init;}
     [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingDefault)]
     public long Basis {get;init;}
     [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)]
     public int[]? Moves {get;init;}
     internal bool Valid => Basis==0 && Moves==null && Sequence > 0 && (int)Services is >= 0 and <= 262143 && Items is { Length: <= 44 }
         && Items.All(o => o is { Valid:true }) && Items.Select(o=>o.I).Distinct().Count()==Items.Length
+        && (Actors==null || Actors.Length<=GroundActor.Limit && Actors.All(a=>a is {Valid:true}) &&
+            Actors.Select(a=>a.I).Concat(Items.Select(o=>o.I)).Distinct().Count()==Actors.Length+Items.Length)
         && Jets is {Length: <=4} && Jets.All(j=>j is {Valid:true}) && GroundServices.SafeStand(Stand)
         && (Airport==null || Airport.Length==4 && Airport.All(char.IsAsciiLetterOrDigit));
 
@@ -94,13 +108,14 @@ internal sealed record GroundFrame(long Sequence, GroundItem[] Items, GroundFlag
     }
 }
 
-internal sealed record GroundReading(uint Id, string Title, Position Point, double Heading, double AboveGround);
+internal sealed record GroundReading(uint Id, string Title, Position Point, double Heading, double AboveGround,
+    double BodyY=0,double Front=0,double Back=0);
 internal sealed record GroundScene(string Pilot, Position Origin, DateTimeOffset At, GroundFrame Frame)
 {
     internal GroundFrame Full { get; init; } = Frame;
 }
 internal sealed record GroundTarget(string Pilot, uint Number, string Model, Position Point, double Heading, bool Held=false,
-    int MoveInterval=100);
+    int MoveInterval=100,GroundActor? Actor=null);
 
 internal static class GroundServices
 {
@@ -113,14 +128,14 @@ internal static class GroundServices
 
     // Do not infer ownership of other clients' ramp equipment. Only capture local
     // FSDT objects in the service area and exclude our own replicated scenery.
-    internal static GroundItem[] Capture(Position own, IEnumerable<GroundReading> readings, Func<uint,bool> replica)
+    internal static GroundItem[] Capture(Position own, IEnumerable<GroundReading> readings, Func<uint,bool> replica, bool includeJet16=false)
     {
         var items = new List<GroundItem>();
         foreach (var o in readings)
         {
             if (o.Id==0 || replica(o.Id) || !o.Point.IsValid || !double.IsFinite(o.Heading)
                 || !double.IsFinite(o.AboveGround) || o.AboveGround is < -3 or > 25
-                || GroundItem.Classify(o.Title)==null) continue;
+                || GroundItem.Classify(o.Title)==null || !includeJet16 && GroundItem.Jet16(o.Title)) continue;
             var (north,east) = FormationGeometry.Displacement(own,o.Point);
             if (Math.Sqrt(north*north+east*east)*1852>149) continue;
             items.Add(new(o.Id,o.Title,(int)Math.Round(east*18520),(int)Math.Round(north*18520),
@@ -131,6 +146,8 @@ internal static class GroundServices
 
     internal static IEnumerable<GroundTarget> Targets(GroundScene scene, bool held=false)
     {
+        foreach (var a in scene.Frame.Actors??[])
+            yield return new(scene.Pilot,a.I,a.M,FormationGeometry.Offset(scene.Origin,a.Y/18520d,a.X/18520d),a.H,held,Actor:a);
         foreach (var o in scene.Frame.Items)
             yield return new(scene.Pilot,o.I,o.M,FormationGeometry.Offset(scene.Origin,o.Y/18520d,o.X/18520d),o.H,held);
     }
@@ -144,7 +161,8 @@ internal static class GroundServices
         {
             // Two service areas overlap at neighbouring gates. Do not duplicate
             // an existing local object or the same vehicle reported by two pilots.
-            if (local.Any(o=>SameSpot(t.Point,o.Point) && GroundItem.Classify(o.Title)==GroundItem.Classify(t.Model)) ||
+            if (local.Any(o=>SameSpot(t.Point,o.Point) && (t.Actor!=null ? o.Title==t.Model :
+                    GroundItem.Classify(o.Title)==GroundItem.Classify(t.Model))) ||
                 seen.Any(o=>o.Pilot!=t.Pilot && o.Model==t.Model && SameSpot(t.Point,o.Point))) continue;
             seen.Add(t);
             yield return t;

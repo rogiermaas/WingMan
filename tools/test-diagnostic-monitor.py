@@ -40,6 +40,20 @@ class Monitor(unittest.TestCase):
         self.assertEqual(summary["observations"],dict(preparing=1,empty737Packet=1,
                          relayDisconnected=1,leadUnavailable=1))
 
+    def test_apron_diagnostics(self):
+        session = "a"*32
+        row = [0,4,14,15,160,87,1,128,0,-1906,914,12769,2,5,0,3,7,2,1,4,1,1,10,15,0,1,2]
+        obj = dict(schema=3,version="1.1.19",session=session,part=0,final=True,samples=[],events=[row])
+        path = self.inbox / f"part-{session}-000000000.json.gz"
+        path.write_bytes(gzip.compress(json.dumps(obj).encode()))
+        a = app["analyse"](self.inbox)["sessions"][session]["apron"]
+        self.assertEqual(a["doorsMm"],[[0,-1906,914,12769]])
+        self.assertEqual((a["layouts"],a["ownStages"],a["peerStages"],a["maxMatched"]),([160],128,4,1))
+        self.assertEqual((a["queuedJetways"],a["received"],a["discarded"],a["maxActors"]),(3,7,2,10))
+        row.pop()
+        path.write_bytes(gzip.compress(json.dumps(obj).encode()))
+        self.assertEqual(app["analyse"](self.inbox)["unreadable"],1)
+
     def test_bounds_and_types(self):
         p = point(self.now)
         values = [point(self.now-86401), dict(p, Pilots=-1), dict(p, HostCPU=101),

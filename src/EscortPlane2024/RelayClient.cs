@@ -190,10 +190,17 @@ internal sealed class RelayClient : IDisposable
     public bool Send(object data) => outgoing?.Writer.TryWrite(JsonSerializer.SerializeToUtf8Bytes(data, Json)) == true;
     // Stand data is disposable. Oversize or congested traffic must never close
     // the shared socket or queue ahead of fresh pilot positions.
-    internal bool SendGround(GroundFrame frame)
+    internal bool SendGround(GroundFrame frame,out bool included)
     {
+        included=true;
         if (outgoing is not {} channel || Backlogged) return false;
         var payload=JsonSerializer.SerializeToUtf8Bytes(new { type="ground",ground=frame },Json);
+        // Preserve the complete vehicle baseline even in a dense boarding queue.
+        if (payload.Length>8192 && frame.Actors!=null)
+        {
+            included=false;
+            payload=JsonSerializer.SerializeToUtf8Bytes(new {type="ground",ground=frame with {Actors=null}},Json);
+        }
         return payload.Length<=8192 && channel.Writer.TryWrite(payload);
     }
     internal static bool SameAircraft(RelayTelemetry a, RelayTelemetry b) =>

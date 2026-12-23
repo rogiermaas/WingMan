@@ -61,7 +61,7 @@ func decodePartJSON(r io.Reader) (*diagnosticPart, []byte) {
 	if dec.Decode(&v) != nil || dec.Decode(new(any)) != io.EOF || v.Schema != 3 ||
 		!reportVersion.MatchString(v.Version) || !sessionName.MatchString(v.Session) || v.Part < 0 || v.Part > 999999999 ||
 		v.Samples == nil || v.Events == nil || (!v.Final && len(v.Samples)+len(v.Events) == 0) ||
-		len(v.Samples) > 7200 || len(v.Events) > 10000 || !validRows(v.Events, 13) {
+		len(v.Samples) > 7200 || len(v.Events) > 10000 || !validRows(v.Events, 14) {
 		return nil, nil
 	}
 	for _, row := range v.Samples {
