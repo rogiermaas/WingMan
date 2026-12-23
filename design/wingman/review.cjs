@@ -180,6 +180,14 @@ async function main() {
             assert.ok(await evaluate("$('ramp').innerText.includes('Gate A12')"));
             assert.ok(await evaluate("document.querySelector('.rampMap').clientHeight>=160"));
             assert.ok(await evaluate("$('dialog').scrollHeight<=$('dialog').clientHeight+1"));
+            const cached=await evaluate(`(()=>{
+                const row=document.createElement('button');
+                row.innerHTML='<small></small><small></small>';
+                const s={name:"Pilot 2",cached:true,distance:"0.49 NM",status:"Last known",ground:{held:true,speed:0,flags:128,stand:"Gate A12",jets:[],objects:[]}};
+                GroundView.row(row,s);
+                return [row.lastChild.textContent,GroundView.diagram(s).includes(row.lastChild.textContent)];
+            })()`);
+            assert.deepEqual(cached,[{en:'Last known',nl:'Laatst bekend',de:'Letzter Stand',fr:'Dernier état'}[code],true]);
             assert.deepEqual(await evaluate("GroundView.describe({speed:9,flags:0,stand:''})"),{place:"Taxiing",activities:[],stand:""});
             assert.equal(await evaluate("GroundView.describe({speed:1,flags:128,stand:''}).place"),"Pushback");
             await click('close');

@@ -111,6 +111,7 @@ internal static class SelfTests
                 $"SimConnect distinguishes link loss from request errors for {operation}");
         }
         FollowerTests.Run(log, Check);
+        RelayContinuityTests.Run(Check);
         FlightFeatureTests.Run(log,Check);
         ReacquisitionTests.Run(log, Check);
         VerticalModeTests.Run(log, Check);

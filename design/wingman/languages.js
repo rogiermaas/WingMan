@@ -465,6 +465,8 @@ Height not closing|Hoogteverschil blijft|Höhendifferenz bleibt|Écart d’altit
 No motion data|Beweging onbekend|Keine Bewegungsdaten|Mouvement inconnu
 On ground|Op de grond|Am Boden|Au sol
 Ground services|Gronddiensten|Bodendienste|Services au sol
+Last known|Laatst bekend|Letzter Stand|Dernier état
+Last known position. Waiting for new data.|Laatst bekende positie. Wachten op nieuwe gegevens.|Letzte bekannte Position. Warte auf neue Daten.|Dernière position connue. En attente de données.
 Ground speed|Grondsnelheid|Bodentempo|Vitesse sol
 Taxiing|Taxiën|Rollt|Roulage
 At gate|Aan de gate|Am Gate|À la porte

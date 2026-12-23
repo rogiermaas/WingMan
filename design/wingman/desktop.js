@@ -18,12 +18,16 @@ const GroundView=(()=>{
     return {place,activities,stand:!moving&&g.stand?g.stand:''};
   }
   function row(el,s){
+    if(s.cached){
+      el.querySelectorAll('small')[1].textContent=tr(s.status);
+      el.title=s.name+' · '+tr(s.distance?'Last known position. Waiting for new data.':'Waiting for data');
+    }
     if(!s.ground)return;
     const {place,activities,stand}=describe(s.ground);
     const labels=el.querySelectorAll('small');
-    labels[1].textContent=tr(place);
+    labels[1].textContent=tr(s.ground.held?'Last known':place);
     if(activities.length)labels[0].textContent=tr(activities[0])+(activities.length>1?' +'+(activities.length-1):'');
-    el.title=[s.name,s.model,tr(place),stand,...activities.map(tr)].filter(Boolean).join(' · ');
+    el.title=[s.name,s.model,s.ground.held?tr('Last known'):'',tr(place),stand,...activities.map(tr)].filter(Boolean).join(' · ');
   }
   function map(g){
     const d=Math.max(380,...g.objects.concat(g.jets).map(o=>Math.max(Math.abs(o.x),Math.abs(o.y))));
@@ -55,7 +59,7 @@ const GroundView=(()=>{
     if(g.flags&2)status.push('Jetway attached');
     const jets=g.jets.map(j=>'<span>'+safe(tr(j.stage===7?'Attached':j.stage<=3?'Connecting':'Disconnecting'))+
       (j.door>=0?' · '+safe(tr('Door index'))+' '+j.door:'')+'</span>').join('');
-    return '<div class="pair"><b data-verbatim>'+safe(s.name)+'</b><span>'+safe(tr(place))+(stand?' · '+safe(stand):'')+'</span></div>'+
+    return '<div class="pair"><b data-verbatim>'+safe(s.name)+'</b><span>'+safe(tr(g.held?'Last known':place))+(stand?' · '+safe(stand):'')+'</span></div>'+
       (status.length?'<p>'+status.map(k=>safe(tr(k))).join(' · ')+'</p>':'')+map(g)+
       (badges||jets?'<div class="rampItems">'+badges+jets+'</div>':'')+
       '<small>North up. Aircraft and jetways are schematic. Missing models appear here only.</small>';
@@ -75,18 +79,24 @@ const GroundView=(()=>{
     text('rampHelp',live.options.observeOnly?'Read only is on. Vehicles appear in WingMan only.':'Visible in MSFS nearby · '+live.drawnGround);
   }
   function render(){
+    if(live?.target?.cached){
+      text('target-detail',tr(live.target.lastDistance?'Last known':'Waiting for data'));
+      text('distance',live.target.lastDistance||'—');text('miniRange',live.target.lastDistance||'—');
+      text('miniEta',tr('Last known'));
+    }
+    if($('dialog').open&&$('ramp')&&!selected())$('ramp').innerHTML=diagram(null);
     const s=selected();refresh(s);
     $('times').setAttribute('aria-label',s?'Ground services':'Explain this ETA');
     if(!s)return;
     const g=s.ground,{place,activities,stand}=describe(g);
-    text('etaTitle','Ground speed');text('eta',g.speed.toFixed(0)+' kt');
+    text('etaTitle',tr(g.held?'Last known':'Ground speed'));text('eta',g.speed.toFixed(0)+' kt');
     $('times').replaceChildren(...activities.slice(0,2).map((name,i)=>{
       const el=document.createElement('span');el.textContent=tr(name)+(i===1&&activities.length>2?' +'+(activities.length-2):'');return el;
     }));
     $('vector').style.display='none';
     text('trendRate',tr(place)+(stand?' · '+stand:''));text('trendProjection','›');
     for(const id of ['times','trend','etaDetail'])$(id).title='Ground services';
-    text('miniEta',tr(activities[0]||place));
+    text('miniEta',tr(g.held?'Last known':activities[0]||place));
   }
   return {row,render,open,describe,diagram};
 })();

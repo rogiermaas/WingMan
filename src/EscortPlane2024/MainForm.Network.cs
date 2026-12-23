@@ -7,6 +7,7 @@ internal sealed partial class MainForm
 {
     private readonly RelayClient relay = new();
     private readonly RelayTracks relayTracks = new();
+    private readonly PilotDisplayCache pilotDisplay = new();
     private readonly Dictionary<string, RelayMember> members = [];
     private RelayOptions networkOptions = new();
     private readonly string networkPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "EscortPlane2024", "network.json");
@@ -55,7 +56,12 @@ internal sealed partial class MainForm
         pilotName.KeyDown += async (_, e) => { if (e.KeyCode == Keys.Enter) { e.SuppressKeyPress = true; await ApplyPilotName(); } };
         applyName.Click += async (_, _) => await ApplyPilotName();
         pilotName.TextChanged += (_, _) => applyName.Enabled = !applyingPilotName && pilotName.Text.Trim() != networkOptions.Name && !string.IsNullOrWhiteSpace(pilotName.Text);
-        followable.CheckedChanged += (_, _) => { if (relay.Connected) relay.Send(new { type = "configure", share = followable.Checked, lead = confirmedLead }); SaveNetworkSettings(); RefreshVisualState(); };
+        followable.CheckedChanged += (_, _) =>
+        {
+            relay.ShareOnReconnect(followable.Checked);
+            if (relay.Connected) relay.Send(new { type = "configure", share = followable.Checked, lead = confirmedLead });
+            SaveNetworkSettings(); RefreshVisualState();
+        };
         automaticUpdates.CheckedChanged += (_, _) => SaveNetworkSettings();
         followPilot.Click += (_, _) => ToggleFollow();
         pilots.SelectedIndexChanged += (_, _) => { RefreshVisualState(); RefreshFormationPosition(DateTimeOffset.UtcNow); };
@@ -70,7 +76,8 @@ internal sealed partial class MainForm
         applyingPilotName = true; applyName.Enabled = false;
         try
         {
-            StopRelayFollowing(); await relay.StopAsync(); networkOptions = networkOptions with { Name = pilotName.Text.Trim() }; SaveNetworkSettings();
+            StopRelayFollowing(); await relay.StopAsync(); ResetGround(); pilotDisplay.Clear(); members.Clear(); relayTracks.Clear();
+            networkOptions = networkOptions with { Name = pilotName.Text.Trim() }; SaveNetworkSettings();
             if (!closing && !Program.DemoMode) ConnectRelay(false);
             RefreshUi();
         }
@@ -147,8 +154,9 @@ internal sealed partial class MainForm
             switch (type)
             {
                 case "welcome":
-                    ResetGround();
                     groundEnabled=message.TryGetProperty("groundSync",out var sync) && sync.ValueKind==JsonValueKind.True;
+                    if (!groundEnabled) ResetGround();
+                    ResetGroundPublish();
                     reportKey=message.TryGetProperty("reportKey",out var token)?token.GetString():null;
                     supportsParts=message.TryGetProperty("diagnosticParts",out var parts) && parts.ValueKind==JsonValueKind.True;
                     if (message.TryGetProperty("pilotId",out var pilotId) && pilotId.GetString() is string me && Guid.TryParseExact(me,"N",out _))
@@ -166,7 +174,12 @@ internal sealed partial class MainForm
                         SuspendRelayLead("Lead subscription interrupted", subscriptionLost: true);
                     break;
                 case "roster":
+                    var previousMembers=members.Values.ToArray();
                     members.Clear(); foreach (var m in message.GetProperty("members").Deserialize<RelayMember[]>(RelayClient.Json) ?? []) members[m.Id] = m;
+                    pilotDisplay.Roster(previousMembers,members,received);
+                    foreach (var old in previousMembers)
+                        if (members.TryGetValue(old.Id,out var next) && old.PilotId!=next.PilotId) relayTracks.Remove(old.Id);
+                    nextNearbyUi=default;
                     if (pinnedPilot!=null && members.TryGetValue(relayLead,out var returned) && returned.PilotId!=pinnedPilot)
                     { StopRelayFollowing(); Notice("Lead","Identity changed. Choose a lead again."); }
                     foreach (var track in relayTracks.All.ToArray()) if (!members.TryGetValue(track.Id, out var m) || !m.Online || !m.Share) relayTracks.Remove(track.Id);
@@ -189,10 +202,11 @@ internal sealed partial class MainForm
                     break;
                 case "telemetry":
                     var id = message.GetProperty("id").GetString()!; if (id == networkOptions.Id || !relay.ClockReady) break;
+                    if (members.GetValueOrDefault(id) is not {Share:true,Online:true} sender) break;
                     var t = message.GetProperty("telemetry").Deserialize<RelayTelemetry>(RelayClient.Json); if (t == null) break;
                     if (t.Paused || t.SimRate != 1)
                     {
-                        relayTracks.Remove(id);
+                        relayTracks.Remove(id); pilotDisplay.Forget(id); nextNearbyUi=default;
                         if (id == relayLead && sim.Focus.Latest != null)
                         {
                             if (devMode) devReport.NoteInterruption(FlightObservation.LeadPausedOrAccelerated);
@@ -204,6 +218,8 @@ internal sealed partial class MainForm
                     }
                     var at = DateTimeOffset.FromUnixTimeMilliseconds((long)(message.GetProperty("serverTimeMs").GetInt64() - relay.ServerOffsetMs));
                     if (!relayTracks.Accept(id, message.GetProperty("name").GetString()!, t, at, DateTimeOffset.UtcNow)) break;
+                    pilotDisplay.Remember(sender,t,at);
+                    if (nearbyRows.GetValueOrDefault("relay:"+id) is { Cached:true } or { AppOnly:true }) nextNearbyUi=default;
                     if (id == relayLead && confirmedLead == id)
                     {
                         if (sim.Focus.TargetId != RelayTracks.Contact(id).TrackingId) { sim.SelectTarget(members.GetValueOrDefault(id)?.Name ?? id, RelayTracks.Contact(id).TrackingId, true); sim.Focus.FastTelemetry = true; sim.Focus.TrustedGroundStatus = true; }
@@ -214,6 +230,9 @@ internal sealed partial class MainForm
                     break;
                 case "unavailable":
                     var missing = message.GetProperty("id").GetString()!; relayTracks.Remove(missing);
+                    if (message.TryGetProperty("withdraw",out var withdrawal) && withdrawal.ValueKind==JsonValueKind.True)
+                        pilotDisplay.Forget(missing);
+                    nextNearbyUi=default;
                     if (missing == relayLead)
                     {
                         if (devMode) devReport.NoteInterruption(FlightObservation.LeadUnavailable);
@@ -221,8 +240,10 @@ internal sealed partial class MainForm
                     }
                     break;
                 case "disconnected":
-                    groundEnabled=false;
-                    ResetGround();
+                    ResetGroundPublish();
+                    pilotDisplay.Roster(members.Values,new Dictionary<string,RelayMember>(),received);
+                    nextNearbyUi=default;
+                    log.Write("relay_interrupted",new { reason=message.GetProperty("reason").GetString() });
                     if (devMode && relayLead.Length > 0) devReport.NoteInterruption(FlightObservation.RelayDisconnected);
                     reportKey=null; supportsParts=false; followerRanges.Clear();
                     relayTracks.Clear(); members.Clear(); confirmedLead = ""; confirmedShare = false;
@@ -243,14 +264,15 @@ internal sealed partial class MainForm
         sim.ShareTelemetry = relay.Connected;
         if (relay.Connected && now >= nextPublish)
         {
-            nextPublish = now.AddMilliseconds(confirmedShare ? 100 : 500);
+                bool sharing=followable.Checked && confirmedShare;
+                nextPublish = now.AddMilliseconds(sharing ? 100 : 500);
             if (sim.Connected && sim.Own is { } ownData && sim.Flight is { } flight && now - ownData.ReceivedAt < TimeSpan.FromSeconds(2)
                 && now - flight.ReceivedAt < TimeSpan.FromSeconds(2) && !sim.Paused && flight.SimRate is 1 or 2 or 4 && ownData.Position.IsValid)
             {
                 // Discovery needs our current position even during manual catch-up.
                 // Withdraw the public track first. Observer packets never reach other pilots.
                 var accelerated=flight.SimRate!=1;
-                if(accelerated&&!sendingUnavailable)relay.Send(new {type="unavailable"});
+                if(accelerated&&!sendingUnavailable)relay.Send(new {type="unavailable",withdraw=true});
                 sendingUnavailable = accelerated;
                 if (ownData.ReceivedAt > lastPublished)
                 {
@@ -260,14 +282,14 @@ internal sealed partial class MainForm
                         LimitUtf8(sim.OwnTitle, 160), false, flight.OnGround != 0, flight.SimRate,
                         LimitUtf8(sim.OwnDetails[0] ?? "", 160), LimitUtf8(sim.OwnDetails[1] ?? "", 160), LimitUtf8(sim.OwnDetails[2] ?? "", 160), LimitUtf8(sim.OwnDetails[3] ?? "", 160))
                         { AboveGroundFeet = double.IsFinite(flight.AboveGround) ? flight.AboveGround : null, ThrottlePercent = flight.ThrottlePercent };
-                    if (telemetry.Valid && relay.Publish(telemetry,confirmedShare && !accelerated))
+                    if (telemetry.Valid && relay.Publish(telemetry,sharing && !accelerated))
                     {
                         lastPublished = ownData.ReceivedAt;
-                        groundSample = confirmedShare && !accelerated ? telemetry : null;
+                        groundSample = sharing && !accelerated ? telemetry : null;
                     }
                 }
             }
-            else if (!sendingUnavailable) { relay.Send(new { type = "unavailable" }); sendingUnavailable = true; }
+            else if (!sendingUnavailable) sendingUnavailable=relay.Send(new { type = "unavailable", withdraw=sim.Paused || !sim.Connected || sim.Flight is {SimRate:not 1} });
         }
         if ((sim.Follower.Active || sim.Follower.WaitingForTelemetry || followSelectedAt != null) && relay.Connected && confirmedLead != relayLead && relayLead.Length > 0
             && members.TryGetValue(relayLead, out var returningLead) && returningLead.Online && returningLead.Share && now >= nextLeadReacquire)

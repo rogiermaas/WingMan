@@ -73,6 +73,7 @@ func (t telemetry) valid() bool {
 }
 
 type message struct {
+	Withdraw     bool         `json:"withdraw,omitempty"`
 	GroundSync   bool         `json:"groundSync,omitempty"`
 	Ground       *groundFrame `json:"ground,omitempty"`
 	Type         string       `json:"type"`
@@ -240,6 +241,10 @@ func (h *hub) join(p *peer, m message) error {
 		}
 		if v.peer != nil {
 			v.peer.close()
+			// A replacement connection starts its sequence at one. Reset live
+			// trackers even when the previous socket's close has not arrived yet.
+			v.peer = nil
+			h.broadcast(r, map[string]any{"type": "unavailable", "id": m.ID})
 		}
 	} else {
 		limit := 32
@@ -407,9 +412,24 @@ func (h *hub) positionSample(p *peer, t *telemetry, observer bool) error {
 			continue
 		}
 		other := m.peer.position
-		if other != nil && now.Sub(m.peer.last) <= 3*time.Second && distanceNm(t.Latitude, t.Longitude, other.Latitude, other.Longitude) <= 100 && now.Sub(p.discovery[id]) >= time.Second {
-			m.peer.enqueue(packet)
-			p.discovery[id] = now
+		if other == nil || now.Sub(m.peer.last) > 3*time.Second || now.Sub(p.discovery[id]) < 500*time.Millisecond {
+			continue
+		}
+		distance := distanceNm(t.Latitude, t.Longitude, other.Latitude, other.Longitude)
+		if distance > 100 {
+			continue
+		}
+		// Two chances per second for nearby ground partners. Preserve normal
+		// 1 Hz discovery elsewhere and reserve queue space for live followers.
+		if now.Sub(p.discovery[id]) < time.Second && !(distance <= 1.5 && onApron(self, now) && onApron(m, now)) {
+			continue
+		}
+		if len(m.peer.send) < 16 {
+			select {
+			case m.peer.send <- packet:
+				p.discovery[id] = now
+			default:
+			}
 		}
 	}
 	for id := range p.discovery {
@@ -477,6 +497,25 @@ func (h *hub) leave(p *peer) {
 
 var upgrader = websocket.Upgrader{HandshakeTimeout: 5 * time.Second, CheckOrigin: func(r *http.Request) bool { return r.Header.Get("Origin") == "" }}
 
+// TCP can deliver several delayed telemetry and ground updates at once.
+// Allow a short burst, but keep the sustained limit at 25 messages per second.
+type messageBudget struct {
+	last   time.Time
+	credit time.Duration
+}
+
+func (b *messageBudget) allow(now time.Time) bool {
+	const cost = time.Second / 25
+	const burst = 32 * cost
+	b.credit = min(burst, b.credit+min(burst, now.Sub(b.last)))
+	b.last = now
+	if b.credit < cost {
+		return false
+	}
+	b.credit -= cost
+	return true
+}
+
 func (h *hub) socket(w http.ResponseWriter, r *http.Request) {
 	h.mu.Lock()
 	if h.connections >= h.maxClients {
@@ -518,20 +557,14 @@ func (h *hub) socket(w http.ResponseWriter, r *http.Request) {
 		ws.WriteControl(websocket.CloseMessage, websocket.FormatCloseMessage(1008, err.Error()), time.Now().Add(time.Second))
 		return
 	}
-	var window = time.Now()
-	count := 0
+	var budget messageBudget
 	for {
 		ws.SetReadDeadline(time.Now().Add(15 * time.Second))
 		var m message
 		if ws.ReadJSON(&m) != nil {
 			return
 		}
-		count++
-		if time.Since(window) >= time.Second {
-			window = time.Now()
-			count = 1
-		}
-		if count > 25 {
+		if !budget.allow(time.Now()) {
 			return
 		}
 		switch m.Type {
@@ -549,7 +582,7 @@ func (h *hub) socket(w http.ResponseWriter, r *http.Request) {
 			if room := h.rooms[p.room]; room != nil && room.members[p.id].peer == p {
 				p.position = nil
 				p.groundPosition = time.Time{}
-				h.broadcast(room, map[string]any{"type": "unavailable", "id": p.id})
+				h.broadcast(room, map[string]any{"type": "unavailable", "id": p.id, "withdraw": m.Withdraw})
 			}
 			h.mu.Unlock()
 			err = nil

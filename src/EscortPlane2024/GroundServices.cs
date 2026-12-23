@@ -55,7 +55,7 @@ internal sealed record GroundFrame(long Sequence, GroundItem[] Items, GroundFlag
 
 internal sealed record GroundReading(uint Id, string Title, Position Point, double Heading, double AboveGround);
 internal sealed record GroundScene(string Pilot, Position Origin, DateTimeOffset At, GroundFrame Frame);
-internal sealed record GroundTarget(string Pilot, uint Number, string Model, Position Point, double Heading);
+internal sealed record GroundTarget(string Pilot, uint Number, string Model, Position Point, double Heading, bool Held=false);
 
 internal static class GroundServices
 {
@@ -84,10 +84,10 @@ internal static class GroundServices
         return items.OrderBy(i=>i.X*i.X+i.Y*i.Y).Take(44).OrderBy(i=>i.I).ToArray();
     }
 
-    internal static IEnumerable<GroundTarget> Targets(GroundScene scene)
+    internal static IEnumerable<GroundTarget> Targets(GroundScene scene, bool held=false)
     {
         foreach (var o in scene.Frame.Items)
-            yield return new(scene.Pilot,o.I,o.M,FormationGeometry.Offset(scene.Origin,o.Y/18520d,o.X/18520d),o.H);
+            yield return new(scene.Pilot,o.I,o.M,FormationGeometry.Offset(scene.Origin,o.Y/18520d,o.X/18520d),o.H,held);
     }
 
     internal static GroundFlags JetwayState(uint ownId, uint attached, int status) =>

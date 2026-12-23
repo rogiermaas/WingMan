@@ -33,7 +33,7 @@ internal sealed partial class MainForm
         var ownPosition = sim.Connected && sim.Own is { } own && now - own.ReceivedAt <= TimeSpan.FromSeconds(2)
             ? own.Position : null;
         var rows = NearbyAircraft.Build(members.Values, relayTracks, local, labels, ownPosition,
-            now, networkOptions.Id, relayLead, relay.Connected, sim.Connected);
+            now, networkOptions.Id, relayLead, relay.Connected, sim.Connected,pilotDisplay);
         if (relayLead.Length > 0 && (sim.Follower.WaitingForTelemetry || sim.Follower.UsingRememberedData || followSelectedAt != null)
             && !rows.Any(row => row.RelayId == relayLead))
         {

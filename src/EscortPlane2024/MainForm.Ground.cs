@@ -8,17 +8,20 @@ internal sealed partial class MainForm
     private bool groundVisuals = UserPreferences.Get("GroundVisuals")!="0";
     private GroundSimulator? groundSimulator;
     private RelayTelemetry? groundSample;
-    private readonly Dictionary<string,GroundScene> groundScenes=[];
     private GroundFrame? lastGround;
     private DateTimeOffset retryGround,nextGroundRefresh;
     private long lastGroundSequence;
 
-    private bool LocalGround(DateTimeOffset now) =>
-        groundEnabled && !Program.DemoMode && relay.Connected && relay.ClockReady && sim.Connected &&
-        followable.Checked && confirmedShare && !sim.Paused && !reconnectingToSim &&
+    private bool OnApron(DateTimeOffset now) =>
+        groundEnabled && !Program.DemoMode && sim.Connected && followable.Checked && (!relay.Connected || confirmedShare) &&
+        !sim.Paused && !reconnectingToSim &&
         sim.Own is { GroundSpeedKnots: >=0 and <=45, Position.IsValid:true } own &&
-        sim.Flight is { OnGround:1,SimRate:1 } f && (now-own.ReceivedAt).TotalSeconds<1.5 &&
-        (now-f.ReceivedAt).TotalSeconds<1.5 && GroundServices.Eligible(groundSample,lastPublished,now);
+        sim.Flight is { OnGround:1,SimRate:1 } f && (now-own.ReceivedAt).TotalSeconds<2 &&
+        (now-f.ReceivedAt).TotalSeconds<2;
+
+    private bool LocalGround(DateTimeOffset now) =>
+        OnApron(now) && relay.Connected && relay.ClockReady && confirmedShare &&
+        GroundServices.Eligible(groundSample,lastPublished,now);
 
     private bool NearbyGround(string id, DateTimeOffset now)
     {
@@ -38,12 +41,11 @@ internal sealed partial class MainForm
             var at=DateTimeOffset.FromUnixTimeMilliseconds((long)(message.GetProperty("serverTimeMs").GetInt64()-relay.ServerOffsetMs));
             if ((now-at).TotalMilliseconds is < -250 or > 1500) return;
             var frame=message.GetProperty("ground").Deserialize<GroundFrame>(RelayClient.Json);
-            if (frame is not {Valid:true} || groundScenes.TryGetValue(id,out var old) && old.At>=at) return;
+            if (frame==null) return;
             var t=relayTracks.Get(id)!.Telemetry;
             Position origin=new(message.GetProperty("latitude").GetDouble(),message.GetProperty("longitude").GetDouble(),t.AltitudeFeet);
-            if (!origin.IsValid || origin.DistanceNm(new(t.Latitude,t.Longitude,t.AltitudeFeet))*1852>75 ||
-                origin.DistanceNm(sim.Own!.Position)>GroundServices.RangeNm) return;
-            groundScenes[id]=new(id,origin,at,frame);
+            if (!origin.IsValid || origin.DistanceNm(sim.Own!.Position)>GroundServices.RangeNm) return;
+            pilotDisplay.Store(new(id,origin,at,frame));
         }
         catch (Exception ex) when (ex is KeyNotFoundException or JsonException or InvalidOperationException or
             FormatException or ArgumentOutOfRangeException) { }
@@ -51,23 +53,26 @@ internal sealed partial class MainForm
 
     private void TickGround(DateTimeOffset now)
     {
-        if (!LocalGround(now) || !relayTracks.All.Any(track=>NearbyGround(track.Id,now)))
+        // A missing discovery pulse is not evidence that the other aircraft took off.
+        // Keep existing replicas stationary. Only a fresh pair may exchange new data.
+        pilotDisplay.Prune(now,sim.Own?.Position);
+        bool exchange=LocalGround(now) && relayTracks.All.Any(track=>NearbyGround(track.Id,now));
+        if (!OnApron(now) || !exchange && pilotDisplay.SceneCount==0)
         {
-            if (groundSimulator!=null || groundScenes.Count>0) ResetGround();
+            if (groundSimulator!=null || pilotDisplay.SceneCount>0) ResetGround();
             return;
         }
-        foreach(var (id,scene) in groundScenes.ToArray())
-            if (!NearbyGround(id,now) || (now-scene.At).TotalSeconds>3) groundScenes.Remove(id);
         if (now<retryGround) return;
         try
         {
             var own=sim.Own!.Position;
             var models=groundVisuals && !observeOnly ?
-                groundScenes.Values.Where(s=>s.Origin.DistanceNm(own)*1852>20)
-                    .OrderBy(s=>s.Origin.DistanceNm(own)).SelectMany(GroundServices.Targets)
+                pilotDisplay.Scenes.Where(s=>s.Origin.DistanceNm(own)*1852>20)
+                    .OrderBy(s=>GroundHeld(s,now)).ThenBy(s=>s.Origin.DistanceNm(own))
+                    .SelectMany(s=>GroundServices.Targets(s,GroundHeld(s,now)))
                     .Where(t=>t.Point.DistanceNm(own)*1852>12) : Enumerable.Empty<GroundTarget>();
             groundSimulator??=new();
-            var frame=groundSimulator.Step(groundSample!,sim.OwnObjectId,now,models);
+            var frame=groundSimulator.Step(exchange ? groundSample : null,sim.OwnObjectId,now,models);
             if (frame==null || frame.Sequence<=lastGroundSequence || relay.Backlogged || !frame.Valid) return;
             if (now<nextGroundRefresh && lastGround!=null && lastGround.Services==frame.Services && lastGround.Stand==frame.Stand &&
                 lastGround.Items.SequenceEqual(frame.Items) && lastGround.Jets.SequenceEqual(frame.Jets)) return;
@@ -86,21 +91,30 @@ internal sealed partial class MainForm
         }
     }
 
+    private void ResetGroundPublish()
+    {
+        lastGround=null; lastGroundSequence=0; groundSample=null; nextGroundRefresh=default;
+    }
+
     private void ResetGround()
     {
-        groundScenes.Clear(); lastGround=null; lastGroundSequence=0; groundSample=null;
+        pilotDisplay.ClearScenes(); ResetGroundPublish();
         groundSimulator?.Dispose();
         groundSimulator=null;
     }
 
-    private object? GroundDisplay(string? id)
+    private bool GroundHeld(GroundScene scene,DateTimeOffset now) =>
+        !relay.Connected || !relay.ClockReady || (now-scene.At).TotalSeconds>3 ||
+        relayTracks.Get(scene.Pilot) is not {} track || (now-track.At).TotalSeconds>2;
+
+    private object? GroundDisplay(string? id,DateTimeOffset now)
     {
-        if (id==null || !groundScenes.TryGetValue(id,out var scene) || relayTracks.Get(id) is not {} track) return null;
+        if (id==null || pilotDisplay.Scene(id) is not {} scene || pilotDisplay.Last(id) is not {} fix) return null;
         var f=scene.Frame;
         return new
         {
             flags=(int)f.Services, f.Stand, f.Jets,
-            speed=track.Telemetry.GroundSpeedKnots, heading=track.Telemetry.HeadingDegrees,
+            held=GroundHeld(scene,now), speed=fix.Data.GroundSpeedKnots, heading=fix.Data.HeadingDegrees,
             objects=f.Items.Where(o=>o.Kind!="Towbar").Select(o=>new {o.Kind,o.X,o.Y,o.H})
         };
     }

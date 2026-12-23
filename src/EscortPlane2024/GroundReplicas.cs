@@ -60,6 +60,7 @@ internal sealed class GroundReplicas(IGroundRenderer renderer)
                 continue;
             }
             existing.Add(key);
+            if (target.Held) continue;
             var (north,east)=FormationGeometry.Displacement(old.Point,target.Point);
             double distance=old.Point.DistanceNm(target.Point)*1852;
             double turn=FormationGeometry.Angle(target.Heading-old.Heading);
@@ -74,7 +75,7 @@ internal sealed class GroundReplicas(IGroundRenderer renderer)
         int burst=0;
         foreach (var (key,target) in wanted)
         {
-            if (existing.Contains(key)) continue;
+            if (target.Held || existing.Contains(key)) continue;
             if (waiting.Count>=8 || ++burst>4) break;
             uint request=renderer.Create(target);
             if (request!=0) waiting.Add(request,new(target,now));

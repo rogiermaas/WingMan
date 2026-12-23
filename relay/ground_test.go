@@ -10,6 +10,85 @@ import (
 	"github.com/gorilla/websocket"
 )
 
+func TestMessageBudgetRecoversAfterNetworkJitter(t *testing.T) {
+	var budget messageBudget
+	now := time.Now()
+	for i := 0; i < 32; i++ {
+		if !budget.allow(now) {
+			t.Fatal("short TCP burst rejected")
+		}
+	}
+	if budget.allow(now) || budget.allow(now.Add(39*time.Millisecond)) || !budget.allow(now.Add(40*time.Millisecond)) {
+		t.Fatal("expected 25/s sustained limit")
+	}
+}
+
+func TestApronDiscovery(t *testing.T) {
+	for _, tc := range []string{"nearby", "in flight", "far", "ground sync off", "queue busy", "follower"} {
+		t.Run(tc, func(t *testing.T) {
+			h := newHub("")
+			h.groundSync = true
+			now := time.Now()
+			a := &peer{id: "a", room: "PUBLIC", send: make(chan any, 64), discovery: map[string]time.Time{"b": now.Add(-700 * time.Millisecond)}}
+			b := &peer{id: "b", room: "PUBLIC", send: make(chan any, 64), position: testSample(1), last: now, groundPosition: now}
+			r := &room{members: map[string]*member{
+				"a": {ID: "a", Online: true, Share: true, GroundSync: true, peer: a},
+				"b": {ID: "b", Online: true, Share: true, GroundSync: true, peer: b},
+			}}
+			h.rooms["PUBLIC"] = r
+			s := testSample(1)
+			s.OnGround = true
+			s.GroundSpeedKnots = 8
+			b.position.OnGround = true
+			b.position.GroundSpeedKnots = 4
+			switch tc {
+			case "in flight":
+				s.OnGround = false
+			case "far":
+				b.position.Latitude += .05
+			case "ground sync off":
+				r.members["b"].GroundSync = false
+			case "queue busy":
+				for i := 0; i < 16; i++ {
+					b.send <- i
+				}
+			case "follower":
+				r.members["b"].Lead = "a"
+				a.discovery["b"] = now
+			}
+			before := len(b.send)
+			if err := h.sample(a, s); err != nil {
+				t.Fatal(err)
+			}
+			if (len(b.send) > before) != (tc == "nearby" || tc == "follower") {
+				t.Fatal("incorrect discovery priority")
+			}
+		})
+	}
+}
+
+func TestSocketReplacementResetsSequence(t *testing.T) {
+	h := newHub(t.TempDir())
+	server := httptest.NewServer(h.routes())
+	defer server.Close()
+	_, room := connectTest(t, server.URL, 1, "")
+	viewer, _ := connectTest(t, server.URL, 2, room)
+	replacement, _ := connectTest(t, server.URL, 1, room)
+	if readType(t, viewer, "unavailable")["id"] != fmt.Sprintf("%032x", 1) {
+		t.Fatal("missing reset")
+	}
+	if err := replacement.WriteJSON(message{Type: "telemetry", Telemetry: testSample(1)}); err != nil {
+		t.Fatal(err)
+	}
+	readType(t, viewer, "telemetry")
+	if err := replacement.WriteJSON(message{Type: "unavailable", Withdraw: true}); err != nil {
+		t.Fatal(err)
+	}
+	if readType(t, viewer, "unavailable")["withdraw"] != true {
+		t.Fatal("explicit withdrawal lost")
+	}
+}
+
 func TestGroundGates(t *testing.T) {
 	h := newHub(t.TempDir())
 	h.groundSync = true

@@ -30,7 +30,9 @@ internal sealed class RelayClient : IDisposable
     internal static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     private CancellationTokenSource? lifetime;
     private Task? runner;
-    private Channel<byte[]>? outgoing;
+    private volatile bool shareOnJoin;
+    public void ShareOnReconnect(bool value) => shareOnJoin=value;
+    private volatile Channel<byte[]>? outgoing;
     internal readonly LivePriority Priority = new();
     private long fastPingUntil;
     internal void MonitorUpload() => Interlocked.Exchange(ref fastPingUntil, Environment.TickCount64 + 2000);
@@ -47,6 +49,7 @@ internal sealed class RelayClient : IDisposable
     public double RoundTripMs { get; private set; }
     public bool ClockReady { get; private set; }
     private double bestRtt = double.PositiveInfinity;
+    private DateTimeOffset clockSample;
     public static Uri ServerUri(string text)
     {
         if (!Uri.TryCreate(text.Trim().TrimEnd('/') + "/", UriKind.Absolute, out var uri)
@@ -59,17 +62,19 @@ internal sealed class RelayClient : IDisposable
     {
         if (Running) throw new InvalidOperationException("Disconnect before changing server or pilot.");
         var server = ServerUri(options.Server);
-        lifetime = new(); var token = lifetime.Token; Room = options.Room;
+        lifetime = new(); var token = lifetime.Token; Room = options.Room; shareOnJoin=options.Share;
         runner = RunAsync(server, options, create, token);
     }
     private async Task RunAsync(Uri server, RelayOptions options, bool create, CancellationToken token)
     {
-        var delay = 1;
+        int failures=0;
         while (!token.IsCancellationRequested)
         {
             using var ws = new ClientWebSocket();
             using var connection = CancellationTokenSource.CreateLinkedTokenSource(token);
-            var channel = Channel.CreateBounded<byte[]>(64); outgoing = channel;
+            var channel = Channel.CreateBounded<byte[]>(64);
+            long joinedAt=0;
+            string reason="transport";
             try
             {
                 Status = "Going online...";
@@ -87,18 +92,26 @@ internal sealed class RelayClient : IDisposable
                     id = options.Id,
                     token = options.Token,
                     name = options.Name,
-                    share = options.Share,
+                    share = shareOnJoin,
                     echo = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()
                 }, token).ConfigureAwait(false);
                 var write = Task.Run(async () =>
                 {
-                    await foreach (var json in channel.Reader.ReadAllAsync(connection.Token))
-                        await ws.SendAsync(json, WebSocketMessageType.Text, true, connection.Token);
+                    try
+                    {
+                        await foreach (var json in channel.Reader.ReadAllAsync(connection.Token))
+                            await ws.SendAsync(json, WebSocketMessageType.Text, true, connection.Token);
+                    }
+                    finally { connection.Cancel(); }
                 }, connection.Token);
+                long lastPong=Environment.TickCount64;
                 var heartbeat = Task.Run(async () =>
                 {
                     while (!connection.IsCancellationRequested)
                     {
+                        // Other pilots may still be sending while our upstream is broken.
+                        if (Environment.TickCount64-Interlocked.Read(ref lastPong)>10000)
+                        { connection.Cancel(); break; }
                         await channel.Writer.WriteAsync(JsonSerializer.SerializeToUtf8Bytes(new { type = "ping", echo = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() }, Json), connection.Token);
                         await Task.Delay(Environment.TickCount64 < Interlocked.Read(ref fastPingUntil) ? 350 : 1000, connection.Token);
                     }
@@ -106,10 +119,12 @@ internal sealed class RelayClient : IDisposable
                 try
                 {
                     var buffer = new byte[65536];
+                    int clockErrors=0;
+                    long lastClockError=0;
                     while (!token.IsCancellationRequested)
                     {
                         int length = 0; WebSocketReceiveResult frame;
-                        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token); timeout.CancelAfter(10000);
+                        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(connection.Token); timeout.CancelAfter(12000);
                         do
                         {
                             if (length == buffer.Length) throw new InvalidDataException("Relay message too large");
@@ -120,9 +135,21 @@ internal sealed class RelayClient : IDisposable
                         } while (!frame.EndOfMessage);
                         var json = Encoding.UTF8.GetString(buffer, 0, length);
                         using var parsed = JsonDocument.Parse(json);
-                        if (parsed.RootElement.GetProperty("type").GetString() == "welcome")
-                        { Room = parsed.RootElement.GetProperty("room").GetString()!; create = false; delay = 1; }
-                        if (incoming.Count >= 256) throw new IOException("Relay receiver fell behind; reconnecting");
+                        string? type=parsed.RootElement.GetProperty("type").GetString();
+                        if (type=="welcome")
+                        {
+                            Room = parsed.RootElement.GetProperty("room").GetString()!;
+                            create=false; joinedAt=Environment.TickCount64; outgoing=channel;
+                        }
+                        if (type=="pong") Interlocked.Exchange(ref lastPong,Environment.TickCount64);
+                        if (type=="error" && parsed.RootElement.GetProperty("message").GetString()=="Telemetry expired or clock changed; reconnect")
+                        {
+                            if (Environment.TickCount64-lastClockError>3000) clockErrors=0;
+                            lastClockError=Environment.TickCount64;
+                            if (++clockErrors>=3) { reason="clock"; throw new IOException("Relay clock changed"); }
+                        }
+                        if (type=="ground" && incoming.Count>=64) continue;
+                        if (incoming.Count >= 256) { reason="backlog"; throw new IOException("Relay receiver fell behind; reconnecting"); }
                         incoming.Enqueue((json, DateTimeOffset.UtcNow));
                     }
                 }
@@ -137,11 +164,12 @@ internal sealed class RelayClient : IDisposable
             finally
             {
                 connection.Cancel(); outgoing = null;
-                incoming.Enqueue(("{\"type\":\"disconnected\"}", DateTimeOffset.UtcNow));
+                incoming.Enqueue((JsonSerializer.Serialize(new {type="disconnected",reason}), DateTimeOffset.UtcNow));
             }
             if (token.IsCancellationRequested) break;
-            try { await Task.Delay(TimeSpan.FromSeconds(delay), token).ConfigureAwait(false); } catch (OperationCanceledException) { break; }
-            delay = Math.Min(15, delay * 2);
+            if (joinedAt!=0 && Environment.TickCount64-joinedAt>=10000) failures=0;
+            int delay=Math.Min(15000,500<<Math.Min(failures++,5)) + Random.Shared.Next(250);
+            try { await Task.Delay(delay,token).ConfigureAwait(false); } catch (OperationCanceledException) { break; }
         }
     }
     private static Task Send(ClientWebSocket ws, object data, CancellationToken token) => ws.SendAsync(
@@ -171,7 +199,7 @@ internal sealed class RelayClient : IDisposable
     internal bool Publish(RelayTelemetry t, bool share)
     {
         // Never put stale position frames ahead of current controls or pings.
-        if (outgoing == null || outgoing.Reader.Count > 2) return false;
+        if (outgoing is not {} channel || channel.Reader.Count > 2) return false;
         if (!share) return Send(new { type = "observer", telemetry = Motion(t) });
         if (compact && identity != null && t.SampleTimeMs < nextIdentity && SameAircraft(t, identity))
             return Send(new { type = "telemetry", sameAircraft = true, telemetry = Motion(t) });
@@ -192,17 +220,24 @@ internal sealed class RelayClient : IDisposable
                     Connected = true; ClockReady = false; bestRtt = double.PositiveInfinity; Status = "Connected"; break;
                 case "disconnected": Connected = false; ClockReady = false; Priority.Reset(); identity = null; compact = false; break;
                 case "pong":
-                    var rtt = item.At.ToUnixTimeMilliseconds() - root.GetProperty("echo").GetInt64();
-                    Priority.Pong(item.At, rtt);
-                    if (rtt is >= 0 and < 2000)
-                    {
-                        RoundTripMs = rtt;
-                        if (rtt <= bestRtt) { bestRtt = rtt; ServerOffsetMs = root.GetProperty("serverTimeMs").GetInt64() + rtt / 2.0 - item.At.ToUnixTimeMilliseconds(); ClockReady = true; }
-                    }
-                    else ClockReady = false;
+                    Pong(item.At,root.GetProperty("echo").GetInt64(),root.GetProperty("serverTimeMs").GetInt64());
                     break;
             }
             accept(root, item.At);
+        }
+    }
+    internal void Pong(DateTimeOffset at,long echo,long serverTime)
+    {
+        var rtt=at.ToUnixTimeMilliseconds()-echo;
+        Priority.Pong(at,rtt);
+        if (rtt is <0 or >=2000) { ClockReady=false; bestRtt=double.PositiveInfinity; return; }
+        RoundTripMs=rtt;
+        // A single bad ping must not leave the clock waiting for an all-time record.
+        if (!ClockReady || rtt<=bestRtt || at-clockSample>=TimeSpan.FromSeconds(30))
+        {
+            bestRtt=rtt; clockSample=at;
+            ServerOffsetMs=serverTime+rtt/2.0-at.ToUnixTimeMilliseconds();
+            ClockReady=true;
         }
     }
     public void Stop()

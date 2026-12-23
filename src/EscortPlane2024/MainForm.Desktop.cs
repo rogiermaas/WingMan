@@ -458,6 +458,8 @@ internal sealed partial class MainForm
         var name = row?.Name ?? (Busy ? sim.Focus.Name : "Select a lead");
         var type = row?.Model ?? "";
         var src = row?.WingMan == true ? "WingMan" : "MSFS";
+        if (row?.Cached == true)
+            return new { name, type, src, label=true, cached=true, lastDistance=row.Distance };
         if (row?.AppOnly == true && !Busy)
             return new { name, type, src, label = true, appOnly = true };
         if (Program.DemoMode && row?.Key == "demo:relay")
@@ -558,7 +560,7 @@ internal sealed partial class MainForm
         var phase = follower.WaitingForTelemetry ? "waiting" : follower.Active ? "active" : observeOnly && Busy ? "observing" : Busy ? "pending" : "idle";
         var why = reconnectingToSim ? "Reconnecting to MSFS…" :
             Busy ? (followSelectedAt != null ? preparing ?? follower.BlockReason(now) ?? "Checking flight modes" : follower.Status) :
-            settingsError ?? (row?.AppOnly == true ? "Connected to WingMan. No live position available." : sim.Paused ? "Simulation paused" : sim.Flight?.SimRate != 1 && sim.Connected ? "Set simulation rate to 1×" : sim.Flight?.OnGround != 0 && sim.Connected ? "Take off and climb to 500 ft AGL" :
+            settingsError ?? (row?.Cached == true ? "Waiting for fresh lead data" : row?.AppOnly == true ? "Connected to WingMan. No live position available." : sim.Paused ? "Simulation paused" : sim.Flight?.SimRate != 1 && sim.Connected ? "Set simulation rate to 1×" : sim.Flight?.OnGround != 0 && sim.Connected ? "Take off and climb to 500 ft AGL" :
             sim.Flight?.AboveGround < 500 ? "Climb to 500 ft AGL" : !sim.Connected ? "Waiting for MSFS" : row?.CanFollow == true ? "Preview · No commands sent" : "Select a live aircraft");
         var cap = sim.Flight is { Valid: true } flight && sim.Own is { } ownData && double.IsFinite(ownData.IndicatedSpeedKnots)
             ? AircraftSpeedLimits.Ceiling(s, flight, Math.Clamp(ownData.IndicatedSpeedKnots / GuidanceController.Cas(flight.Mach, flight.AmbientPressure), .8, 1.2))
@@ -674,11 +676,13 @@ internal sealed partial class MainForm
                 .Select(m => new { m.Name, range = followerRanges.TryGetValue(m.Id, out var fix) && (now - fix.Time).TotalSeconds < 3 ? fix.Distance : (double?)null }),
             rows = nearbyRows.Values.Select(r =>
             {
-                var id = r.RelayId == null ? null : members.GetValueOrDefault(r.RelayId)?.PilotId;
+                var id = r.RelayId == null ? null : (members.GetValueOrDefault(r.RelayId) ?? pilotDisplay.Last(r.RelayId)?.Pilot)?.PilotId;
+                var point=r.Position ?? r.LastPosition;
                 return new
                 {
                     r.Key,
-                    ground = GroundDisplay(r.RelayId),
+                    ground = GroundDisplay(r.RelayId,now),
+                    r.Cached,
                     r.Name,
                     r.Model,
                     r.Distance,
@@ -688,7 +692,7 @@ internal sealed partial class MainForm
                     r.Track,
                     r.CanFollow,
                     star = id == null ? (bool?)null : favorites.Contains(id),
-                    range = r.Position != null && sim.Connected && sim.Own is { } current && now - current.ReceivedAt <= TimeSpan.FromSeconds(2) ? r.Position.DistanceNm(current.Position) : (double?)null
+                    range = point != null && sim.Connected && sim.Own is { } current && now - current.ReceivedAt <= TimeSpan.FromSeconds(2) ? point.DistanceNm(current.Position) : (double?)null
                 };
             })
         };

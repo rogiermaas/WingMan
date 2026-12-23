@@ -14,7 +14,7 @@ internal sealed class GroundSimulator : IGroundRenderer, IDisposable
     private readonly Dictionary<uint,uint> creates = [];
     private readonly Dictionary<uint,GroundReading> local = [];
     private readonly List<(Position Point,int Door,int Stage,int Parking,uint Aircraft)> jetways = [];
-    private DateTimeOffset nextScan,nextMove,nextGate,nextSystems,jetwayAt,systemAt,cargoAt,scanAt;
+    private DateTimeOffset nextScan,nextMove,nextGate,nextSystems,jetwayAt,systemAt,cargoAt,scanAt,lastComplete;
     private string airport="";
     private GroundFlags systemFlags,cargoFlags;
     private uint? ownId;
@@ -109,7 +109,7 @@ internal sealed class GroundSimulator : IGroundRenderer, IDisposable
         }
     }
 
-    internal GroundFrame? Step(RelayTelemetry source, uint? ownObject, DateTimeOffset now, IEnumerable<GroundTarget> targets)
+    internal GroundFrame? Step(RelayTelemetry? source, uint? ownObject, DateTimeOffset now, IEnumerable<GroundTarget> targets)
     {
         ownId=ownObject;
         for(int i=0;i<512;i++)
@@ -122,6 +122,7 @@ internal sealed class GroundSimulator : IGroundRenderer, IDisposable
             nextMove=now.AddMilliseconds(100);
             replicas.Update(targets,now);
         }
+        if (source==null) return null;
         var state=gsx.Current;
         if (state.Airport!=airport)
         {
@@ -142,12 +143,15 @@ internal sealed class GroundSimulator : IGroundRenderer, IDisposable
         nextScan=now.AddMilliseconds(330);
         var origin=new Position(source.Latitude,source.Longitude,source.AltitudeFeet);
         // No matches produces no data packet on some versions of SimConnect.
-        var objects=scanComplete && now-scanAt<TimeSpan.FromSeconds(1) && !replicas.Waiting ?
-            GroundServices.Capture(origin,local.Values,replicas.Owns) : [];
-        bool inFlight=replicas.Waiting;
+        bool complete=scanComplete && now-scanAt<TimeSpan.FromSeconds(1);
+        if (complete) lastComplete=now;
+        var objects=complete && !replicas.Waiting ? GroundServices.Capture(origin,local.Values,replicas.Owns) : [];
+        // A single missed scan is not an authoritative empty stand. MSFS also
+        // returns no packet for a genuinely empty area, so bound this wait.
+        bool skip=replicas.Waiting || !complete && now-lastComplete<TimeSpan.FromSeconds(2);
         local.Clear(); scanComplete=false; scanAt=now; scan=++request;
         if (SimConnect_RequestDataOnSimObjectType(handle,scan,1,150,5)<0) throw new IOException("Ground scan failed");
-        if (inFlight) return null;
+        if (skip) return null;
         var flags=state.Services;
         if (now-systemAt<TimeSpan.FromSeconds(1.5)) flags|=systemFlags;
         if (now-cargoAt<TimeSpan.FromSeconds(1.5)) flags|=cargoFlags;
