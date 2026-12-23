@@ -4,6 +4,10 @@
     <MediaTemplate EmbedCab="yes" CompressionLevel="high" />
     <Property Id="ARPURLINFOABOUT" Value="https://wingman.rogiermaas.nl/" />
     <Property Id="ARPNOREPAIR" Value="1" />
+    <!-- The normal Finish page can carry this note without another prompt. -->
+    <SetProperty Id="WIXUI_EXITDIALOGOPTIONALTEXT" After="FindRelatedProducts" Sequence="ui"
+                 Condition="NOT Installed AND NOT WIX_UPGRADE_DETECTED"
+                 Value="Optional ground vehicles&#xD;&#xA;&#xD;&#xA;To see other pilots' GSX vehicles in MSFS, install GSX Pro (includes Couatl) with the FSDT Universal Installer. WingMan's ground map works without GSX." />
     <Icon Id="WingManIcon" SourceFile="assets\branding\WingMan.ico" />
     <Property Id="ARPPRODUCTICON" Value="WingManIcon" />
     <Property Id="WINGMAN_OS_BUILD">

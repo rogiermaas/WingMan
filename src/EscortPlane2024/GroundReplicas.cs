@@ -18,6 +18,7 @@ internal sealed class GroundReplicas(IGroundRenderer renderer)
     private readonly HashSet<string> unavailable = [];
     private Dictionary<(string,uint),GroundTarget> wanted = [];
     internal int Count => visible.Count;
+    internal int Unavailable => unavailable.Count;
     internal bool Owns(uint id) => visible.ContainsKey(id) || removing.Contains(id);
     internal bool Waiting => waiting.Count != 0;
 

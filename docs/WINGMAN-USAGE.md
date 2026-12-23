@@ -96,9 +96,21 @@ If you overtake the lead, **AHEAD HOLD** keeps your current ground track and red
 
 WingMan checks for updates every five minutes. With automatic updates enabled, a new release starts a 60-second countdown next to the new version number in the status bar. **Update now** starts immediately. **Skip for now** suppresses that release for this session. Click the version to check manually. Downloads leave the application running. After verification, the updater replaces the executable and restarts WingMan. Only a previously active WingMan lead can resume, with matching aircraft, connection and usable data. Restart information is consumed once and expires. A normal launch never starts following. Changing the pilot name stops guidance and reconnects. Preferences and favourites are stored in `HKCU\Software\WingMan`. Update files are staged in `%LOCALAPPDATA%\WingMan\updates`. WingMan checks for leftover update files on exit.
 
+## Nearby pilots and ground services
+
+The pilot list shows a small amber triangle when a pilot reports an older version of WingMan. Hover over the triangle for their version. An unmarked pilot may use a client or relay that does not report versions. WingMan sends its version once when joining a room so the relay can include it in that room's pilot list.
+
+On the ground, select a nearby WingMan pilot and click their ground status. The map works without GSX. Both pilots need sharing enabled, a compatible relay, normal simulator speed and a distance under 1.5 NM at up to 45 kt. You do not need to follow anyone. The relay shares service indicators, parking, jetway state and nearby vehicle types, model names, temporary IDs and relative positions.
+
+To see matching vehicles in MSFS, install GSX Pro separately via the [FSDT Universal Installer](https://www.fsdreamteam.com/products_gsxpro.html). It includes Couatl. Keep the GSX package linked to your simulator. **Read only** keeps the map and prevents WingMan from placing vehicles. WingMan never operates your jetway.
+
+Open **Traffic diagnostics** to check local GSX data and the vehicle package. The time in milliseconds measures how long it took to receive the first usable GSX data. This check also runs after restarting WingMan for an update. A package link cannot guarantee that every vehicle is available. These checks stay on your PC.
+
 ## Diagnostics and privacy
 
 **Messages** shows up to 150 recent messages from this session. Compact technical event logs are separate JSONL files under the application's logs directory or the local WingMan data directory. They can contain identifying information. They are never uploaded automatically. WebView2 stores its browser profile under the local WingMan data directory.
+
+At startup WingMan removes its own closed session logs after 14 days. It allows up to 30 days for logs without a normal end marker or with an error near the end. This leaves saved exports, open files and the Dev mode queue alone.
 
 ### Dev mode
 

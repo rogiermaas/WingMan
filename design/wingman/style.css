@@ -90,6 +90,10 @@ option{background:var(--panel);color:var(--ink)}
 .target-row svg{width:20px;height:20px}
 .target-row span{min-width:0}
 .target-row b,.target-row small{display:block;min-block-size:1lh;overflow:hidden;text-overflow:ellipsis;font-size:13px;font-weight:600}
+.target-row b.olderClient{display:flex;align-items:center;gap:5px}
+.olderClient>span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.olderClient>i{display:grid;place-items:center;flex:0 0 14px;align-self:stretch;color:var(--warn)}
+.target-row .olderClient svg{width:12px;height:12px;stroke:none}
 .target-row small{color:var(--sub);font-size:11px;font-weight:450}
 .target-row span:last-child{text-align:right}
 .target-row span:last-child b{font-size:12px}

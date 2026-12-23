@@ -90,7 +90,25 @@ function paintContact(row,s){
   }
   row.querySelector('svg').style.transform='rotate('+(Number(s.track)||0)+'deg)';
   const names=row.querySelectorAll('b'),labels=row.querySelectorAll('small');
-  names[0].textContent=(s.star?'★ ':'')+s.name;labels[0].textContent=s.model;
+  const label=(s.star?'★ ':'')+s.name;
+  labels[0].textContent=s.model;
+  const older=!!(s.wingMan&&s.olderVersion);
+  names[0].classList.toggle('olderClient',older);
+  if(older){
+    // Keep the hovered element across position updates so its tooltip can open.
+    const name=names[0].querySelector('span')||document.createElement('span');
+    const warning=names[0].querySelector('i')||document.createElement('i');
+    if(name.textContent!==label)name.textContent=label;
+    const hint=Languages.translate('This pilot has not updated yet and is using an older version of WingMan.')+' (v'+s.olderVersion+')';
+    if(warning.getAttribute('aria-label')!==hint){
+      warning.setAttribute('role','img');warning.setAttribute('aria-label',hint);
+      warning.title=hint;
+    }
+    if(!warning.parentNode){
+      warning.innerHTML='<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M7.1 2.2a1 1 0 0 1 1.8 0l6.1 11a1 1 0 0 1-.9 1.5H1.9a1 1 0 0 1-.9-1.5z" fill="currentColor"/><path d="M8 6v3.4M8 12v.1" stroke="var(--panel)" stroke-width="1.7" stroke-linecap="round"/></svg>';
+      names[0].replaceChildren(name,warning);
+    }
+  }else names[0].textContent=label;
   names[1].textContent=s.distance;labels[1].textContent=s.status;
   row.title=s.appOnly?s.name+' · Connected to WingMan. No live position available.':
     [s.name,s.model,s.status].filter(Boolean).join(' · ');

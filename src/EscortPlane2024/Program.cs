@@ -49,6 +49,8 @@ internal static class Program
                 return 0;
             }
             var screenshotIndex = Array.IndexOf(args, "--screenshot");
+            if (!DemoMode && Environment.GetEnvironmentVariable("WINGMAN_TEST_PROFILE")==null)
+                _ = Task.Run(() => SessionLogCleanup.Run(log.FilePath));
             if (!DemoMode)
             {
                 try

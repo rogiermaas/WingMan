@@ -14,6 +14,11 @@ internal static class NearbyAircraftTests
             inApp.Model == "" && inApp.Distance == "" && inApp.Position == null && inApp.Track == null &&
             Enumerable.Range(0, 3).All(inApp.VisibleWithMsfsFilter),
             "An online WingMan pilot is visible to an observer without MSFS, even before either has a position");
+        var current=new Version(1,1,18);
+        foreach (var version in new string?[]{null,"","1.1","1.1.18","1.1.18.0","1.1.19","1.1.100","2.0.0","1.0.1-test"})
+            check((members[0] with { ClientVersion=version }).OlderVersion(current)==null,"No old-client warning for unknown or current "+version);
+        check((members[0] with { ClientVersion="1.1.9" }).OlderVersion(current)=="1.1.9","Version comparison uses numeric components");
+        check((members[0] with { ClientVersion="1.1.17",Online=false }).OlderVersion(current)==null,"No old-client warning from offline information");
         check(!NearbyAircraft.Build([members[0] with { Online = false }], tracks, [], [], null, now, self, "", true, false).Any(),
             "Disconnected pilots do not appear online");
         tracks.Accept(lead, "Same pilot", t, now, now); tracks.Accept(self, "You", t, now, now);

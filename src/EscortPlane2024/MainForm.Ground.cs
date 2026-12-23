@@ -11,6 +11,48 @@ internal sealed partial class MainForm
     private GroundFrame? lastGround;
     private DateTimeOffset retryGround,nextGroundRefresh;
     private long lastGroundSequence;
+    private GsxInstallation? gsxInstallation;
+    private GsxMonitor.Reading gsxReading = new("checking");
+    private bool checkingGsx;
+    private bool? checkedWithSim;
+    private DateTimeOffset nextGsxCheck;
+
+    // Run after every launch (including update restarts) and again when MSFS
+    // connects. Only a nearby sharing pilot needs a continuous subscription.
+    private async Task CheckGsx(DateTimeOffset now, bool requested=false)
+    {
+        bool connected=sim.Connected && !reconnectingToSim;
+        if (checkingGsx || closing || Program.DemoMode ||
+            checkedWithSim==connected && (!requested || now<nextGsxCheck)) return;
+        checkingGsx=true;
+        checkedWithSim=connected;
+        nextGsxCheck=now.AddSeconds(10);
+        gsxReading=new("checking");
+        var token=runtimeCancellation.Token;
+        try
+        {
+            gsxInstallation=await Task.Run(GsxInstallation.Inspect,token);
+            if (token.IsCancellationRequested) return;
+            if (!connected) gsxReading=new("noSim");
+            else if (groundSimulator!=null) gsxReading=groundSimulator.GsxReading;
+            else if (!gsxInstallation.Running) gsxReading=new(gsxInstallation.Engine ? "stopped" : "notFound");
+            else gsxReading=await Task.Run(()=>GsxMonitor.Read(token),token);
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception ex)
+        {
+            gsxReading=new("incomplete");
+            log.Write("gsx_check_failed",new {error=ex.GetType().Name});
+        }
+        finally { checkingGsx=false; }
+    }
+
+    private object GsxDiagnostics()
+    {
+        var reading=sim.Connected && !reconnectingToSim ? groundSimulator?.GsxReading ?? gsxReading : new("noSim");
+        return new {reading.State, reading.Milliseconds, linked=gsxInstallation?.Linked, models=gsxInstallation?.Models,
+            rejected=groundSimulator?.Unavailable ?? 0};
+    }
 
     private bool OnApron(DateTimeOffset now) =>
         groundEnabled && !Program.DemoMode && sim.Connected && followable.Checked && (!relay.Connected || confirmedShare) &&
@@ -53,6 +95,7 @@ internal sealed partial class MainForm
 
     private void TickGround(DateTimeOffset now)
     {
+        if (checkedWithSim != (sim.Connected && !reconnectingToSim)) _=CheckGsx(now);
         // A missing discovery pulse is not evidence that the other aircraft took off.
         // Keep existing replicas stationary. Only a fresh pair may exchange new data.
         pilotDisplay.Prune(now,sim.Own?.Position);
@@ -99,6 +142,7 @@ internal sealed partial class MainForm
     private void ResetGround()
     {
         pilotDisplay.ClearScenes(); ResetGroundPublish();
+        if (groundSimulator!=null) gsxReading=groundSimulator.GsxReading;
         groundSimulator?.Dispose();
         groundSimulator=null;
     }

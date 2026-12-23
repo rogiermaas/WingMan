@@ -585,6 +585,25 @@ Disconnecting|Afkoppelen|Abdocken|Déconnexion
 Door index|Deurindex|Türindex|Indice de porte
 Ground data unavailable.|Geen actuele grondgegevens.|Keine aktuellen Bodendaten.|Données au sol indisponibles.
 Show vehicles in MSFS|Voertuigen tonen in MSFS|Fahrzeuge in MSFS zeigen|Afficher les véhicules dans MSFS
+Not detected|Niet gevonden|Nicht erkannt|Non détecté
+This pilot has not updated yet and is using an older version of WingMan.|Deze piloot heeft WingMan nog niet bijgewerkt en gebruikt een oudere versie.|Dieser Pilot hat WingMan noch nicht aktualisiert und nutzt eine ältere Version.|Ce pilote n’a pas encore mis à jour WingMan et utilise une version plus ancienne.
+Couatl stopped|Couatl staat uit|Couatl gestoppt|Couatl arrêté
+Waiting for GSX|Wachten op GSX|Warte auf GSX|En attente de GSX
+No reply|Geen antwoord|Keine Antwort|Aucune réponse
+No valid data|Geen geldige data|Ungültige Daten|Données invalides
+Update GSX Pro|Werk GSX Pro bij|GSX Pro aktualisieren|Mettre GSX Pro à jour
+Data received|Data ontvangen|Daten empfangen|Données reçues
+GSX vehicles|GSX-voertuigen|GSX-Fahrzeuge|Véhicules GSX
+In use|In gebruik|In Betrieb|En service
+Linked to MSFS|Gekoppeld aan MSFS|Mit MSFS verknüpft|Liés à MSFS
+Link not found|Koppeling ontbreekt|Verknüpfung fehlt|Lien introuvable
+Map only|Alleen op de kaart|Nur auf der Karte|Carte uniquement
+MSFS could not show some models. Check GSX Pro in the FSDT Installer.|MSFS kon sommige modellen niet tonen. Controleer GSX Pro in de FSDT Installer.|MSFS konnte einige Modelle nicht anzeigen. Prüfe GSX Pro im FSDT Installer.|MSFS n’a pas pu afficher certains modèles. Vérifiez GSX Pro dans FSDT Installer.
+For 3D vehicles, install GSX Pro with the FSDT Installer. The map works without it.|Installeer GSX Pro via de FSDT Installer voor 3D-voertuigen. De kaart werkt ook zonder GSX.|Installiere GSX Pro für 3D-Fahrzeuge über den FSDT Installer. Die Karte funktioniert auch ohne GSX.|Pour voir les véhicules en 3D, installez GSX Pro via FSDT Installer. La carte fonctionne sans GSX.
+Check the GSX Pro link to MSFS in the FSDT Installer.|Controleer in de FSDT Installer of GSX Pro aan MSFS is gekoppeld.|Prüfe im FSDT Installer die Verknüpfung von GSX Pro mit MSFS.|Vérifiez le lien entre GSX Pro et MSFS dans FSDT Installer.
+Check Remote control server in GSX settings.|Controleer ‘Remote control server’ in de GSX-instellingen.|Prüfe „Remote control server“ in den GSX-Einstellungen.|Vérifiez « Remote control server » dans les paramètres de GSX.
+Start Couatl for MSFS or check the FSDT Installer.|Start Couatl voor MSFS of controleer de FSDT Installer.|Starte Couatl für MSFS oder prüfe den FSDT Installer.|Lancez Couatl pour MSFS ou vérifiez FSDT Installer.
+Check for GSX Pro updates in the FSDT Installer.|Controleer de FSDT Installer op updates voor GSX Pro.|Suche im FSDT Installer nach Updates für GSX Pro.|Vérifiez les mises à jour de GSX Pro dans FSDT Installer.
 Read only is on. Vehicles appear in WingMan only.|Alleen lezen staat aan. Je ziet voertuigen alleen in WingMan.|Nur Lesen ist aktiv. Fahrzeuge erscheinen nur in WingMan.|Lecture seule active. Les véhicules sont visibles uniquement dans WingMan.
 Visible in MSFS nearby|In de buurt in MSFS|In MSFS in der Nähe|À proximité dans MSFS
 North up. Aircraft and jetways are schematic. Missing models appear here only.|Noord boven. Toestel en slurven zijn schematisch. Ontbrekende modellen zie je alleen hier.|Norden oben. Flugzeug und Brücken sind schematisch. Fehlende Modelle erscheinen nur hier.|Nord en haut. Avion et passerelles schématiques. Les modèles absents ne sont visibles qu’ici.

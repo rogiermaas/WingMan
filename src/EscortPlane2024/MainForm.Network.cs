@@ -369,6 +369,8 @@ internal sealed partial class MainForm
         {
             SaveNetworkSettings(); var server = RelayClient.ServerUri(networkOptions.Server);
             var update = await ApplicationUpdates.CheckAsync(server);
+            if (update!=null && Version.TryParse(update.Manifest.Version,out var published) && published>currentWingMan)
+                currentWingMan=published;
             SetText(updateStatus, update == null ? $"No updates found. WingMan {ApplicationUpdates.Version} is up to date." : $"Version {update.Manifest.Version} is available.");
             ShowUpdateIndicator(update == null ? "" : $"Update {update.Manifest.Version}",
                 $"{updateStatus.Text} Checked at {DateTime.Now:t}.");
@@ -383,6 +385,7 @@ internal sealed partial class MainForm
         finally { updateBusy = false; }
     }
     private VerifiedRelease? offer;
+    private Version currentWingMan = new(ApplicationUpdates.Version);
     private DateTimeOffset? installAt;
     private string? skippedVersion;
     private void InstallOffered()

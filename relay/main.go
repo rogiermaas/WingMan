@@ -73,34 +73,36 @@ func (t telemetry) valid() bool {
 }
 
 type message struct {
-	Withdraw     bool         `json:"withdraw,omitempty"`
-	GroundSync   bool         `json:"groundSync,omitempty"`
-	Ground       *groundFrame `json:"ground,omitempty"`
-	Type         string       `json:"type"`
-	Protocol     int          `json:"protocol"`
-	Create       bool         `json:"create"`
-	PublicRoom   bool         `json:"publicRoom"`
-	Room         string       `json:"room"`
-	ID           string       `json:"id"`
-	Token        string       `json:"token"`
-	Name         string       `json:"name"`
-	Share        bool         `json:"share"`
-	Lead         string       `json:"lead"`
-	Telemetry    *telemetry   `json:"telemetry"`
-	SameAircraft bool         `json:"sameAircraft,omitempty"`
-	Echo         int64        `json:"echo"`
+	ClientVersion string       `json:"clientVersion,omitempty"`
+	Withdraw      bool         `json:"withdraw,omitempty"`
+	GroundSync    bool         `json:"groundSync,omitempty"`
+	Ground        *groundFrame `json:"ground,omitempty"`
+	Type          string       `json:"type"`
+	Protocol      int          `json:"protocol"`
+	Create        bool         `json:"create"`
+	PublicRoom    bool         `json:"publicRoom"`
+	Room          string       `json:"room"`
+	ID            string       `json:"id"`
+	Token         string       `json:"token"`
+	Name          string       `json:"name"`
+	Share         bool         `json:"share"`
+	Lead          string       `json:"lead"`
+	Telemetry     *telemetry   `json:"telemetry"`
+	SameAircraft  bool         `json:"sameAircraft,omitempty"`
+	Echo          int64        `json:"echo"`
 }
 type member struct {
-	GroundSync bool   `json:"groundSync,omitempty"`
-	PilotID    string `json:"pilotId"`
-	ID         string `json:"id"`
-	Name       string `json:"name"`
-	Share      bool   `json:"share"`
-	Lead       string `json:"lead"`
-	Online     bool   `json:"online"`
-	secret     [32]byte
-	peer       *peer
-	leftAt     time.Time
+	ClientVersion string `json:"clientVersion,omitempty"`
+	GroundSync    bool   `json:"groundSync,omitempty"`
+	PilotID       string `json:"pilotId"`
+	ID            string `json:"id"`
+	Name          string `json:"name"`
+	Share         bool   `json:"share"`
+	Lead          string `json:"lead"`
+	Online        bool   `json:"online"`
+	secret        [32]byte
+	peer          *peer
+	leftAt        time.Time
 }
 type room struct {
 	members map[string]*member
@@ -266,6 +268,13 @@ func (h *hub) join(p *peer, m message) error {
 	}
 	p.clockOffset = now.UnixMilli() - m.Echo
 	v.Name = m.Name
+	// Optional since protocol 1. Older clients omit it, including on rejoin.
+	v.ClientVersion = ""
+	if reportVersion.MatchString(m.ClientVersion) {
+		if _, err := parseVersion(m.ClientVersion); err == nil {
+			v.ClientVersion = m.ClientVersion
+		}
+	}
 	v.GroundSync = h.groundSync && m.GroundSync && (len(h.groundPilots) == 0 || h.groundPilots[strings.ToLower(strings.TrimSpace(m.Name))])
 	v.Share = m.Share
 	v.Online = true

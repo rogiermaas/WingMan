@@ -21,6 +21,8 @@ internal sealed class GroundSimulator : IGroundRenderer, IDisposable
     private uint scan;
     private bool scanComplete;
     internal int Drawn => replicas.Count;
+    internal int Unavailable => replicas.Unavailable;
+    internal GsxMonitor.Reading GsxReading => gsx.Last;
 
     internal GroundSimulator()
     {

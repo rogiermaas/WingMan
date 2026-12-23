@@ -8,7 +8,18 @@ namespace EscortPlane2024;
 
 internal sealed record RelayOptions(string Server = "https://wingman.rogiermaas.nl/", string Room = "", string Name = "", string Id = "", string Token = "",
     bool Share = true, bool Reconnect = false, string Lead = "", bool AutomaticUpdates = true);
-internal sealed record RelayMember(string Id, string Name, bool Share, string Lead, bool Online, string? PilotId = null, bool GroundSync = false);
+internal sealed record RelayMember(string Id, string Name, bool Share, string Lead, bool Online, string? PilotId = null,
+    bool GroundSync = false, string? ClientVersion = null)
+{
+    internal string? OlderVersion(Version current)
+    {
+        if (!Online || ClientVersion is not {Length: >=5 and <=23} s ||
+            !Version.TryParse(s,out var v) || v.Build<0 || v.ToString()!=s) return null;
+        // A missing fourth component denotes zero on the relay as well.
+        return (v.Major,v.Minor,v.Build,Math.Max(0,v.Revision)).CompareTo(
+            (current.Major,current.Minor,current.Build,Math.Max(0,current.Revision)))<0 ? s : null;
+    }
+}
 internal sealed record RelayTelemetry(long Sequence, long SampleTimeMs, double SampleAgeMs, double Latitude, double Longitude,
     double AltitudeFeet, double GroundSpeedKnots, double GroundTrackDegrees, double HeadingDegrees, double VerticalSpeedFpm,
     string Model, bool Paused, bool OnGround, double SimRate,
@@ -85,6 +96,7 @@ internal sealed class RelayClient : IDisposable
                 {
                     type = "join",
                     protocol = 1,
+                    clientVersion = ApplicationUpdates.Version,
                     groundSync = true,
                     create,
                     publicRoom = !create && Room == "PUBLIC",

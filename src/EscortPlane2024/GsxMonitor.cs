@@ -78,38 +78,122 @@ internal sealed class GsxMonitor : IDisposable
         return state with {Services=flags};
     }
 
+    internal sealed record Reading(string State, int? Milliseconds = null);
+    private volatile Reading last = new("checking");
+    internal Reading Last => last;
+
+    internal static int Port(IEnumerable<string> lines)
+    {
+        bool gsx=false;
+        foreach (var raw in lines)
+        {
+            string line=raw.Split(';','#')[0].Trim();
+            if (line.StartsWith('[')) { gsx=line.Equals("[gsx]",StringComparison.OrdinalIgnoreCase); continue; }
+            int i=line.IndexOf('=');
+            if (gsx && i>0 &&
+                line[..i].Trim().Equals("remote_server_port", StringComparison.OrdinalIgnoreCase) &&
+                ushort.TryParse(line[(i+1)..].Trim(),out ushort port) && port!=0) return port;
+        }
+        return 8744;
+    }
+
+    private static int DiscoverPort()
+    {
+        try
+        {
+            var file=new FileInfo(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
+                "Virtuali","CouatlAddons.ini"));
+            if (file.Exists && file.Length<=1024*1024) return Port(File.ReadLines(file.FullName));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException) { }
+        return 8744;
+    }
+
+    internal static bool Compatible(JsonElement root) =>
+        root.ValueKind==JsonValueKind.Object &&
+        root.TryGetProperty("type",out var type) && type.GetString()=="hello" &&
+        root.TryGetProperty("engine",out var engine) && engine.GetString()=="couatl" &&
+        root.TryGetProperty("sim",out var sim) && sim.GetString()=="MSFS" &&
+        root.TryGetProperty("protocol",out var protocol) && protocol.TryGetInt32(out int version) && version==1 &&
+        root.TryGetProperty("gsxRunning",out var running) && running.ValueKind is JsonValueKind.True or JsonValueKind.False &&
+        root.TryGetProperty("capabilities",out var caps) && caps.ValueKind==JsonValueKind.Array &&
+        caps.EnumerateArray().Any(k=>k.GetString()=="state");
+
+    private static async Task<JsonDocument> Receive(ClientWebSocket ws, byte[] buffer, CancellationToken token)
+    {
+        int length=0;
+        ValueWebSocketReceiveResult result;
+        do
+        {
+            if (length==buffer.Length) throw new InvalidDataException();
+            result=await ws.ReceiveAsync(buffer.AsMemory(length),token);
+            if (result.MessageType!=WebSocketMessageType.Text) throw new IOException();
+            length+=result.Count;
+        } while (!result.EndOfMessage);
+        return JsonDocument.Parse(buffer.AsMemory(0,length));
+    }
+
+    // One short local check after startup. On the apron reuse the same protocol
+    // and stay subscribed. Never forward a diagnostic, a port or the raw snapshot.
+    internal static async Task<Reading> Read(CancellationToken token, GsxMonitor? monitor=null, int? testPort=null)
+    {
+        bool connected=false;
+        try
+        {
+            using var timeout=CancellationTokenSource.CreateLinkedTokenSource(token);
+            timeout.CancelAfter(TimeSpan.FromSeconds(5));
+            using var ws=new ClientWebSocket();
+            ws.Options.Proxy=null;
+            ws.Options.KeepAliveInterval=TimeSpan.FromSeconds(5);
+            ws.Options.KeepAliveTimeout=TimeSpan.FromSeconds(5);
+            int port=testPort??DiscoverPort();
+            var timer=System.Diagnostics.Stopwatch.StartNew();
+            await ws.ConnectAsync(new Uri($"ws://127.0.0.1:{port}/"),timeout.Token);
+            connected=true;
+            var buffer=new byte[2*1024*1024];
+            using (var hello=await Receive(ws,buffer,timeout.Token))
+            {
+                if (!Compatible(hello.RootElement)) return new("incompatible");
+                if (!hello.RootElement.GetProperty("gsxRunning").GetBoolean()) return new("idle");
+            }
+            await ws.SendAsync("""{"type":"subscribe","channels":["state"]}"""u8.ToArray(),WebSocketMessageType.Text,true,timeout.Token);
+            bool ready=false;
+            while (true)
+            {
+                using var doc=await Receive(ws,buffer,ready ? token : timeout.Token);
+                var root=doc.RootElement;
+                var kind=root.GetProperty("type").GetString();
+                if (kind=="event" && root.TryGetProperty("gsxRunning",out var up) && up.ValueKind==JsonValueKind.False)
+                    return new("idle");
+                if (kind=="result" && root.TryGetProperty("ok",out var ok) && ok.ValueKind==JsonValueKind.False)
+                    return new("incompatible");
+                if (!ready && kind!="snapshot") continue;
+                if (kind=="snapshot" && (!root.TryGetProperty("services",out var services) ||
+                    services.ValueKind!=JsonValueKind.Array)) return new("incompatible");
+                var status=Parse(root,monitor?.latest??new("",0));
+                if (!ready)
+                {
+                    var reading=new Reading("ready",(int)timer.ElapsedMilliseconds);
+                    if (monitor==null) return reading;
+                    monitor.last=reading;
+                    ready=true;
+                    timeout.CancelAfter(Timeout.Infinite);
+                }
+                monitor!.latest=status;
+            }
+        }
+        catch (Exception ex) when (ex is WebSocketException or IOException or InvalidOperationException or
+            InvalidDataException or OperationCanceledException or JsonException or KeyNotFoundException or FormatException)
+        { return new(connected ? "incomplete" : "unreachable"); }
+    }
+
     private async Task Monitor(CancellationToken token)
     {
-        var buffer = new byte[2*1024*1024];
         while (!token.IsCancellationRequested)
         {
-            try
-            {
-                using var ws=new ClientWebSocket();
-                ws.Options.Proxy=null;
-                ws.Options.KeepAliveInterval=TimeSpan.FromSeconds(5);
-                ws.Options.KeepAliveTimeout=TimeSpan.FromSeconds(5);
-                await ws.ConnectAsync(new Uri("ws://127.0.0.1:8744/"),token);
-                await ws.SendAsync("""{"type":"subscribe","channels":["state"]}"""u8.ToArray(),WebSocketMessageType.Text,true,token);
-                while (!token.IsCancellationRequested)
-                {
-                    int length=0;
-                    ValueWebSocketReceiveResult result;
-                    do
-                    {
-                        if (length==buffer.Length) throw new InvalidDataException();
-                        result=await ws.ReceiveAsync(buffer.AsMemory(length),token);
-                        if (result.MessageType!=WebSocketMessageType.Text) throw new InvalidDataException();
-                        length+=result.Count;
-                    } while (!result.EndOfMessage);
-                    using var doc=JsonDocument.Parse(buffer.AsMemory(0,length));
-                    latest=Parse(doc.RootElement,latest);
-                }
-            }
-            catch (Exception ex) when (ex is WebSocketException or IOException or InvalidOperationException or
-                InvalidDataException or OperationCanceledException or JsonException or KeyNotFoundException) { }
-            finally { latest=new("",0); }
-            try { await Task.Delay(TimeSpan.FromSeconds(15),token); }
+            last=await Read(token,this);
+            latest=new("",0);
+            try { await Task.Delay(TimeSpan.FromSeconds(last.State=="idle" ? 3 : 15),token); }
             catch(OperationCanceledException) { break; }
         }
     }

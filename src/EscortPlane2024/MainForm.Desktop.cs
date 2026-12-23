@@ -404,6 +404,7 @@ internal sealed partial class MainForm
         if (Program.DemoMode && action is not ("select" or "settings" or "filter")) return;
         switch (action)
         {
+            case "checkGsx": _=CheckGsx(DateTimeOffset.UtcNow,true); break;
             case "groundVisuals":
                 groundVisuals = value.GetBoolean();
                 UserPreferences.Put("GroundVisuals",groundVisuals ? "1" : "0");
@@ -626,6 +627,7 @@ internal sealed partial class MainForm
         {
             pmdgSetup = Busy ? null : pmdgSetup,
             groundSync = LocalGround(now), groundVisuals, drawnGround = groundSimulator?.Drawn ?? 0,
+            gsx = GsxDiagnostics(),
             missing737Panel = phase == "pending" && sim.Connected && !reconnectingToSim && follower.Missing737Panel(now),
             holding = follower.Active && follower.Preview == null,
             remembered = follower.Active && follower.UsingRememberedData,
@@ -724,11 +726,13 @@ internal sealed partial class MainForm
                 .Select(m => new { m.Name, range = followerRanges.TryGetValue(m.Id, out var fix) && (now - fix.Time).TotalSeconds < 3 ? fix.Distance : (double?)null }),
             rows = nearbyRows.Values.Select(r =>
             {
-                var id = r.RelayId == null ? null : (members.GetValueOrDefault(r.RelayId) ?? pilotDisplay.Last(r.RelayId)?.Pilot)?.PilotId;
+                var member = r.RelayId == null ? null : members.GetValueOrDefault(r.RelayId);
+                var id = member?.PilotId ?? (r.RelayId == null ? null : pilotDisplay.Last(r.RelayId)?.Pilot.PilotId);
                 var point=r.Position ?? r.LastPosition;
                 return new
                 {
                     r.Key,
+                    olderVersion = member?.OlderVersion(currentWingMan),
                     ground = GroundDisplay(r.RelayId,now),
                     r.Cached,
                     r.Name,

@@ -63,7 +63,7 @@ internal static class PmdgOptions
     private static bool FileError(Exception ex) =>
         ex is IOException or UnauthorizedAccessException or InvalidDataException or ArgumentException or NotSupportedException;
 
-    private static string? PackagesPath(string profile)
+    internal static string? PackagesPath(string profile)
     {
         const string key = "InstalledPackagesPath ";
         try

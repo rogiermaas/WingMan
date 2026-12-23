@@ -52,6 +52,32 @@ func testSample(seq int64) *telemetry {
 	return &telemetry{Sequence: seq, SampleTimeMs: time.Now().UnixMilli(), Latitude: 52, Longitude: 5, AltitudeFeet: 10000, GroundSpeedKnots: 250, GroundTrackDegrees: 90, HeadingDegrees: 95, Model: "787", SimRate: 1}
 }
 
+func TestOptionalClientVersionOnRoster(t *testing.T) {
+	h := newHub(t.TempDir())
+	for i, version := range []string{"1.1.17", "1.1.18.0", "", "1.2", "1.1.99999", "1.1.18-test", "+1.2.3"} {
+		p := &peer{send: make(chan any, 4), done: make(chan struct{})}
+		m := message{Type: "join", PublicRoom: true, Protocol: protocol, ID: fmt.Sprintf("%032x", 1),
+			Token: strings.Repeat("x", 32), Name: "Pilot", Echo: time.Now().UnixMilli(), ClientVersion: version}
+		if err := h.join(p, m); err != nil {
+			t.Fatal(err)
+		}
+		<-p.send
+		data, err := json.Marshal(<-p.send)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var roster struct{ Members []map[string]any }
+		if json.Unmarshal(data, &roster) != nil || len(roster.Members) != 1 {
+			t.Fatal("missing pilot")
+		}
+		got, ok := roster.Members[0]["clientVersion"]
+		if (i < 2 && got != version) || (i >= 2 && ok) {
+			t.Fatalf("sent %q got %v", version, got)
+		}
+		h.leave(p)
+	}
+}
+
 func TestFollowerRangeUsesObserverPositionWithoutBroadcastingIt(t *testing.T) {
 	h := newHub(t.TempDir())
 	lead := &peer{id: "lead", room: "PUBLIC", send: make(chan any, 4)}

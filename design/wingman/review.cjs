@@ -137,6 +137,50 @@ async function main() {
             assert.equal(await evaluate('document.documentElement.lang'),code);
             assert.equal(await evaluate("$('follow').textContent.trim()"),label);
             assert.equal(await evaluate("localStorage.getItem('WingMan.preview.language')"),code);
+            const versionMark=await evaluate(`(()=>{
+              const row=document.querySelector('.target-row'),copy=row.cloneNode(true);
+              row.after(copy);
+              try {
+                const s={name:'A very long pilot name that would normally overflow',star:true,appOnly:true,
+                  wingMan:true,olderVersion:'1.1.9',distance:'',model:'',status:'WingMan'};
+                paintContact(copy,s);
+                const warning=copy.querySelector('.olderClient i'),name=copy.querySelector('.olderClient');
+                const visible=warning.querySelector('svg').getBoundingClientRect().width===12&&warning.getBoundingClientRect().right<=name.getBoundingClientRect().right+1;
+                const hint=warning.getAttribute('aria-label');
+                paintContact(copy,{...s,distance:'1.0 NM'});
+                if(warning.title!==hint||copy.querySelector('.olderClient i')!==warning)throw Error('Missing or unstable version tooltip');
+                paintContact(copy,{...s,olderVersion:null});
+                const cleared=!copy.querySelector('.olderClient')&&!name.title;
+                paintContact(copy,{...s,wingMan:false});
+                return [visible,hint,cleared,!copy.querySelector('.olderClient')];
+              } finally {copy.remove()}
+            })()`);
+            assert.deepEqual(versionMark,[true,await evaluate("Languages.translate('This pilot has not updated yet and is using an older version of WingMan.')+' (v1.1.9)'"),true,true]);
+            if(code==='nl'){
+                await run("paintContact(document.querySelector('.target-row'),{name:'Pilot 2',star:true,wingMan:true,olderVersion:'1.1.16',track:32,model:'Fenix A321',distance:'1.2 NM',status:'WingMan'})");
+                await capture('older-client-nl',920,890);
+                await run("drawList()");
+            }
+            await run(`(()=>{
+              const previous=live;
+              try {
+                live={rows:[],samples:0,routeLength:0,drawnGround:0,gsx:{state:'noSim',models:false,linked:false}};
+                GroundView.showChecks();
+              } finally { live=previous; }
+            })()`);
+            assert.ok(await evaluate("$('gsxAdvice').textContent.includes('GSX Pro')"));
+            assert.equal(await evaluate("$('gsxAdvice').textContent.includes('For 3D vehicles')"),code==='en');
+            await capture('gsx-'+code,870,650);
+            assert.ok(await evaluate("$('dialog').scrollHeight<=$('dialog').clientHeight+1 && !$('gsxAdvice').hidden"));
+            await run(`(()=>{
+              const previous=live;
+              try {
+                live={drawnGround:2,gsx:{state:'ready',milliseconds:123,linked:true,models:true}};
+                GroundView.diagnostics();
+              } finally { live=previous; }
+            })()`);
+            assert.ok(await evaluate("$('gsxStatus').innerText.includes('123 ms') && $('gsxAdvice').hidden"));
+            await click('close');
             await run("window.replies=[];window.pm=(id,running,ask=true,failed=[])=>showPmdgSetup({id,ask,running,models:['737-800 · MSFS 2024 (Steam)'],failed},(a,v)=>window.replies.push([a,v]))");
             await run("pm('"+code+"1',true)");
             const restart=await evaluate("Languages.translate('Finish your flight, then restart MSFS to use the new setting.')");

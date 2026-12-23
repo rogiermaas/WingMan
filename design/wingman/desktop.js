@@ -11,6 +11,36 @@ const GroundView=(()=>{
   const colors={'Baggage carts':'#e9ad45','Stairs':'#57bfff','Loaders':'#b89aff','Buses':'#62d4bb',
     'Power units':'#f28866','Fuel trucks':'#e08ab2','Catering trucks':'#3cb9c9','Tugs':'#8ca2bc','Service vehicles':'#acc979'};
   const tr=k=>Languages.translate(k);
+  const checks={checking:'Checking…',noSim:'Waiting for MSFS',notFound:'Not detected',stopped:'Couatl stopped',
+    idle:'Waiting for GSX',unreachable:'No reply',incomplete:'No valid data',incompatible:'Update GSX Pro',ready:'Data received'};
+  function advice(d){
+    if(d.rejected)return 'MSFS could not show some models. Check GSX Pro in the FSDT Installer.';
+    if(d.models===false)return 'For 3D vehicles, install GSX Pro with the FSDT Installer. The map works without it.';
+    if(d.linked===false)return 'Check the GSX Pro link to MSFS in the FSDT Installer.';
+    if(d.state==='unreachable')return 'Check Remote control server in GSX settings.';
+    if(d.state==='stopped')return 'Start Couatl for MSFS or check the FSDT Installer.';
+    if(d.state==='incomplete'||d.state==='incompatible')return 'Check for GSX Pro updates in the FSDT Installer.';
+    return '';
+  }
+  function diagnostics(){
+    const box=$('gsxStatus'),d=live?.gsx;
+    if(!box||!d||!$('dialog').open)return;
+    const status=tr(checks[d.state]||checks.checking)+(d.state==='ready'?' · '+d.milliseconds+' ms':'');
+    const linked=live.drawnGround>0?'In use':d.linked?'Linked to MSFS':d.models?'Link not found':d.models===false?'Not detected':'Checking…';
+    const hint=advice(d);
+    for(const [id,value] of [['gsxStatus',status],['modelStatus',tr(linked)],['gsxAdvice',tr(hint)]])
+      if($(id).textContent!==value)text(id,value);
+    $('gsxAdvice').hidden=!hint;
+  }
+  function showChecks(){
+    show('Traffic diagnostics',pair('Visible aircraft',live.rows.length)+
+      pair('Relay',safe($('relay').querySelector('span').textContent||'—'))+pair('Active history',sampleCount(live.samples))+pair('Recorded track',live.routeLength.toFixed(2)+' NM')+
+      '<p>WingMan looks for nearby planes automatically. It needs a position to follow one.</p>'+
+      pair('Couatl · GSX','<span id="gsxStatus" data-verbatim>…</span>')+
+      pair('GSX vehicles','<span id="modelStatus" data-verbatim>…</span>')+'<small id="gsxAdvice" data-verbatim></small>');
+    diagnostics();
+    if(isNative)send('checkGsx');
+  }
   function describe(g){
     const moving=g.speed>=1.5;
     const place=g.flags&128?'Pushback':moving?'Taxiing':g.flags&65536?'At gate':g.flags&32768?'Parked':'Stopped';
@@ -76,9 +106,12 @@ const GroundView=(()=>{
     $('ramp').innerHTML=diagram(s);
     $('ramp3d').checked=live.groundVisuals&&!live.options.observeOnly;
     $('ramp3d').disabled=live.options.observeOnly;
-    text('rampHelp',live.options.observeOnly?'Read only is on. Vehicles appear in WingMan only.':'Visible in MSFS nearby · '+live.drawnGround);
+    const hint=live.gsx&&(live.gsx.rejected||live.gsx.linked===false)&&!live.drawnGround?advice(live.gsx):'';
+    text('rampHelp',live.options.observeOnly?'Read only is on. Vehicles appear in WingMan only.':
+      !live.groundVisuals?'Map only':hint||'Visible in MSFS nearby · '+live.drawnGround);
   }
   function render(){
+    diagnostics();
     if(live?.target?.cached){
       text('target-detail',tr(live.target.lastDistance?'Last known':'Waiting for data'));
       text('distance',live.target.lastDistance||'—');text('miniRange',live.target.lastDistance||'—');
@@ -98,7 +131,7 @@ const GroundView=(()=>{
     for(const id of ['times','trend','etaDetail'])$(id).title='Ground services';
     text('miniEta',tr(g.held?'Last known':activities[0]||place));
   }
-  return {row,render,open,describe,diagram};
+  return {row,render,open,describe,diagram,showChecks,diagnostics};
 })();
 const explain={
   'Not lined up yet':'At your current speed and direction you would pass beside the square. ETA returns when you line up.',
@@ -275,7 +308,7 @@ function saveOptions(){
   send('settings',options);
 }
 function nativeList(){
-  const stamp=JSON.stringify([live.selectedKey,mode,byName,live.rows]);
+  const stamp=JSON.stringify([live.selectedKey,mode,byName,document.documentElement.lang,live.rows]);
   if(previousList===stamp)return;
   previousList=stamp;
   const list=live.rows.slice().sort((a,b)=>Number(!!b.star)-Number(!!a.star)||
@@ -508,9 +541,7 @@ function startDesktop(){
     '<p>When following starts, WingMan can turn on the autopilot, arm the autothrottle and select vertical speed. Check all three. You may still need to select speed mode.</p>'));
     renderPilotGuide(live);
   };
-  $('diagnostics').onclick=()=>show('Traffic diagnostics',pair('Visible aircraft',live.rows.length)+
-    pair('Relay',safe($('relay').querySelector('span').textContent||'—'))+pair('Active history',sampleCount(live.samples))+pair('Recorded track',live.routeLength.toFixed(2)+' NM')+
-    '<p>WingMan looks for nearby planes automatically. It needs a position to follow one.</p>');
+  $('diagnostics').onclick=GroundView.showChecks;
   $('redline').onclick=()=>show('Airspeed limits',pair('Active limit',safe(live.source)+' · '+fmt(live.cap)+' kt')+
     '<p>With Manual maximum off, IAS and Mach show the limits from MSFS. As you climb, the Mach limit can lower the maximum IAS. A dash means no reading.</p>'+
     '<p>WingMan stays 3 kt below the IAS limit and 0.01 below the Mach limit. The lower speed applies. The heading above shows the active limit.</p>'+
