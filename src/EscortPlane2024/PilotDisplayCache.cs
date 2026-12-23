@@ -62,6 +62,12 @@ internal sealed class PilotDisplayCache
 
     internal bool Store(GroundScene scene)
     {
+        if (scene.Frame.Basis!=0)
+        {
+            if (Scene(scene.Pilot) is not {} prior || scene.At-prior.At>TimeSpan.FromSeconds(3) ||
+                scene.Frame.Expand(prior.Full) is not {} full) return false;
+            scene=scene with {Frame=full,Full=prior.Full};
+        }
         if (Last(scene.Pilot) is not {} fix || !fix.Pilot.GroundSync ||
             !GroundServices.Eligible(fix.Data,fix.At,scene.At) || !scene.Frame.Valid ||
             scene.Origin.DistanceNm(fix.Point)*1852>75 || Scene(scene.Pilot)?.At>=scene.At) return false;
@@ -76,7 +82,10 @@ internal sealed class PilotDisplayCache
         foreach (var (id,fix) in fixes.ToArray())
             if (now-fix.At>=Lifetime) { fixes.Remove(id); scenes.Remove(id); }
         foreach (var (id,scene) in scenes.ToArray())
-            if (now-scene.At>=Lifetime || own!=null && (own.DistanceNm(scene.Origin)>GroundServices.RangeNm ||
-                own.DistanceNm(fixes[id].Point)>GroundServices.RangeNm)) scenes.Remove(id);
+        {
+            double range=fixes[id].Pilot.GroundDeltas ? GroundServices.RangeNm : GroundServices.LegacyRangeNm;
+            if (now-scene.At>=Lifetime || own!=null && (own.DistanceNm(scene.Origin)>range ||
+                own.DistanceNm(fixes[id].Point)>range)) scenes.Remove(id);
+        }
     }
 }

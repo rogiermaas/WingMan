@@ -206,3 +206,116 @@ func TestGroundWebsocket(t *testing.T) {
 		t.Fatal("missing gate")
 	}
 }
+
+func TestGroundCompactRange(t *testing.T) {
+	h := newHub(t.TempDir())
+	h.groundSync = true
+	r := &room{members: map[string]*member{}}
+	h.rooms["PUBLIC"] = r
+	now := time.Now()
+	add := func(id string, miles float64, compact bool) *peer {
+		pos := testSample(7)
+		pos.OnGround = true
+		pos.GroundSpeedKnots = 12
+		pos.Latitude += miles / 60
+		p := &peer{id: id, room: "PUBLIC", position: pos, groundPosition: now, send: make(chan any, 8)}
+		r.members[id] = &member{ID: id, Online: true, Share: true, GroundSync: true, GroundDeltas: compact, peer: p}
+		return p
+	}
+	a := add("a", 0, true)
+	b := add("b", 3.9, true)
+	old := add("old", .4, false)
+	far := add("far", 4.1, true)
+	oldfar := add("oldfar", 2, false)
+	g := groundFrame{Items: []groundObject{}, Jets: []groundJet{}, Airport: "OMDB", Sequence: 7}
+	h.ground(a, &g, now)
+	if len(b.send) != 1 || len(old.send) != 1 || len(far.send) != 0 || len(oldfar.send) != 0 {
+		t.Fatal("incorrect discovery rings")
+	}
+	a.position.Sequence = 10
+	d := g
+	d.Sequence = 10
+	d.Basis = 7
+	d.Moves = []int{1, 1, -1, 359}
+	h.ground(a, &d, now.Add(time.Second))
+	if len(b.send) != 2 || len(old.send) != 1 || len(far.send) != 0 || len(oldfar.send) != 0 {
+		t.Fatal("delta sent outside negotiated ground range")
+	}
+	for _, bad := range [][]int{{-1, 0, 0, 1}, {44, 0, 0, 1}, {1, 0, 0, 360}, {1, 0, 0}, {1, 0, 0, 0, 1, 0, 0, 0}, {0, 1499, 1499, 90}} {
+		d.Moves = bad
+		if d.valid() {
+			t.Fatal("invalid delta accepted", bad)
+		}
+	}
+	d.Moves = nil
+	d.Airport = "OMDB1"
+	if d.valid() {
+		t.Fatal("invalid airport accepted")
+	}
+	d.Airport = "OMDB"
+	d.Basis = d.Sequence
+	if d.valid() {
+		t.Fatal("cyclic delta accepted")
+	}
+}
+
+func TestGroundNegotiationAndRecovery(t *testing.T) {
+	h := newHub(t.TempDir())
+	h.groundSync = true
+	server := httptest.NewServer(h.routes())
+	defer server.Close()
+	dial := func(id int, dist float64) *websocket.Conn {
+		c, _, err := websocket.DefaultDialer.Dial("ws"+strings.TrimPrefix(server.URL, "http")+"/v1/session", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { c.Close() })
+		err = c.WriteJSON(message{Type: "join", Protocol: 1, PublicRoom: true, ID: fmt.Sprintf("%032x", id),
+			Token: strings.Repeat("x", 32), Name: fmt.Sprintf("Ground%d", id), Share: true, GroundSync: true,
+			GroundDeltas: true, ClientVersion: "1.1.18", Echo: time.Now().UnixMilli()})
+		if err != nil || readType(t, c, "welcome")["groundDeltas"] != true {
+			t.Fatal("Ground negotiation")
+		}
+		pos := testSample(1)
+		pos.Latitude += dist / 60
+		pos.OnGround = true
+		pos.GroundSpeedKnots = 8
+		c.WriteJSON(message{Type: "telemetry", Telemetry: pos})
+		c.WriteJSON(message{Type: "ping"})
+		readType(t, c, "pong")
+		return c
+	}
+	a, b := dial(1, 0), dial(2, 3.8)
+	f := groundFrame{Sequence: 1, Stand: "Gate B12", Airport: "OMDB", Items: []groundObject{{I: 5, M: "FSDT_BaggageWagon_Closed", X: 100}},
+		Jets: []groundJet{{Door: 1, Stage: 7, Parking: 592}}, Services: 32}
+	a.WriteJSON(message{Type: "ground", Ground: &f})
+	if readType(t, b, "ground")["ground"].(map[string]any)["airport"] != "OMDB" {
+		t.Fatal("full frame missing")
+	}
+	time.Sleep(220 * time.Millisecond)
+	pos := testSample(2)
+	pos.OnGround = true
+	pos.GroundSpeedKnots = 4
+	a.WriteJSON(message{Type: "telemetry", Telemetry: pos})
+	d := f
+	d.Sequence = 2
+	d.Items = []groundObject{}
+	d.Moves = []int{0, 195, -4, 115}
+	d.Basis = 1
+	a.WriteJSON(message{Type: "ground", Ground: &d})
+	received := readType(t, b, "ground")["ground"].(map[string]any)
+	if received["basis"] != float64(1) || len(received["moves"].([]any)) != 4 || len(received["items"].([]any)) != 0 {
+		t.Fatal("bad delta")
+	}
+	b.Close()
+	b = dial(2, 3.8)
+	time.Sleep(220 * time.Millisecond)
+	pos.Sequence = 3
+	pos.SampleTimeMs = time.Now().UnixMilli()
+	a.WriteJSON(message{Type: "telemetry", Telemetry: pos})
+	f.Sequence = 3
+	a.WriteJSON(message{Type: "ground", Ground: &f})
+	if readType(t, b, "ground")["ground"].(map[string]any)["sequence"] != float64(3) {
+		t.Fatal("fresh frame missing on rejoin")
+	}
+}

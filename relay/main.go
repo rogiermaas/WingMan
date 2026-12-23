@@ -73,6 +73,7 @@ func (t telemetry) valid() bool {
 }
 
 type message struct {
+	GroundDeltas  bool         `json:"groundDeltas,omitempty"`
 	ClientVersion string       `json:"clientVersion,omitempty"`
 	Withdraw      bool         `json:"withdraw,omitempty"`
 	GroundSync    bool         `json:"groundSync,omitempty"`
@@ -92,6 +93,7 @@ type message struct {
 	Echo          int64        `json:"echo"`
 }
 type member struct {
+	GroundDeltas  bool   `json:"groundDeltas,omitempty"`
 	ClientVersion string `json:"clientVersion,omitempty"`
 	GroundSync    bool   `json:"groundSync,omitempty"`
 	PilotID       string `json:"pilotId"`
@@ -276,6 +278,7 @@ func (h *hub) join(p *peer, m message) error {
 		}
 	}
 	v.GroundSync = h.groundSync && m.GroundSync && (len(h.groundPilots) == 0 || h.groundPilots[strings.ToLower(strings.TrimSpace(m.Name))])
+	v.GroundDeltas = v.GroundSync && m.GroundDeltas
 	v.Share = m.Share
 	v.Online = true
 	v.peer = p
@@ -290,7 +293,7 @@ func (h *hub) join(p *peer, m message) error {
 		p.reportKey = randomCode() + randomCode()
 	}
 	r.touched = now
-	p.enqueue(map[string]any{"type": "welcome", "protocol": protocol, "room": m.Room, "id": m.ID, "pilotId": v.PilotID, "reportKey": p.reportKey, "diagnosticParts": h.reports != "", "repeatAircraft": true, "groundSync": v.GroundSync, "serverTimeMs": now.UnixMilli()})
+	p.enqueue(map[string]any{"type": "welcome", "protocol": protocol, "room": m.Room, "id": m.ID, "pilotId": v.PilotID, "reportKey": p.reportKey, "diagnosticParts": h.reports != "", "repeatAircraft": true, "groundSync": v.GroundSync, "groundDeltas": v.GroundDeltas, "serverTimeMs": now.UnixMilli()})
 	h.rosterChanged(r)
 	return nil
 }
@@ -430,7 +433,7 @@ func (h *hub) positionSample(p *peer, t *telemetry, observer bool) error {
 		}
 		// Two chances per second for nearby ground partners. Preserve normal
 		// 1 Hz discovery elsewhere and reserve queue space for live followers.
-		if now.Sub(p.discovery[id]) < time.Second && !(distance <= 1.5 && onApron(self, now) && onApron(m, now)) {
+		if now.Sub(p.discovery[id]) < time.Second && !(distance <= groundRange(self, m) && onApron(self, now) && onApron(m, now)) {
 			continue
 		}
 		if len(m.peer.send) < 16 {

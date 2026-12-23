@@ -579,6 +579,12 @@ Tugs|Trekkers|Schlepper|Tracteurs
 Service vehicles|Dienstwagens|Servicefahrzeuge|Véhicules de service
 External power available|Grondstroom beschikbaar|Bodenstrom verfügbar|Alimentation au sol disponible
 Jetway attached|Slurf aangesloten|Brücke angedockt|Passerelle connectée
+Jetway attached at pilot|Slurf bij piloot aangesloten|Brücke beim Piloten angedockt|Passerelle reliée chez le pilote
+No local match|Geen lokale match|Keine Zuordnung|Sans correspondance
+Free in MSFS|Hier vrij|Hier frei|Libre ici
+Your jetway|Jouw slurf|Deine Fluggastbrücke|Votre passerelle
+Docked in MSFS|Hier aangesloten|Hier angedockt|Reliée ici
+Busy in MSFS|Hier bezet|Hier belegt|Occupée ici
 Attached|Aangesloten|Angedockt|Connectée
 Connecting|Aankoppelen|Andocken|Connexion
 Disconnecting|Afkoppelen|Abdocken|Déconnexion
@@ -606,6 +612,8 @@ Start Couatl for MSFS or check the FSDT Installer.|Start Couatl voor MSFS of con
 Check for GSX Pro updates in the FSDT Installer.|Controleer de FSDT Installer op updates voor GSX Pro.|Suche im FSDT Installer nach Updates für GSX Pro.|Vérifiez les mises à jour de GSX Pro dans FSDT Installer.
 Read only is on. Vehicles appear in WingMan only.|Alleen lezen staat aan. Je ziet voertuigen alleen in WingMan.|Nur Lesen ist aktiv. Fahrzeuge erscheinen nur in WingMan.|Lecture seule active. Les véhicules sont visibles uniquement dans WingMan.
 Visible in MSFS nearby|In de buurt in MSFS|In MSFS in der Nähe|À proximité dans MSFS
+Visible in MSFS|Zichtbaar in MSFS|In MSFS sichtbar|Visibles dans MSFS
+Vehicles appear within 2.5 NM.|Voertuigen verschijnen binnen 2,5 NM.|Fahrzeuge erscheinen ab 2,5 NM.|Les véhicules apparaissent à moins de 2,5 NM.
 North up. Aircraft and jetways are schematic. Missing models appear here only.|Noord boven. Toestel en slurven zijn schematisch. Ontbrekende modellen zie je alleen hier.|Norden oben. Flugzeug und Brücken sind schematisch. Fehlende Modelle erscheinen nur hier.|Nord en haut. Avion et passerelles schématiques. Les modèles absents ne sont visibles qu’ici.
 Clockwise orbit|Cirkel rechtsom|Rechtskreis|Cercle à droite
 Gap change —|Afstandsverschil —|Abstandsänderung —|Variation d’écart —

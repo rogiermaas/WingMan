@@ -9,7 +9,7 @@ namespace EscortPlane2024;
 internal sealed record RelayOptions(string Server = "https://wingman.rogiermaas.nl/", string Room = "", string Name = "", string Id = "", string Token = "",
     bool Share = true, bool Reconnect = false, string Lead = "", bool AutomaticUpdates = true);
 internal sealed record RelayMember(string Id, string Name, bool Share, string Lead, bool Online, string? PilotId = null,
-    bool GroundSync = false, string? ClientVersion = null)
+    bool GroundSync = false, string? ClientVersion = null, bool GroundDeltas = false)
 {
     internal string? OlderVersion(Version current)
     {
@@ -98,6 +98,7 @@ internal sealed class RelayClient : IDisposable
                     protocol = 1,
                     clientVersion = ApplicationUpdates.Version,
                     groundSync = true,
+                    groundDeltas = true,
                     create,
                     publicRoom = !create && Room == "PUBLIC",
                     room = Room,
@@ -187,6 +188,14 @@ internal sealed class RelayClient : IDisposable
     private static Task Send(ClientWebSocket ws, object data, CancellationToken token) => ws.SendAsync(
         Encoding.UTF8.GetBytes(JsonSerializer.Serialize(data, Json)), WebSocketMessageType.Text, true, token);
     public bool Send(object data) => outgoing?.Writer.TryWrite(JsonSerializer.SerializeToUtf8Bytes(data, Json)) == true;
+    // Stand data is disposable. Oversize or congested traffic must never close
+    // the shared socket or queue ahead of fresh pilot positions.
+    internal bool SendGround(GroundFrame frame)
+    {
+        if (outgoing is not {} channel || Backlogged) return false;
+        var payload=JsonSerializer.SerializeToUtf8Bytes(new { type="ground",ground=frame },Json);
+        return payload.Length<=8192 && channel.Writer.TryWrite(payload);
+    }
     internal static bool SameAircraft(RelayTelemetry a, RelayTelemetry b) =>
         a.Model == b.Model && a.AircraftType == b.AircraftType && a.AircraftModel == b.AircraftModel &&
         a.Registration == b.Registration && a.Livery == b.Livery;

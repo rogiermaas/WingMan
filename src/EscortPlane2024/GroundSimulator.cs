@@ -11,9 +11,13 @@ internal sealed class GroundSimulator : IGroundRenderer, IDisposable
     private uint request=100;
     private readonly GroundReplicas replicas;
     private readonly GsxMonitor gsx;
+    private readonly Task<GroundCatalog> catalog;
+    private readonly CancellationTokenSource stopCatalog=new();
+    private GroundReading[] nearby=[];
     private readonly Dictionary<uint,uint> creates = [];
     private readonly Dictionary<uint,GroundReading> local = [];
-    private readonly List<(Position Point,int Door,int Stage,int Parking,uint Aircraft)> jetways = [];
+    private readonly List<LocalJetway> jetways = [], pendingJets=[];
+    private uint nextJetPacket;
     private DateTimeOffset nextScan,nextMove,nextGate,nextSystems,jetwayAt,systemAt,cargoAt,scanAt,lastComplete;
     private string airport="";
     private GroundFlags systemFlags,cargoFlags;
@@ -21,16 +25,24 @@ internal sealed class GroundSimulator : IGroundRenderer, IDisposable
     private uint scan;
     private bool scanComplete;
     internal int Drawn => replicas.Count;
+    internal int DrawnFor(string id) => replicas.DrawnFor(id);
     internal int Unavailable => replicas.Unavailable;
     internal GsxMonitor.Reading GsxReading => gsx.Last;
+    internal string? JetwayStatus(GroundScene scene,GroundJet jet,DateTimeOffset now)
+    {
+        if (scene.Frame.Airport==null || now-jetwayAt>TimeSpan.FromSeconds(4)) return null;
+        return GroundJetways.State(GroundJetways.Match(airport,scene,jet,jetways),ownId);
+    }
 
-    internal GroundSimulator()
+    internal GroundSimulator(string? vehicleDirectory=null)
     {
         if (SimConnect_Open(out handle,"WingMan ground services",0,0,0,uint.MaxValue)<0)
             throw new IOException("Ground connection unavailable");
         try
         {
-            replicas=new(this);
+            var token=stopCatalog.Token;
+            catalog=Task.Run(()=>GroundCatalog.Load(vehicleDirectory,token),token);
+            replicas=new(this,model=>catalog.IsCompletedSuccessfully ? catalog.Result.Alternate(model) : null);
             void Add(uint id,string name,string? units="Bool",uint type=4)
             {
                 if (SimConnect_AddToDataDefinition(handle,id,name,units,type,0,uint.MaxValue)<0)
@@ -49,7 +61,7 @@ internal sealed class GroundSimulator : IGroundRenderer, IDisposable
             SimConnect_SubscribeToSystemEvent(handle,1,"ObjectRemoved");
             gsx=new();
         }
-        catch { SimConnect_Close(handle); handle=0; throw; }
+        catch { stopCatalog.Cancel();stopCatalog.Dispose();SimConnect_Close(handle); handle=0; throw; }
     }
 
     private static uint U(nint p,int offset) => unchecked((uint)Marshal.ReadInt32(p,offset));
@@ -98,20 +110,26 @@ internal sealed class GroundSimulator : IGroundRenderer, IDisposable
                 // SIMCONNECT_RECV_JETWAY_DATA / SIMCONNECT_JETWAY_DATA, pack(1).
                 uint count=U(p,16);
                 if (count>(size-28)/172 || airport.Length!=4) return;
-                if (U(p,20)==0) jetways.Clear();
-                for(int i=0;i<count && jetways.Count<4;i++)
+                uint page=U(p,20),pages=Math.Max(1u,U(p,24));
+                if (page==0) {pendingJets.Clear();nextJetPacket=0;}
+                if (page!=nextJetPacket || page>=pages || count>1024-pendingJets.Count) return;
+                for(int i=0;i<count;i++)
                 {
                     nint j=p+28+i*172;
-                    if (Marshal.PtrToStringAnsi(j,4)!=airport || U(j,168)!=ownId || U(j,168)==0) continue;
-                    jetways.Add((new(D(j,12),D(j,20),0),Marshal.ReadInt32(j,64),
-                        Marshal.ReadInt32(j,60),Marshal.ReadInt32(j,8),U(j,168)));
+                    if (Marshal.PtrToStringAnsi(j,4)!=airport) return;
+                    pendingJets.Add(new(new(D(j,12),D(j,20),0),Marshal.ReadInt32(j,64),
+                        Marshal.ReadInt32(j,60),Marshal.ReadInt32(j,8),U(j,164),U(j,168)));
                 }
-                jetwayAt=now;
+                if(++nextJetPacket==pages)
+                {
+                    jetways.Clear();jetways.AddRange(pendingJets);
+                    jetwayAt=now;
+                }
                 break;
         }
     }
 
-    internal GroundFrame? Step(RelayTelemetry? source, uint? ownObject, DateTimeOffset now, IEnumerable<GroundTarget> targets)
+    internal GroundFrame? Step(RelayTelemetry? source, uint? ownObject, DateTimeOffset now, IEnumerable<GroundTarget> targets, bool distant=false)
     {
         ownId=ownObject;
         for(int i=0;i<512;i++)
@@ -122,13 +140,13 @@ internal sealed class GroundSimulator : IGroundRenderer, IDisposable
         if (now>=nextMove)
         {
             nextMove=now.AddMilliseconds(100);
-            replicas.Update(targets,now);
+            replicas.Update(GroundServices.DistinctVehicles(targets,nearby),now);
         }
         if (source==null) return null;
         var state=gsx.Current;
         if (state.Airport!=airport)
         {
-            airport=state.Airport; nextGate=default; jetways.Clear();
+            airport=state.Airport; nextGate=jetwayAt=default; jetways.Clear();pendingJets.Clear();nextJetPacket=0;
         }
         if (now>=nextGate && airport.Length==4)
         {
@@ -141,18 +159,27 @@ internal sealed class GroundSimulator : IGroundRenderer, IDisposable
             SimConnect_RequestDataOnSimObject(handle,3,3,0,1,0,0,0,0);
             SimConnect_RequestDataOnSimObject(handle,4,4,0,1,0,0,0,0);
         }
-        if (now<nextScan) return null;
-        nextScan=now.AddMilliseconds(330);
+        if (!scanComplete && now<nextScan) return null;
         var origin=new Position(source.Latitude,source.Longitude,source.AltitudeFeet);
         // No matches produces no data packet on some versions of SimConnect.
-        bool complete=scanComplete && now-scanAt<TimeSpan.FromSeconds(1);
-        if (complete) lastComplete=now;
-        var objects=complete && !replicas.Waiting ? GroundServices.Capture(origin,local.Values,replicas.Owns) : [];
+        bool complete=scanComplete && now-scanAt<TimeSpan.FromSeconds(1.5);
+        if (complete)
+        {
+            lastComplete=now;
+            if (!replicas.Waiting) nearby=local.Values.Where(o=>!replicas.Owns(o.Id)).ToArray();
+        }
+        else if(now-lastComplete>=TimeSpan.FromSeconds(2)) nearby=[];
+        var objects=complete ? GroundServices.Capture(origin,nearby,replicas.Owns) : [];
         // A single missed scan is not an authoritative empty stand. MSFS also
         // returns no packet for a genuinely empty area, so bound this wait.
         bool skip=replicas.Waiting || !complete && now-lastComplete<TimeSpan.FromSeconds(2);
-        local.Clear(); scanComplete=false; scanAt=now; scan=++request;
-        if (SimConnect_RequestDataOnSimObjectType(handle,scan,1,150,5)<0) throw new IOException("Ground scan failed");
+        local.Clear(); scanComplete=false;
+        if (now>=nextScan)
+        {
+            nextScan=now.AddMilliseconds(distant?750:275);
+            scanAt=now; scan=++request;
+            if (SimConnect_RequestDataOnSimObjectType(handle,scan,1,150,5)<0) throw new IOException("Ground scan failed");
+        }
         if (skip) return null;
         var flags=state.Services;
         if (now-systemAt<TimeSpan.FromSeconds(1.5)) flags|=systemFlags;
@@ -161,6 +188,8 @@ internal sealed class GroundSimulator : IGroundRenderer, IDisposable
         if (now-jetwayAt<TimeSpan.FromSeconds(3))
             foreach(var j in jetways)
             {
+                if(j.Aircraft==0 || j.Aircraft!=ownId)continue;
+                if(jets.Count>=4)break;
                 var stage=GroundServices.JetwayState(ownObject??0,j.Aircraft,j.Stage);
                 if (stage==0 || !j.Point.IsValid || origin.DistanceNm(j.Point)*1852>150) continue;
                 var (n,e)=FormationGeometry.Displacement(origin,j.Point);
@@ -171,7 +200,7 @@ internal sealed class GroundSimulator : IGroundRenderer, IDisposable
             flags.HasFlag(GroundFlags.Parked)) ? state.Stand : "";
         if (spot.Length>0) flags|=GroundFlags.Parked;
         if (spot.Contains("Gate",StringComparison.OrdinalIgnoreCase) || jets.Count!=0) flags|=GroundFlags.Gate;
-        return new(source.Sequence,objects,flags,jets.ToArray(),spot);
+        return new(source.Sequence,objects,flags,jets.ToArray(),spot) {Airport=jets.Count>0 ? airport : null};
     }
 
     private static GroundPosition Initial(GroundTarget target) => new()
@@ -208,6 +237,6 @@ internal sealed class GroundSimulator : IGroundRenderer, IDisposable
     {
         if (handle==0) return;
         try { replicas.Clear(); }
-        finally { gsx.Dispose();SimConnect_Close(handle);handle=0; }
+        finally { stopCatalog.Cancel();stopCatalog.Dispose();gsx.Dispose();SimConnect_Close(handle);handle=0; }
     }
 }

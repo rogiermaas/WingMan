@@ -22,6 +22,9 @@ type groundJet struct {
 	Parking int `json:"parking"`
 }
 type groundFrame struct {
+	Airport  string         `json:"airport,omitempty"`
+	Basis    int64          `json:"basis,omitempty"`
+	Moves    []int          `json:"moves,omitempty"`
 	Stand    string         `json:"stand"`
 	Jets     []groundJet    `json:"jets"`
 	Sequence int64          `json:"sequence"`
@@ -31,12 +34,30 @@ type groundFrame struct {
 
 var groundTitle = regexp.MustCompile(`^FSDT_[A-Za-z0-9_+(). -]{1,91}$`)
 var groundStand = regexp.MustCompile(`^[A-Za-z0-9 ().-]{0,32}$`)
+var groundAirport = regexp.MustCompile(`^[A-Za-z0-9]{4}$`)
 
 func (g *groundFrame) valid() bool {
 	if g == nil || g.Sequence <= 0 || g.Items == nil || len(g.Items) > 44 || g.Services < 0 || g.Services > 262143 {
 		return false
 	}
-	if len(g.Jets) > 4 || !groundStand.MatchString(g.Stand) {
+	if len(g.Jets) > 4 || !groundStand.MatchString(g.Stand) || (g.Airport != "" && !groundAirport.MatchString(g.Airport)) {
+		return false
+	}
+	// Each move is an index and an absolute pose against one full snapshot.
+	// Never keep per-user vehicle history on the relay.
+	if g.Basis != 0 {
+		if g.Basis < 1 || g.Basis >= g.Sequence || len(g.Items) != 0 || len(g.Moves) > 44*4 || len(g.Moves)%4 != 0 {
+			return false
+		}
+		prev := -1
+		for i := 0; i < len(g.Moves); i += 4 {
+			n, x, y, h := g.Moves[i], g.Moves[i+1], g.Moves[i+2], g.Moves[i+3]
+			if n <= prev || n >= 44 || x < -1500 || x > 1500 || y < -1500 || y > 1500 || x*x+y*y > 1500*1500 || h < 0 || h >= 360 {
+				return false
+			}
+			prev = n
+		}
+	} else if len(g.Moves) > 0 {
 		return false
 	}
 	for _, j := range g.Jets {
@@ -52,6 +73,13 @@ func (g *groundFrame) valid() bool {
 		seen[o.I] = true
 	}
 	return true
+}
+
+func groundRange(a, b *member) float64 {
+	if a.GroundDeltas && b.GroundDeltas {
+		return 4
+	}
+	return 1.5
 }
 
 func onApron(m *member, now time.Time) bool {
@@ -76,7 +104,7 @@ func (h *hub) ground(p *peer, g *groundFrame, now time.Time) {
 		return
 	}
 	from := r.members[p.id]
-	if !onApron(from, now) || from.peer != p || now.Before(p.nextGround) || g.Sequence != p.position.Sequence || g.Sequence <= p.groundSequence {
+	if !onApron(from, now) || from.peer != p || now.Before(p.nextGround) || g.Sequence != p.position.Sequence || g.Sequence <= p.groundSequence || (g.Basis != 0 && !from.GroundDeltas) {
 		return
 	}
 	p.nextGround = now.Add(200 * time.Millisecond)
@@ -84,11 +112,11 @@ func (h *hub) ground(p *peer, g *groundFrame, now time.Time) {
 	src := p.position
 	packet := map[string]any{"type": "ground", "id": p.id, "serverTimeMs": p.groundPosition.UnixMilli(), "latitude": src.Latitude, "longitude": src.Longitude, "ground": g}
 	for id, m := range r.members {
-		if id == p.id || !onApron(m, now) {
+		if id == p.id || !onApron(m, now) || (g.Basis != 0 && !m.GroundDeltas) {
 			continue
 		}
 		dest := m.peer.position
-		if distanceNm(src.Latitude, src.Longitude, dest.Latitude, dest.Longitude) > 1.5 || len(m.peer.send) >= 8 {
+		if distanceNm(src.Latitude, src.Longitude, dest.Latitude, dest.Longitude) > groundRange(from, m) || len(m.peer.send) >= 8 {
 			continue
 		}
 		select {

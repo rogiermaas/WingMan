@@ -248,7 +248,7 @@ async function main() {
             await run(`(()=>{
                 const previous=live;
                 const ground={flags:65536+32768+1+2+16+256,stand:"Gate A12",speed:0,heading:28,
-                    jets:[{x:-248,y:304,stage:7,door:1}],
+                    jets:[{x:-248,y:304,stage:7,door:1,local:"Free in MSFS"}],
                     objects:[{x:-230,y:75,h:10,kind:"Baggage carts"},{x:205,y:-32,h:80,kind:"Buses"},{x:100,y:170,h:230,kind:"Power units"}]};
                 try {
                     live={rows:[{key:"test",name:"Pilot 2",ground}],selectedKey:"test",groundVisuals:true,options:{observeOnly:false},drawnGround:3};
@@ -257,6 +257,8 @@ async function main() {
             })()`);
             assert.equal(await evaluate("document.querySelectorAll('.rampMap g[transform]').length"),3);
             assert.ok(await evaluate("$('ramp').innerText.includes('Gate A12')"));
+            assert.ok(await evaluate("$('ramp').innerText.includes(Languages.translate('Free in MSFS'))"));
+            if(code==='nl')await capture('gsx-gate-nl',920,890);
             assert.ok(await evaluate("document.querySelector('.rampMap').clientHeight>=160"));
             assert.ok(await evaluate("$('dialog').scrollHeight<=$('dialog').clientHeight+1"));
             const cached=await evaluate(`(()=>{

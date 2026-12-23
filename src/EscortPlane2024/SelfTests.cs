@@ -113,6 +113,7 @@ internal static class SelfTests
         FollowerTests.Run(log, Check);
         RelayContinuityTests.Run(Check);
         GsxTests.Run(Check);
+        GroundExchangeTests.Run(Check);
         SessionLogCleanupTests.Run(Check);
         FlightFeatureTests.Run(log,Check);
         ReacquisitionTests.Run(log, Check);

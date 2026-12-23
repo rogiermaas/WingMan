@@ -86,9 +86,9 @@ const GroundView=(()=>{
     const badges=[...counts].map(([key,n])=>'<span><i style="background:'+colors[key]+'"></i>'+safe(tr(key))+' <b>'+n+'</b></span>').join('');
     const status=activities.slice();
     if(g.flags&1)status.push('External power available');
-    if(g.flags&2)status.push('Jetway attached');
-    const jets=g.jets.map(j=>'<span>'+safe(tr(j.stage===7?'Attached':j.stage<=3?'Connecting':'Disconnecting'))+
-      (j.door>=0?' · '+safe(tr('Door index'))+' '+j.door:'')+'</span>').join('');
+    if((g.flags&2)&&!g.jets.length)status.push('Jetway attached');
+    const jets=g.jets.map(j=>'<span>'+safe(tr(j.stage===7?'Jetway attached at pilot':j.stage<=3?'Connecting':'Disconnecting'))+
+      (j.door>=0?' · '+safe(tr('Door index'))+' '+j.door:'')+(j.local&&!g.held?' · '+safe(tr(j.local)):'')+'</span>').join('');
     return '<div class="pair"><b data-verbatim>'+safe(s.name)+'</b><span>'+safe(tr(g.held?'Last known':place))+(stand?' · '+safe(stand):'')+'</span></div>'+
       (status.length?'<p>'+status.map(k=>safe(tr(k))).join(' · ')+'</p>':'')+map(g)+
       (badges||jets?'<div class="rampItems">'+badges+jets+'</div>':'')+
@@ -106,9 +106,10 @@ const GroundView=(()=>{
     $('ramp').innerHTML=diagram(s);
     $('ramp3d').checked=live.groundVisuals&&!live.options.observeOnly;
     $('ramp3d').disabled=live.options.observeOnly;
-    const hint=live.gsx&&(live.gsx.rejected||live.gsx.linked===false)&&!live.drawnGround?advice(live.gsx):'';
+    const drawn=s?.ground?.drawn??live.drawnGround;
+    const hint=live.gsx&&(live.gsx.rejected||live.gsx.linked===false)&&!drawn?advice(live.gsx):'';
     text('rampHelp',live.options.observeOnly?'Read only is on. Vehicles appear in WingMan only.':
-      !live.groundVisuals?'Map only':hint||'Visible in MSFS nearby · '+live.drawnGround);
+      !live.groundVisuals?'Map only':hint||(s?.ground?.distant&&!drawn?'Vehicles appear within 2.5 NM.':tr('Visible in MSFS')+' · '+drawn));
   }
   function render(){
     diagnostics();

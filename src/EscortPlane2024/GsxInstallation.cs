@@ -7,9 +7,11 @@ namespace EscortPlane2024;
 // creation acknowledgements. A GSX package can be installed but unlinked.
 internal sealed record GsxInstallation(bool Engine, bool Running, bool Models, bool Linked)
 {
+    internal string? VehicleDirectory {get;init;}
     internal static GsxInstallation Inspect()
     {
         bool running = false, engine = false, models = false, linked = false;
+        string? vehicles=null;
         static bool Active(string name)
         {
             var processes = Process.GetProcessesByName(name);
@@ -39,14 +41,19 @@ internal sealed record GsxInstallation(bool Engine, bool Running, bool Models, b
                 foreach (var profile in new[]{steam, store})
                 {
                     if (PmdgOptions.PackagesPath(profile) is not {} packages || !Local(packages)) continue;
-                    linked |= HasModels(Path.Combine(packages, "Community", Package)) ||
-                        msfs24 && HasModels(Path.Combine(packages, "Community2024", Package));
+                    foreach(var name in msfs24 ? new[]{"Community2024","Community"} : new[]{"Community"})
+                    {
+                        var package=Path.Combine(packages,name,Package);
+                        if (!HasModels(package)) continue;
+                        linked=true;
+                        vehicles??=Path.Combine(package,"SimObjects","GroundVehicles");
+                    }
                 }
             }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException
             or ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception or NotSupportedException) { }
-        return new(engine || running, running, models || linked, linked);
+        return new(engine || running, running, models || linked, linked) {VehicleDirectory=vehicles};
     }
 
     private const string Package = "fsdreamteam-gsx-pro";

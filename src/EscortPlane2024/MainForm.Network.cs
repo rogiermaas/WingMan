@@ -162,6 +162,7 @@ internal sealed partial class MainForm
             {
                 case "welcome":
                     groundEnabled=message.TryGetProperty("groundSync",out var sync) && sync.ValueKind==JsonValueKind.True;
+                    groundDeltas=message.TryGetProperty("groundDeltas",out var deltas) && deltas.ValueKind==JsonValueKind.True;
                     if (!groundEnabled) ResetGround();
                     ResetGroundPublish();
                     reportKey=message.TryGetProperty("reportKey",out var token)?token.GetString():null;
