@@ -119,6 +119,16 @@ async function main() {
             for(const position of positions)assert.deepEqual(position,positions[0],code+' '+view+' footer moves with latency');
         }
         const beforeLanguage=await snapshot();
+        const languageFile=await fs.readFile(path.join(__dirname,'languages.js'),'utf8');
+        const catalogue=languageFile.split('function catalogue(){return \x60')[1].split('\x60}')[0].trim().split(/\r?\n/).map(line=>line.split('|'));
+        const hintSource=await fs.readFile(path.join(__dirname,'hints.js'),'utf8');
+        const topics=JSON.parse('{'+hintSource.split('const topics={')[1].split('};')[0].replace(/^(\s*)(\w+):/gm,'$1"$2":')+'}');
+        const labels=new Set(catalogue.map(row=>row[0]));
+        for(const [name,tip] of Object.values(topics)){
+            assert.ok(labels.has(tip),tip);
+            assert.ok(labels.has(name)||['IAS / Mach','SimConnect'].includes(name),name);
+        }
+        console.log('Checking '+catalogue.length+' translations and '+Object.keys(topics).length+' help topics per language');
         assert.equal(await evaluate('document.documentElement.lang'),'en');
         for(const [code,label,hint] of [['nl','Volgen','Je vliegt zelf'],['de','Folgen','Du fliegst selbst'],['fr','Suivre','Vous pilotez'],['en','Follow user','You fly']]){
             await click('language');
@@ -159,6 +169,31 @@ async function main() {
             const notice=await evaluate("Languages.translate('17:03:52   MSFS   Connection lost. Retrying automatically.')");
             assert.ok(notice.startsWith('17:03:52   MSFS   '));
             assert.equal(notice.includes('Connection lost.'),code==='en');
+            const column={en:0,nl:1,de:2,fr:3}[code];
+            const cases=catalogue.map(row=>[row[0],row[column]].map(s=>s.replaceAll('{}','1943')));
+            const misses=await evaluate(JSON.stringify(cases)+'.filter(([src,want])=>Languages.translate(src)!==want)');
+            assert.deepEqual(misses,[],code+' catalogue and dynamic text');
+            const readback=await evaluate(String.raw`Languages.translate('Aircraft selectors: M0.78 · HDG 127° · ALT 39000 ft · V/S —\nAutothrottle armed.')`);
+            assert.equal(readback.split('\n')[1],{en:'Autothrottle armed.',nl:'A/T staat op ARM.',de:'A/T steht auf ARM.',fr:'A/T est sur ARM.'}[code]);
+            const orbit=await evaluate("Languages.translate(\"Circling clockwise at 2.5 NM radius. Holding 800 ft above the lead's ground; follow resumes above 600 ft AGL. Right offset resumes when following.\")");
+            assert.equal(/clockwise|above the lead|Right offset/.test(orbit),code==='en');
+            assert.ok(['2.5','800','600'].every(v=>orbit.includes(v)));
+            const speedView=await evaluate(`(()=>{
+              const saved=[number('maxIas'),number('maxMach')];
+              showSpeedLimits(false,253.724,.821);
+              const check=$('poleIas').textContent==='253.7'&&$('poleMach').textContent==='0.821'&&$('maxIas').hidden&&$('maxMach').disabled;
+              showSpeedLimits(false,null,null);
+              const missing=$('poleIas').textContent==='—'&&$('poleMach').textContent==='—';
+              showSpeedLimits(true,210,.67);
+              const manual=$('poleIas').hidden&&!$('maxIas').disabled&&saved[0]===number('maxIas')&&saved[1]===number('maxMach');
+              render();return [check,missing,manual];
+            })()`);
+            assert.deepEqual(speedView,[true,true,true]);
+            await click('help');
+            const helpBody=await evaluate("$('body').textContent");
+            assert.ok(['SPD INTV','HDG SEL','VNAV','LNAV','V/S'].every(token=>helpBody.includes(token)));
+            assert.equal(helpBody.includes('speed window blank'),code==='en');
+            await click('close');
             assert.equal(await snapshot(),beforeLanguage);
             assert.equal(await evaluate("$('apMode').querySelector('b').textContent"),{en:'On',nl:'Aan',de:'Ein',fr:'Activé'}[code]);
             const tip=await evaluate("$('smoothingTip').textContent");

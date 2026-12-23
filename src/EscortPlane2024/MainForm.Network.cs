@@ -72,7 +72,13 @@ internal sealed partial class MainForm
     {
         if (closing || applyingPilotName || pilotName.Text.Trim() == networkOptions.Name) return;
         if (string.IsNullOrWhiteSpace(pilotName.Text)) { pilotName.Text = networkOptions.Name; return; }
-        if (System.Text.Encoding.UTF8.GetByteCount(pilotName.Text.Trim()) > 64) { MessageBox.Show(this, "Please use a shorter pilot name (64 UTF-8 bytes maximum).", "WingMan"); return; }
+        if (System.Text.Encoding.UTF8.GetByteCount(pilotName.Text.Trim()) > 64) { MessageBox.Show(this, language switch
+            {
+                "nl" => "Kies een kortere pilootnaam (maximaal 64 bytes in UTF-8).",
+                "de" => "Wähle einen kürzeren Pilotennamen (höchstens 64 UTF-8-Bytes).",
+                "fr" => "Choisissez un nom de pilote plus court (64 octets UTF-8 maximum).",
+                _ => "Please use a shorter pilot name (64 UTF-8 bytes maximum)."
+            }, "WingMan"); return; }
         applyingPilotName = true; applyName.Enabled = false;
         try
         {
@@ -103,7 +109,7 @@ internal sealed partial class MainForm
             relayError = null; SaveNetworkSettings(); if (networkOptions.Name.Length == 0 || System.Text.Encoding.UTF8.GetByteCount(networkOptions.Name) > 64) throw new ArgumentException("Enter a pilot name of up to 64 UTF-8 bytes.");
             relay.Start(networkOptions with { Room = "PUBLIC" }, false); networkOptions = networkOptions with { Reconnect = true }; SaveNetworkSettings(); nextUpdateCheck = default;
         }
-        catch (Exception ex) { relayStatus.Text = ex.Message; MessageBox.Show(this, ex.Message, "WingMan connection"); }
+        catch (Exception ex) { relayStatus.Text = ex.Message; MessageBox.Show(this, ex.Message, language switch { "nl"=>"WingMan-verbinding", "de"=>"WingMan-Verbindung", "fr"=>"Connexion WingMan", _=>"WingMan connection" }); }
     }
     private void StartSavedRelay()
     {
@@ -280,7 +286,7 @@ internal sealed partial class MainForm
                     var telemetry = new RelayTelemetry(++sequence, ownData.ReceivedAt.ToUnixTimeMilliseconds(), Math.Max(0, (now - ownData.ReceivedAt).TotalMilliseconds),
                         ownData.Position.Latitude, ownData.Position.Longitude, ownData.Position.AltitudeFeet, ownData.GroundSpeedKnots,
                         FormationGeometry.Normalize(ownData.TrueTrack), FormationGeometry.Normalize(flight.TrueHeading), ownData.VerticalSpeedFpm,
-                        LimitUtf8(sim.OwnTitle, 160), false, flight.OnGround != 0, flight.SimRate,
+                        LimitUtf8(AircraftIdentification.SharedTitle(sim.OwnTitle, sim.Pmdg737Identified), 160), false, flight.OnGround != 0, flight.SimRate,
                         LimitUtf8(sim.OwnDetails[0] ?? "", 160), LimitUtf8(sim.OwnDetails[1] ?? "", 160), LimitUtf8(sim.OwnDetails[2] ?? "", 160), LimitUtf8(sim.OwnDetails[3] ?? "", 160))
                         { AboveGroundFeet = double.IsFinite(flight.AboveGround) ? flight.AboveGround : null, ThrottlePercent = flight.ThrottlePercent };
                     if (telemetry.Valid && relay.Publish(telemetry,sharing && !accelerated))

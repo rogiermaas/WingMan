@@ -193,7 +193,9 @@ $('help').onclick=()=>{
   show('Flight help',
   '<p><b>Who is flying?</b> Check the status beside the button. In Read only, you fly.</p>'+
   '<details><summary>How to use Read only</summary>'+readHelp+'</details>'+
-  '<p>A flashing message shows a step to take in the cockpit. If following stopped, check the cockpit before you start again.</p>'+
+  '<p>The flashing red label shows the next cockpit step. Green means confirmed. Auto means WingMan is handling it.</p>'+
+  '<details><summary>PMDG 737 · Cockpit controls</summary><p>With VNAV active and the speed window blank, press SPD INTV to show the speed. Before leaving LNAV, set HDG to your current heading, then press HDG SEL.</p>'+
+  '<p>On the 737, V/S can switch off as you reach the selected altitude. Check the flight modes on the primary flight display before pressing V/S.</p></details>'+
   '<p>Blue is the pilot you follow. Yellow is you. The square is where you want to be (your slot). The open circle shows where you may be in 10 seconds.</p>'+
   '<p>Click <b>ETA</b> to see how long it may take. A missing time does not mean following stopped.</p>'+
   '<p>Click the gap below the ETA for details. A dash means the estimate is unavailable. Check the status beside the follow button to see who is flying.</p>'+
@@ -417,7 +419,7 @@ function renderDesktop(s,g,p){
   $('install').disabled=$('skip').disabled=live.checking;
   if($('dialog').open&&$('dialog').dataset.review&&performance.now()-lastReview>=1000){$('body').innerHTML=analysis();lastReview=performance.now()}
 }
-let lastPmdgPrompt;
+let lastPmdgPrompt,previousSpeedProfile;
 function showPmdgSetup(prompt,reply=send){
   if(!prompt||prompt.id===lastPmdgPrompt||$('dialog').open)return;
   lastPmdgPrompt=prompt.id;
@@ -452,7 +454,9 @@ function syncDesktop(packet){
   const o=live.options;routeMode=o.route;trackUp=o.trackUp;
   $('devHelp').title=live.automaticParts?'Automatic sharing · '+live.partStatus:'Recording and sharing options';
   $('devHelp').classList.toggle('sharing',!!live.automaticParts);
-  for(const id of optionNumbers)if(document.activeElement!==$(id)&&number(id)!==o[id])$(id).value=o[id];
+  const changedProfile=previousSpeedProfile!==live.speedProfile;
+  previousSpeedProfile=live.speedProfile;
+  for(const id of optionNumbers)if((document.activeElement!==$(id)||changedProfile&&['minIas','maxIas','maxMach','maxVs','ceiling'].includes(id))&&number(id)!==o[id])$(id).value=o[id];
   for(const id of optionFlags)$(id).checked=o[id];
   $('smoothing').value=o.autoSmooth?'auto':'manual';
   $('theme').value=live.theme;appearance();
@@ -498,17 +502,19 @@ function startDesktop(){
     '<p id="panelReadback"></p><div id="suggestions"'+(live.plan?'':' hidden')+'>'+
       pair('Suggested speed / heading','<span id="suggestSpeed"></span>')+
       pair('Suggested altitude / V/S','<span id="suggestHeight"></span>')+
-      '<p id="suggestLimit"></p></div>'+pair('Relay',safe($('relay').textContent))+
+      '<p id="suggestLimit"></p></div>'+pair('Relay',safe($('relay').querySelector('span').textContent||'—'))+
     pair('Lead sample age','<span id="leadAge"></span>')+
     (yes('observeOnly')?'<p><b>Read only.</b> These are suggestions. You decide what to set in the cockpit.</p>':
     '<p>When following starts, WingMan can turn on the autopilot, arm the autothrottle and select vertical speed. Check all three. You may still need to select speed mode.</p>'));
     renderPilotGuide(live);
   };
   $('diagnostics').onclick=()=>show('Traffic diagnostics',pair('Visible aircraft',live.rows.length)+
-    pair('Relay',safe($('relay').textContent))+pair('Active history',sampleCount(live.samples))+pair('Recorded track',live.routeLength.toFixed(2)+' NM')+
+    pair('Relay',safe($('relay').querySelector('span').textContent||'—'))+pair('Active history',sampleCount(live.samples))+pair('Recorded track',live.routeLength.toFixed(2)+' NM')+
     '<p>WingMan looks for nearby planes automatically. It needs a position to follow one.</p>');
   $('redline').onclick=()=>show('Airspeed limits',pair('Active limit',safe(live.source)+' · '+fmt(live.cap)+' kt')+
-    '<p>WingMan uses the speed limit from MSFS when available. In Manual, set knots and Mach separately. WingMan compares them at your air pressure and uses the lower speed. Set minimum speed separately.</p>');
+    '<p>With Manual maximum off, IAS and Mach show the limits from MSFS. As you climb, the Mach limit can lower the maximum IAS. A dash means no reading.</p>'+
+    '<p>WingMan stays 3 kt below the IAS limit and 0.01 below the Mach limit. The lower speed applies. The heading above shows the active limit.</p>'+
+    '<p>Turn on Manual maximum to set both limits separately. WingMan remembers them for this aircraft type. If MSFS provides neither limit, these values are the fallback.</p>');
   $('samplesInfo').onclick=()=>show('Position smoothing',pair('Position history',sampleCount(live.samples)+' · '+live.span.toFixed(1)+' s')+
     pair('Speed from positions',live.speedCheck==null?'—':fmt(live.speedCheck)+' kt')+
     '<p>WingMan uses fewer positions up close to react faster. Farther away, it uses more to smooth out small jumps.</p><p>At 10 updates per second it uses 3 positions up to 0.5 NM, 5 up to 2 NM, 8 up to 10 NM and 12 beyond. It uses fewer in turns or with slower updates.</p>');

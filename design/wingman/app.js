@@ -213,10 +213,20 @@ function reason(s,p,g) {
 function setMode(value,line) {
   mode=value;if(line)writeLog(line);drawList();render();
 }
+// Keep read-only measurements separate from the editable profile values.
+function showSpeedLimits(manual,ias,mach){
+  for(const [field,reading,value,digits] of [['maxIas','poleIas',ias,1],['maxMach','poleMach',mach,3]]){
+    const input=$(field),output=$(reading);
+    input.hidden=input.disabled=!manual;
+    output.hidden=manual;
+    const label=Number.isFinite(value)?value.toFixed(digits):'—';
+    if(output.textContent!==label)output.textContent=label;
+  }
+}
 function render(){
   if(isNative&&!live)return;
   const s=data(),p=prefs();
-  $('maxIas').disabled=$('maxMach').disabled=!yes('manual');
+  showSpeedLimits(yes('manual'),live?live.redlineIas:320,live?live.redlineMach:.82);
   $('samples').hidden=$('samples').disabled=$('smoothing').value==='auto';
   $('circleHeight').disabled=!yes('circleBelow');
   $('autoVs').disabled=!yes('alt');

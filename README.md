@@ -13,7 +13,7 @@ WingMan is a Windows 10/11 x64 formation-flying companion for Microsoft Flight S
 - Update selected speed, heading and altitude through standard SimConnect or the PMDG 737 SDK; optional automatic V/S matching.
 - Circle a grounded WingMan lead with a positive height offset, then resume formation guidance after takeoff.
 - Find nearby WingMan pilots, save favourites, and optionally include local MSFS contacts.
-- Record your own cockpit for troubleshooting with optional Dev mode. [Changes in 1.1.16](docs/WINGMAN-1.1.16.md)
+- Record your own cockpit for troubleshooting with optional Dev mode. [Changes in 1.1.17](docs/WINGMAN-1.1.17.md)
 - Filter position jumps and frozen samples; optionally reacquire after telemetry loss.
 - Keep a compact window on top, and check for updates every five minutes.
 
@@ -33,13 +33,15 @@ The desktop client checks the PMDG 737-600 through 737-900 on startup. If you ha
 
 Choose **Enable sharing** to let WingMan add or enable `EnableDataBroadcast=1` under `[SDK]` in the listed aircraft's `737_Options.ini`. This lets other local apps read cockpit data too. WingMan saves the original under `%LOCALAPPDATA%\WingMan\Backups\PMDG` and leaves CDU sharing unchanged. If MSFS is running, finish your flight and restart MSFS for the change to take effect. **Not now** leaves your files untouched and defers the question until the next WingMan launch.
 
-### PMDG 737 MCP checklist (next release)
+### PMDG 737 MCP checklist
 
 After you select **Follow user**, the checklist shows the next manual action, even while WingMan records the route. Red **!** means you need to act, **Auto** means WingMan is handling the step and green **✓** confirms the setting. The row clears after confirmation. Use **Cancel** or **Stop following** to end the request.
 
 If VNAV has closed the speed window, use **SPD INTV** to show the speed. Before leaving LNAV, match the heading selector to your current magnetic heading, then select **HDG SEL**. Only the axes you selected in WingMan need these steps.
 
 With **Altitude** and **Automatic V/S** enabled, WingMan checks the selected altitude before requesting V/S. During altitude capture the V/S window can close normally. Check the flight mode annunciations on the primary flight display if both MCP lights are off. If a correction is still needed and the 737 does not confirm V/S within five seconds, WingMan asks you to select V/S. Confirmed speed and heading control can continue during that wait.
+
+With **Manual maximum** off, the IAS and Mach fields show current simulator limits. The Mach limit can reduce the IAS ceiling as pressure falls. The active limit above the fields includes WingMan’s guidance margin. Your saved manual limits return when you enable **Manual maximum**. Profiles use the aircraft type and control adapter when known, with the aircraft title as a fallback.
 
 ## Build and test
 
@@ -57,7 +59,7 @@ if ($testRun.ExitCode -ne 0) { throw 'WingMan self-tests failed' }
 
 Outputs: `dist/WingMan/WingMan.exe`, `dist/WingMan.msi`, and `dist/WingMan-server-almalinux8-x64.tar.gz`. The self-contained executable needs no separate .NET installation. `-SkipPublish` does not require the production update-signing key. Forks must configure their own service and update trust key before distributing automatic updates.
 
-[GitHub Actions](https://github.com/rogiermaas/WingMan/actions) builds the Windows application/installer and Linux relay, runs the offline client and relay tests, and retains build artifacts. Production website releases are separate from CI artifacts. Version 1.1.16 keeps parked vehicles visible across short signal gaps and improves relay recovery. See [release notes](docs/WINGMAN-1.1.16.md).
+[GitHub Actions](https://github.com/rogiermaas/WingMan/actions) builds the Windows application/installer and Linux relay, runs the offline client and relay tests, and retains build artifacts. Production website releases are separate from CI artifacts. Version 1.1.17 adds a PMDG 737 cockpit checklist, improves altitude capture and shows live speed limits. See [release notes](docs/WINGMAN-1.1.17.md).
 
 ## Project and data
 

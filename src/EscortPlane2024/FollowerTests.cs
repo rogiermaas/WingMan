@@ -83,6 +83,14 @@ internal static class FollowerTests
         advisorySession.Refresh(now.AddSeconds(18), 18); advisoryController.Tick(now.AddSeconds(18));
         check(advisoryController.DesignSpeedAdvisory == "", "Effective flaps suppress an advisory based on the clean reference");
         check(AircraftIdentification.IsPmdg737("737-800 PAX BW HD", true, false), "PMDG preset without vendor in TITLE is identified by active instrument evidence");
+        check(AircraftIdentification.SharedTitle("737-800BDSF SSW",true)=="PMDG 737-800BDSF SSW" &&
+            AircraftIdentification.SharedTitle("PMDG 737-800BDSF SSW",true)=="PMDG 737-800BDSF SSW" &&
+            AircraftIdentification.SharedTitle("737-800BDSF SSW",false)=="737-800BDSF SSW",
+            "The public model includes PMDG exactly once when confirmed by the aircraft adapter");
+        check(AircraftIdentification.SharedTitle("FenixA321 CFM SL SC",false)=="Fenix A321 CFM SL SC" &&
+            AircraftIdentification.SharedTitle("iniBuilds A350",false)=="iniBuilds A350" &&
+            AircraftIdentification.SharedTitle("Boeing 737 MAX",false)=="Boeing 737 MAX" &&
+            AircraftIdentification.SharedTitle("",false)=="","Public model labels preserve variants and unknown manufacturers");
         check(!AircraftIdentification.IsPmdg737("Boeing 737 MAX", false, false), "A stock Boeing title alone cannot select the PMDG adapter");
         var periods = new List<uint>();
         var subscription = new Pmdg737(log, () => throw new InvalidOperationException("Unexpected native access"), (_, _) => { });

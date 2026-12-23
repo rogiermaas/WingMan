@@ -28,10 +28,17 @@ const Languages=(()=>{
       templates.push({start:key.split('{}')[0],pattern:new RegExp('^'+parts.join('(.+?)')+'$'),row});
     }
   }
+  // Specific messages must win over names, e.g. "Circling clockwise ..." before "Circling {}".
+  templates.sort((a,b)=>b.start.length-a.start.length || b.row[0].length-a.row[0].length);
   function translate(s){
     if(!index||!s||!/[A-Za-z]/.test(s))return s;
     const value=exact.get(s);
     if(value)return value[index];
+    // MSFS panel readback and flight guidance contain several independent lines.
+    // Split before matching templates so a wildcard cannot swallow another message.
+    if(s.includes('\n'))return s.split(/\r?\n/).map(translate).join('\n');
+    if(s.includes('. ') && /\. (?:Holding [0-9]|Right offset resumes |Circle IAS |Your minimum IAS )/.test(s))
+      return s.split(/(?<=\.) (?=Holding [0-9]|Right offset resumes |Circle IAS |Your minimum IAS )/).map(translate).join(' ');
     if(s.endsWith(' Click for details.'))return translate(s.slice(0,-' Click for details.'.length))+' '+translate('Click for details.');
     if(s.startsWith('Help · '))return translate('Help')+' · '+translate(s.slice('Help · '.length));
     if(s.startsWith('Commands stopped. ')&&s.endsWith('.'))return translate('Commands stopped.')+' '+translate(s.slice('Commands stopped. '.length,-1))+'.';
@@ -45,7 +52,9 @@ const Languages=(()=>{
       if(!s.startsWith(entry.start)||(s.includes(' · ')&&!entry.start.includes(' · ')))continue;
       const match=entry.pattern.exec(s);
       if(match){
-        if(entry.row[0].startsWith('{} command not confirmed'))match[1]=translate(match[1]);
+        if(entry.row[0].startsWith('{} command not confirmed')||
+          ['Target sample rejected: {}','Connection lost: {}','Update check: {}','{} reached. The lead is still pulling away.','{} did not confirm V/S mode'].includes(entry.row[0]))
+          match[1]=translate(match[1]);
         let i=0;return entry.row[index].replace(/\{\}/g,()=>match[++i]);
       }
     }
@@ -143,7 +152,70 @@ const Languages=(()=>{
   return {init,select,translate,setTips};
   // English | Nederlands | Deutsch | Français
   function catalogue(){return `
+Autothrottle arm state unavailable. Check the aircraft switches.|Stand van A/T ARM onbekend. Controleer de schakelaar in de cockpit.|Stellung von A/T ARM unbekannt. Prüfe den Schalter im Cockpit.|État de A/T ARM inconnu. Vérifiez le sélecteur dans le cockpit.
+Autothrottle armed.|A/T staat op ARM.|A/T steht auf ARM.|A/T est sur ARM.
+Simulator does not report autothrottle armed. Check the aircraft switches.|MSFS bevestigt A/T ARM niet. Controleer de schakelaar in de cockpit.|MSFS bestätigt A/T ARM nicht. Prüfe den Schalter im Cockpit.|MSFS ne confirme pas A/T ARM. Vérifiez le sélecteur dans le cockpit.
+Autothrottle is not armed.|A/T staat niet op ARM.|A/T steht nicht auf ARM.|A/T n’est pas sur ARM.
+The flashing red label shows the next cockpit step. Green means confirmed. Auto means WingMan is handling it.|Rood knippert als je zelf iets moet doen. Groen betekent bevestigd. Bij Auto regelt WingMan het.|Rot blinkt, wenn du etwas tun musst. Grün bedeutet bestätigt. Bei Auto übernimmt WingMan.|Le rouge clignote si vous devez agir. Le vert confirme le réglage. En mode Auto, WingMan s’en charge.
+On the 737, V/S can switch off as you reach the selected altitude. Check the flight modes on the primary flight display before pressing V/S.|In de 737 kan V/S uitgaan als je de ingestelde hoogte nadert. Kijk eerst op je hoofdscherm (PFD) welke vluchtmodus actief is.|In der 737 kann V/S beim Erreichen der gewählten Höhe ausgehen. Prüfe vor dem Drücken von V/S den aktiven Modus auf dem PFD.|Sur le 737, V/S peut se désactiver près de l’altitude choisie. Vérifiez le mode actif sur le PFD avant d’appuyer sur V/S.
+PMDG 737 · Cockpit controls|PMDG 737 · Bediening|PMDG 737 · Bedienung|PMDG 737 · Commandes
+With VNAV active and the speed window blank, press SPD INTV to show the speed. Before leaving LNAV, set HDG to your current heading, then press HDG SEL.|Is VNAV actief en het snelheidsvenster leeg? Druk op SPD INTV. Wil je LNAV verlaten? Zet HDG eerst op je huidige koers en druk dan op HDG SEL.|Ist VNAV aktiv und das Geschwindigkeitsfenster leer? Drücke SPD INTV. Stelle vor dem Verlassen von LNAV mit HDG den aktuellen Steuerkurs ein und drücke dann HDG SEL.|Si VNAV est actif et que la vitesse ne s’affiche pas, appuyez sur SPD INTV. Pour quitter LNAV, réglez HDG sur votre cap actuel, puis appuyez sur HDG SEL.
+Holding {} ft above the lead's ground; follow resumes above {} ft AGL.|Je cirkelt {} ft boven de grond onder de leider. Je volgt weer boven {} ft AGL.|Du kreist {} ft über dem Gelände unter dem Leader. Über {} ft AGL folgst du wieder.|Vous tournez à {} ft au-dessus du sol sous le leader. Le suivi reprend au-dessus de {} ft AGL.
+Following requires true airspeed above 50 kt (currently {} kt)|Volgen kan boven 50 kt TAS. Nu {} kt.|Zum Folgen sind mehr als 50 kt TAS nötig. Aktuell {} kt.|Le suivi exige plus de 50 kt TAS. Vitesse actuelle de {} kt.
+MSFS air pressure is outside the usable range|MSFS geeft een ongeldige luchtdruk door|MSFS meldet einen ungültigen Luftdruck|Pression atmosphérique MSFS incorrecte
+MSFS air temperature is outside the usable range|MSFS geeft een ongeldige temperatuur door|MSFS meldet eine ungültige Lufttemperatur|Température de l’air MSFS incorrecte
+MSFS Mach speed is outside the usable range|MSFS geeft een ongeldig Machgetal door|MSFS meldet eine ungültige Machzahl|Nombre de Mach MSFS incorrect
+Waiting for valid true airspeed from MSFS|Wacht op TAS|Warte auf TAS|En attente de TAS
+Waiting for valid true heading from MSFS|Wacht op ware koers|Warte auf rechtweisenden Kurs|En attente du cap vrai
+Waiting for valid magnetic heading from MSFS|Wacht op magnetische koers|Warte auf Magnetkurs|En attente du cap magnétique
+Waiting for valid indicated altitude from MSFS|Wacht op hoogtemeter|Warte auf Höhenmesser|En attente de l’altimètre
+Waiting for valid air pressure from MSFS|Wacht op luchtdruk|Warte auf Luftdruck|En attente de la pression
+Waiting for valid air temperature from MSFS|Wacht op luchttemperatuur|Warte auf Lufttemperatur|En attente de la température
+Waiting for valid Mach speed from MSFS|Wacht op Machgetal|Warte auf Machzahl|En attente du nombre de Mach
+Waiting for valid flap position from MSFS|Wacht op klepstand|Warte auf Klappenstellung|En attente des volets
+Waiting for valid gear position from MSFS|Wacht op stand landingsgestel|Warte auf Fahrwerksposition|En attente du train
+Waiting for valid simulation rate from MSFS|Wacht op simulatiesnelheid|Warte auf Simulationsrate|En attente de la vitesse de simulation
+Waiting for valid stall speed from MSFS|Wacht op overtreksnelheid|Warte auf Überziehgeschwindigkeit|En attente de la vitesse de décrochage
+Measured IAS is below the clean design-speed reference ({} kt).|IAS ligt onder de referentie met ingetrokken kleppen ({} kt).|Die IAS liegt unter dem Referenzwert mit eingefahrenen Klappen ({} kt).|L’IAS est sous la référence volets rentrés ({} kt).
+Please use a shorter pilot name (64 UTF-8 bytes maximum).|Kies een kortere pilootnaam (maximaal 64 bytes in UTF-8).|Wähle einen kürzeren Pilotennamen (höchstens 64 UTF-8-Bytes).|Choisissez un nom de pilote plus court (64 octets UTF-8 maximum).
+Enter a pilot name of up to 64 UTF-8 bytes.|Vul een pilootnaam in van maximaal 64 bytes in UTF-8.|Gib einen Pilotennamen mit maximal 64 UTF-8-Bytes ein.|Saisissez un nom de pilote de 64 octets UTF-8 maximum.
+Cannot form a follow loop|Jullie kunnen elkaar niet tegelijk volgen|Ihr könnt euch nicht gegenseitig folgen|Vous ne pouvez pas vous suivre mutuellement
+Check the PMDG CMD disengage bar and SDK|Controleer de CMD-hendel en gegevensdeling van PMDG|Prüfe den CMD-Trennbügel und die Datenfreigabe von PMDG|Vérifiez la barre de déconnexion CMD et le partage de données PMDG
+MSFS aircraft updates are delayed. Listed positions may be out of date.|Verkeersgegevens vertraagd. De posities in de lijst kunnen verouderd zijn.|Verkehrsdaten verzögert. Die Positionen in der Liste können veraltet sein.|Données de trafic retardées. Les positions affichées peuvent être anciennes.
+Telemetry expired or clock changed; reconnect|Gegevens verouderd of klok gewijzigd. Verbind opnieuw.|Daten veraltet oder Uhr geändert. Verbinde dich erneut.|Données périmées ou horloge modifiée. Reconnectez-vous.
+Relay clock changed|Serverklok gewijzigd|Serverzeit geändert|Horloge du serveur modifiée
+Disconnected|Verbinding verbroken|Getrennt|Déconnecté
+Simulator closed|Simulator afgesloten|Simulator geschlossen|Simulateur fermé
+Simulator paused|Simulator gepauzeerd|Simulator pausiert|Simulateur en pause
+Simulation stopped|Simulatie gestopt|Simulation beendet|Simulation arrêtée
+Connection timed out|Verbinding verlopen|Zeitüberschreitung der Verbindung|Délai de connexion dépassé
+MSFS did not return a position|MSFS geeft geen positie door|MSFS meldet keine Position|MSFS n’a pas transmis de position
+SimConnect download failed; retrying in five minutes.|Download van SimConnect mislukt. Nieuwe poging over vijf minuten.|SimConnect-Download fehlgeschlagen. Neuer Versuch in fünf Minuten.|Échec du téléchargement de SimConnect. Nouvel essai dans cinq minutes.
+Scan again|Opnieuw zoeken|Erneut suchen|Nouvelle recherche
+Operation|Actie|Aktion|Action
+Interface|Bediening|Oberfläche|Interface
+Cockpit|Cockpit|Cockpit|Cockpit
+Towbar|Sleepstang|Schleppstange|Barre de remorquage
+Going online...|Verbinden…|Verbindung wird hergestellt…|Connexion en cours…
+Connecting...|Verbinding maken…|Verbindung wird hergestellt…|Connexion en cours…
+Target changed|Andere leider gekozen|Leader gewechselt|Changement de leader
+Target sample rejected: {}|Positiemeting afgewezen · {}|Positionsmessung verworfen · {}|Mesure de position rejetée · {}
+different name|andere naam|anderer Name|nom différent
+invalid position|ongeldige positie|ungültige Position|position incorrecte
+non-increasing timestamp|tijdstip loopt niet op|Zeitstempel steigt nicht|horodatage non croissant
+confirming route after a short gap|route controleren na korte onderbreking|Route nach kurzer Unterbrechung prüfen|vérification de la route après une brève interruption
+implausible horizontal jump|onverwachte positiesprong|unplausibler Positionssprung|saut de position improbable
+implausible vertical jump|onverwachte hoogtesprong|unplausibler Höhensprung|saut d’altitude improbable
+multiplayer position frozen|positie van medespeler staat stil|Position des Mitspielers eingefroren|position du joueur figée
+multiplayer position moved backwards|positie van medespeler sprong terug|Position des Mitspielers sprang zurück|position du joueur revenue en arrière
+multiplayer position correction|positie van medespeler gecorrigeerd|Position des Mitspielers korrigiert|position du joueur corrigée
+target identity changed; reconnect to reacquire|andere piloot herkend. Verbind opnieuw.|anderer Pilot erkannt. Verbinde dich erneut.|autre pilote détecté. Reconnectez-vous.
 Language|Taal|Sprache|Langue
+Maximum IAS|Maximale IAS|Maximale IAS|IAS maximale
+Automatic shows the current speed limits. Manual shows your saved limits for this aircraft type.|Hier zie je de actuele grenzen. Met Eigen maximum zie je de opgeslagen grenzen voor dit toesteltype.|Automatisch siehst du die aktuellen Grenzen. Manuell siehst du deine gespeicherten Grenzen für diesen Flugzeugtyp.|En automatique, les limites actuelles s’affichent. En manuel, vous voyez vos limites pour ce type d’avion.
+With Manual maximum off, IAS and Mach show the limits from MSFS. As you climb, the Mach limit can lower the maximum IAS. A dash means no reading.|Als Eigen maximum uitstaat, zie je de grenzen van MSFS. Bij het stijgen kan de Mach-limiet de maximale IAS verlagen. Een streepje betekent dat de meting ontbreekt.|Ist das manuelle Maximum aus, siehst du die Grenzen von MSFS. Im Steigflug kann die Machgrenze die maximale IAS senken. Ein Strich bedeutet, dass der Messwert fehlt.|Si le maximum manuel est désactivé, les limites de MSFS s’affichent. En montée, la limite de Mach peut réduire l’IAS maximale. Un tiret indique une valeur indisponible.
+WingMan stays 3 kt below the IAS limit and 0.01 below the Mach limit. The lower speed applies. The heading above shows the active limit.|WingMan houdt 3 kt onder de IAS-grens en 0,01 onder de Mach-grens aan. De laagste snelheid geldt. Bovenaan zie je de actieve limiet.|WingMan bleibt 3 kt unter der IAS-Grenze und 0,01 unter der Machgrenze. Der niedrigere Wert gilt. Oben siehst du die aktive Grenze.|WingMan garde une marge de 3 kt en IAS et de 0,01 en Mach. La vitesse la plus basse s’applique. La limite active figure en haut.
+Turn on Manual maximum to set both limits separately. WingMan remembers them for this aircraft type. If MSFS provides neither limit, these values are the fallback.|Zet Eigen maximum aan om beide grenzen apart in te stellen. WingMan onthoudt ze per toesteltype en gebruikt ze ook als MSFS geen van beide grenzen doorgeeft.|Aktiviere das manuelle Maximum, um beide Grenzen getrennt einzustellen. WingMan speichert sie je Flugzeugtyp und verwendet sie auch, wenn MSFS keine der beiden Grenzen meldet.|Activez le maximum manuel pour régler les deux limites séparément. WingMan les mémorise par type d’avion et les utilise aussi si MSFS ne fournit aucune limite.
 Tips & info|Tips en info|Tipps und Info|Astuces et infos
 Simulation rate|Simulatiesnelheid|Simulationsrate|Vitesse de simulation
 Let WingMan adjust your climb or descent to reach the selected height.|Laat WingMan je stijg- of daalsnelheid aanpassen om de gekozen hoogte te bereiken.|WingMan passt die Steig- oder Sinkrate an die gewählte Höhe an.|WingMan règle la vitesse de montée ou de descente pour atteindre l’altitude choisie.
@@ -615,7 +687,7 @@ Suggested altitude / V/S|Advies hoogte / V/S|Vorschlag Höhe / V/S|Altitude / V/
 Lead sample age|Leeftijd meting leider|Alter der Daten|Âge des données
 Read only.|Alleen lezen.|Nur lesen.|Lecture seule.
 These are suggestions. You decide what to set in the cockpit.|Dit zijn adviezen. Jij bepaalt wat je instelt in de cockpit.|Das sind Vorschläge. Du entscheidest, was du im Cockpit einstellst.|Ce sont des suggestions. Vous choisissez les réglages dans le cockpit.
-When following starts, WingMan can turn on the autopilot, arm the autothrottle and select vertical speed. Check all three. You may still need to select speed mode.|Bij de start kan WingMan de automatische piloot aanzetten, de autothrottle gereedzetten en V/S kiezen. Controleer alle drie. Soms moet je zelf de snelheidsmodus kiezen.|Beim Start kann WingMan den Autopiloten einschalten, die Schubautomatik vorbereiten und V/S wählen. Prüfe alle drei. Eventuell musst du den Geschwindigkeitsmodus noch wählen.|Au début du suivi, WingMan peut activer le pilote automatique, armer l’automanette et sélectionner la vitesse verticale. Vérifiez les trois. Vous devrez parfois choisir le mode vitesse.
+When following starts, WingMan can turn on the autopilot, arm the autothrottle and select vertical speed. Check all three. You may still need to select speed mode.|Bij de start kan WingMan de automatische piloot (AP) aanzetten, A/T op ARM zetten en V/S kiezen. Controleer alle drie. Soms moet je zelf de snelheidsmodus kiezen.|Beim Start kann WingMan den Autopiloten einschalten, die Schubautomatik vorbereiten und V/S wählen. Prüfe alle drei. Eventuell musst du den Geschwindigkeitsmodus noch wählen.|Au début du suivi, WingMan peut activer le pilote automatique, armer l’automanette et sélectionner la vitesse verticale. Vérifiez les trois. Vous devrez parfois choisir le mode vitesse.
 Visible aircraft|Zichtbare toestellen|Sichtbare Flugzeuge|Avions visibles
 Active history|Recente metingen|Letzte Messungen|Mesures récentes
 Recorded track|Opgenomen route|Aufgezeichnete Route|Trajet enregistré
@@ -746,9 +818,9 @@ Demo only. No connection to MSFS.|Voorbeeld zonder MSFS-verbinding.|Vorschau ohn
 Stop commands. Leave selectors unchanged.|Stop opdrachten. Laat de instellingen staan.|Befehle stoppen. Einstellungen beibehalten.|Arrêter les commandes. Garder les réglages.
 Stop following before changing lead|Stop het volgen om een andere leider te kiezen|Beende zuerst den Folgeflug|Arrêtez le suivi avant de changer de leader
 Lead locked|Leider vergrendeld|Leader gesperrt|Leader verrouillé
-When following starts, WingMan can turn on the autopilot, arm the autothrottle and select vertical speed. Check your cockpit.|Bij de start kan WingMan de automatische piloot aanzetten, de autothrottle gereedzetten en V/S kiezen. Controleer je cockpit.|WingMan kann beim Start den Autopiloten einschalten, die Schubautomatik vorbereiten und V/S wählen. Prüfe das Cockpit.|WingMan peut activer le pilote automatique, armer l’automanette et sélectionner la vitesse verticale. Vérifiez le cockpit.
+When following starts, WingMan can turn on the autopilot, arm the autothrottle and select vertical speed. Check your cockpit.|Bij de start kan WingMan de automatische piloot (AP) aanzetten, A/T op ARM zetten en V/S kiezen. Controleer je cockpit.|WingMan kann beim Start den Autopiloten einschalten, die Schubautomatik vorbereiten und V/S wählen. Prüfe das Cockpit.|WingMan peut activer le pilote automatique, armer l’automanette et sélectionner la vitesse verticale. Vérifiez le cockpit.
 At or below {} ft above the ground, the other pilot triggers a clockwise circle. WingMan uses the ground under that plane to set your height.|Vliegt de ander op of onder {} ft boven de grond? Dan cirkel je rechtsom. WingMan gebruikt de grond onder dat toestel als referentie voor je hoogte.|Fliegt der andere Pilot auf oder unter {} ft über Grund, kreist du rechtsherum. Der Boden unter seinem Flugzeug dient als Höhenbezug.|Si le leader vole à {} ft du sol ou plus bas, vous tournez à droite en cercle. WingMan utilise le sol sous son avion pour régler votre altitude.
-Resume above {} ft AGL when the other plane has a clear direction and moves faster than 40 knots. WingMan needs its height above ground (AGL). Watch for hills on your route.|Je volgt weer als de ander boven {} ft boven de grond komt, een duidelijke koers heeft en sneller vliegt dan 40 knopen. Zijn hoogte boven de grond (AGL) moet bekend zijn. Let op heuvels.|Der Folgeflug geht weiter, wenn der Leader über {} ft über Grund mit klarem Kurs und mehr als 40 Knoten fliegt. Seine Höhe über Grund (AGL) muss bekannt sein. Achte auf Hügel.|Le suivi reprend au-dessus de {} ft du sol si le leader suit une direction claire à plus de 40 nœuds. Sa hauteur au-dessus du sol (AGL) doit être connue. Surveillez le relief.
+Resume above {} ft AGL when the other plane has a clear direction and moves faster than 40 knots. WingMan needs its height above ground (AGL). Watch for hills on your route.|Je volgt weer zodra de ander hoger vliegt dan {} ft AGL, een vaste koers heeft en sneller gaat dan 40 knopen. AGL is de hoogte boven de grond. Let op heuvels.|Der Folgeflug geht weiter, wenn der Leader über {} ft über Grund mit klarem Kurs und mehr als 40 Knoten fliegt. Seine Höhe über Grund (AGL) muss bekannt sein. Achte auf Hügel.|Le suivi reprend au-dessus de {} ft du sol si le leader suit une direction claire à plus de 40 nœuds. Sa hauteur au-dessus du sol (AGL) doit être connue. Surveillez le relief.
 Resume above {} ft AGL|Hervat boven {} ft AGL|Weiter über {} ft AGL|Reprise au-dessus de {} ft AGL
 Minimum IAS must be below {} kt|Minimale IAS moet lager zijn dan {} kt|Minimale IAS muss unter {} kt liegen|L’IAS minimale doit être inférieure à {} kt
 Lead {} ft AGL|Leider {} ft AGL|Leader {} ft AGL|Leader à {} ft AGL
@@ -829,7 +901,7 @@ PMDG SDK data unavailable — reload the aircraft after enabling data broadcast|
 Autopilot readback unavailable|AP niet uitleesbaar|Autopilotwerte nicht lesbar|Impossible de lire les valeurs du pilote automatique
 Confirm AP and autothrottle arm before continuing|Controleer AP en zet A/T op ARM|Prüfe den AP und stelle die Schubautomatik auf ARM|Vérifiez le pilote automatique et armez l’automanette
 PMDG speed window is blank — select a speed mode first|Snelheidsvenster leeg. Kies eerst een snelheidsmodus.|PMDG-Geschwindigkeitsfenster leer. Wähle einen Geschwindigkeitsmodus.|Fenêtre de vitesse vide. Choisissez un mode vitesse.
-Automatic PMDG height matching requires CMD A or CMD B engaged|Hoogte volgen? Zet CMD A of B aan|Für die Höhenanpassung CMD A oder CMD B einschalten|Activez CMD A ou CMD B pour suivre l’altitude
+Automatic PMDG height matching requires CMD A or CMD B engaged|Hoogte volgen? Zet CMD A of CMD B aan|Für die Höhenanpassung CMD A oder CMD B einschalten|Activez CMD A ou CMD B pour suivre l’altitude
 Automatic height matching requires the aircraft autopilot engaged|Hoogte volgen? Zet de AP aan|Schalte für die Höhenanpassung den Autopiloten ein|Activez le pilote automatique pour suivre l’altitude
 Select V/S or altitude hold in the aircraft, or uncheck automatic V/S|Kies V/S of ALT HOLD in het toestel of zet automatische V/S uit|Wähle V/S oder ALT HOLD oder schalte die automatische V/S aus|Choisissez V/S ou ALT HOLD ou désactivez la V/S automatique
 Invalid speed selector readback|Ingestelde snelheid ongeldig|Ungültige Sollgeschwindigkeit|Vitesse sélectionnée invalide
@@ -923,7 +995,7 @@ Relay round trip|Reactietijd server|Serverlaufzeit|Temps aller-retour
 speed|snelheid|Tempo|vitesse
 heading|koers|Kurs|cap
 altitude|hoogte|Höhe|altitude
-Armed does not confirm active speed control. WingMan leaves AP master and autothrottle to you. Escape stops further commands while the app has focus.|Gereed betekent niet dat de snelheid al geregeld wordt. Bedien de AP en autothrottle zelf. Druk in WingMan op Esc om opdrachten te stoppen.|Bereit bedeutet noch keine aktive Geschwindigkeitsregelung. Du bedienst AP und Schubautomatik selbst. Esc stoppt Befehle im aktiven Fenster.|Armée ne veut pas dire que la vitesse est régulée. Vous gérez le pilote automatique et l’automanette. Échap arrête les commandes dans la fenêtre active.
+Armed does not confirm active speed control. WingMan leaves AP master and autothrottle to you. Escape stops further commands while the app has focus.|Gereed betekent niet dat de snelheid al geregeld wordt. Bedien AP en A/T zelf. Druk in WingMan op Esc om opdrachten te stoppen.|Bereit bedeutet noch keine aktive Geschwindigkeitsregelung. Du bedienst AP und Schubautomatik selbst. Esc stoppt Befehle im aktiven Fenster.|Armée ne veut pas dire que la vitesse est régulée. Vous gérez le pilote automatique et l’automanette. Échap arrête les commandes dans la fenêtre active.
 List updates|Lijstverversing|Listenaktualisierung|Actualisation de liste
 MSFS scan|MSFS-scan|MSFS-Suche|Recherche MSFS
 Every 5 s|Elke 5 s|Alle 5 s|Toutes les 5 s

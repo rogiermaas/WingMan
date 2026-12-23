@@ -588,18 +588,27 @@ internal sealed partial class MainForm : Form
         Notice("Relay", relayError);
         Notice("MSFS traffic", bridgeError);
         var ap = controller.Readback;
-        actual.Text = ap == null ? "Selected-value readback unavailable." : $"Aircraft selectors: {(ap.MachMode ? $"M{ap.Mach:F2}" : $"{ap.Ias:F0} kt")} · HDG {ap.Heading:F0}° · ALT {ap.Altitude:F0} ft · V/S {ap.Vs:F0} ft/min"
+        var panel = controller.IsPmdg ? sim.PmdgState : null;
+        var selectedSpeed = panel?.SpeedBlank == true || ap == null ? "—" : ap.MachMode ? $"M{ap.Mach:F2}" : $"{ap.Ias:F0} kt";
+        var selectedVs = panel?.VsBlank == true || ap == null ? "—" : $"{ap.Vs:F0} ft/min";
+        actual.Text = ap == null ? "Selected-value readback unavailable." : $"Aircraft selectors: {selectedSpeed} · HDG {ap.Heading:F0}° · ALT {ap.Altitude:F0} ft · V/S {selectedVs}"
             + "\n" + ap.AutothrottleStatus;
-        if (sim.Connected && sim.OwnTitle.Length > 0 && limitsAircraft != sim.OwnTitle + controller.Adapter && sim.Flight is { Valid: true } air && o != null)
+        var typeKey = AircraftTypeKey;
+        var identityChanged = limitsAircraft != sim.OwnTitle + controller.Adapter;
+        // ATC MODEL arrives separately, often a few seconds after TITLE.
+        if (sim.Connected && sim.OwnTitle.Length > 0 && (identityChanged || typeKey.Length>0 && typeKey!=loadedTypeKey)
+            && sim.Flight is { Valid: true } air && o != null)
         {
             var changedAircraft = savedAircraft != sim.OwnTitle || savedAdapter != controller.Adapter;
             var repairLegacy = speedLimitsVersion < AircraftSpeedLimits.Version && AircraftSpeedLimits.IsLegacyCollapsedRange(Settings(), air);
-            if (changedAircraft || repairLegacy)
+            loadedTypeKey = typeKey;
+            var hasTypeProfile = typeKey.Length>0 && profiles.ContainsKey(typeKey);
+            if (changedAircraft || repairLegacy || hasTypeProfile)
             {
                 var oldLimits = Settings(); var limits = AircraftSpeedLimits.Suggest(air, controller.IsPmdg);
                 settingsLoading = true;
                 minIas.Value = (decimal)limits.Min; maxIas.Value = (decimal)limits.Max;
-                if (changedAircraft) { overrideMaxSpeed.Checked = false; RecallProfile(); }
+                if (changedAircraft || hasTypeProfile && !repairLegacy) { overrideMaxSpeed.Checked = false; RecallProfile(); }
                 settingsLoading = false; controller.ApplySettings(Settings());
                 log.Write("speed_limits_initialized", new { repairLegacy, oldMin = oldLimits.MinIas, oldMax = oldLimits.MaxIas, limits.Min, limits.Max, air.DesignCruiseSpeed });
                 if (changedAircraft) controller.Stop("Review speed limits for this aircraft, then enable Follow user");

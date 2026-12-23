@@ -3,6 +3,35 @@ namespace EscortPlane2024;
 internal static class AircraftSpeedLimits
 {
     public const int Version = 1;
+    // ATC MODEL may be a localization token, e.g. ATCCOM.AC_MODEL B738.0.text.
+    // Unknown or incomplete identities must not group unrelated aircraft.
+    internal static string TypeKey(string? model, AircraftPanel panel = AircraftPanel.Standard)
+    {
+        var value = (model ?? "").Trim().ToUpperInvariant();
+        if (value.StartsWith("ATCCOM.AC_MODEL ", StringComparison.Ordinal))
+            value = value["ATCCOM.AC_MODEL ".Length..].Split('.')[0].Trim();
+        if (value.Length is < 2 or > 4 || !value.All(char.IsAsciiLetterOrDigit) ||
+            !char.IsAsciiLetter(value[0]) || value is "NONE" or "NULL" or "ZZZZ" or "UNKN" or "NIL" or "NA")
+            return "";
+        return $"ICAO|{value}|{panel}";
+    }
+
+    // Display the aircraft limits before applying WingMan's guidance margin.
+    // A Mach limit can bind below a fixed IAS limit as static pressure falls.
+    internal static (double? Ias, double? Mach) Redline(FlightTelemetry? f, OwnTelemetry? own, DateTimeOffset now)
+    {
+        if (f == null || (now-f.ReceivedAt).TotalSeconds is <0 or >2) return (null,null);
+        var ias = f.BarberPoleIas;
+        if (f.BarberPoleMach is double mach && f.AmbientPressure is >1000 and <150000)
+        {
+            var calibration = own is { IndicatedSpeedKnots: > 30 } && double.IsFinite(own.IndicatedSpeedKnots) &&
+                (now-own.ReceivedAt).TotalSeconds is >=0 and <=2 && f.Mach is >.1 and <1.5
+                ? Math.Clamp(own.IndicatedSpeedKnots / GuidanceController.Cas(f.Mach, f.AmbientPressure), .8, 1.2) : 1;
+            var equivalent = GuidanceController.Cas(mach, f.AmbientPressure) * calibration;
+            ias = Math.Min(ias ?? double.PositiveInfinity, equivalent);
+        }
+        return (ias,f.BarberPoleMach);
+    }
     // Use aircraft design data, never a sample taken during the takeoff roll.
     public static (double Min, double Max) Suggest(FlightTelemetry flight, bool pmdg)
     {

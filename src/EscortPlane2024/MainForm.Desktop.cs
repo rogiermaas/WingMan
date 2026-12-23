@@ -59,6 +59,9 @@ internal sealed partial class MainForm
     internal sealed record Options(bool DevAutoSend, bool Route, bool Auto, bool Hold, bool Assist, int Ceiling, string Theme, int Circle);
     private sealed record Profile(decimal Minimum, decimal Maximum, decimal Mach, decimal Vs, bool Override, int Ceiling);
     private Dictionary<string, Profile> profiles = [];
+    private string loadedTypeKey = "";
+    private string AircraftTypeKey => AircraftSpeedLimits.TypeKey(sim.OwnDetails[1],
+        AircraftControls.Identify(sim.OwnTitle,sim.Follower.IsPmdg));
     private string ProfileKey => sim.OwnTitle.Trim().ToUpperInvariant() + "|" + sim.Follower.Adapter;
     private static T? SavedValue<T>(string name)
     {
@@ -80,13 +83,21 @@ internal sealed partial class MainForm
         UserPreferences.Put("FlightOptions", JsonSerializer.Serialize(new Options(devMode, routeMode, autoSmooth, holdLast, assist,
             altitudeCeiling, appearance, (int)circleHeight.Value)));
         if (sim.OwnTitle.Length == 0 || limitsAircraft != sim.OwnTitle + sim.Follower.Adapter || !Settings().Valid) return;
-        profiles[ProfileKey] = new(minIas.Value, maxIas.Value, maxMach.Value, maxVs.Value, overrideMaxSpeed.Checked, altitudeCeiling);
+        var current = new Profile(minIas.Value, maxIas.Value, maxMach.Value, maxVs.Value, overrideMaxSpeed.Checked, altitudeCeiling);
+        profiles[ProfileKey] = current;
+        if (loadedTypeKey.Length != 0 && loadedTypeKey == AircraftTypeKey)
+            profiles[loadedTypeKey] = current;
         UserPreferences.Put("AircraftProfiles", JsonSerializer.Serialize(profiles));
     }
     private void RecallProfile()
     {
         altitudeCeiling = 45000;
-        if (!profiles.TryGetValue(ProfileKey, out var p) || p is null) return;
+        // A new aircraft starts from WingMan defaults, never the previous aircraft's manual limits.
+        var defaults = new FormationSettings();
+        maxMach.Value = (decimal)defaults.MaxMach;
+        maxVs.Value = (decimal)defaults.MaxVs;
+        if (!profiles.TryGetValue(loadedTypeKey, out var p)) profiles.TryGetValue(ProfileKey, out p);
+        if (p is null) return;
         if (p.Minimum < 40 || p.Maximum > 600 || p.Minimum >= p.Maximum || p.Mach is < .2m or > .95m || p.Vs is < 100 or > 6000) return;
         minIas.Value = p.Minimum; maxIas.Value = p.Maximum; maxMach.Value = p.Mach; maxVs.Value = p.Vs;
         overrideMaxSpeed.Checked = p.Override; altitudeCeiling = Math.Clamp(p.Ceiling, 1000, 45000);
@@ -588,7 +599,10 @@ internal sealed partial class MainForm
             Busy ? (followSelectedAt != null ? preparing ?? follower.BlockReason(now) ?? "Checking flight modes" : follower.Status) :
             settingsError ?? (row?.Cached == true ? "Waiting for fresh lead data" : row?.AppOnly == true ? "Connected to WingMan. No live position available." : sim.Paused ? "Simulation paused" : sim.Flight?.SimRate != 1 && sim.Connected ? "Set simulation rate to 1×" : sim.Flight?.OnGround != 0 && sim.Connected ? "Take off and climb to 500 ft AGL" :
             sim.Flight?.AboveGround < 500 ? "Climb to 500 ft AGL" : !sim.Connected ? "Waiting for MSFS" : row?.CanFollow == true ? "Preview · No commands sent" : "Select a live aircraft");
-        var cap = sim.Flight is { Valid: true } flight && sim.Own is { } ownData && double.IsFinite(ownData.IndicatedSpeedKnots)
+        var redline = AircraftSpeedLimits.Redline(sim.Connected ? sim.Flight : null, sim.Own, now);
+        var cap = sim.Connected && sim.Flight is { Valid: true } flight && sim.Own is { } ownData &&
+            (now-flight.ReceivedAt).TotalSeconds is >=0 and <=2 && (now-ownData.ReceivedAt).TotalSeconds is >=0 and <=2 &&
+            double.IsFinite(ownData.IndicatedSpeedKnots)
             ? AircraftSpeedLimits.Ceiling(s, flight, Math.Clamp(ownData.IndicatedSpeedKnots / GuidanceController.Cas(flight.Mach, flight.AmbientPressure), .8, 1.2))
             : (s.MaxIas, "Fallback", false);
         var plan = Busy ? follower.Preview : null;
@@ -652,7 +666,8 @@ internal sealed partial class MainForm
             master = indicators.Master,
             vsMode = indicators.Vertical,
             ap = indicators.Master != null || indicators.Vertical != null ? actual.Text : "—",
-            cap = cap.Item1,
+            cap = cap.Item1, redlineIas = redline.Ias, redlineMach = redline.Mach,
+            speedProfile = loadedTypeKey.Length > 0 ? loadedTypeKey : ProfileKey,
             source = cap.Item3 ? "MSFS" : s.OverrideMaxSpeed ? "Manual" : "Fallback",
             filters = multiplayerFilter.Value,
             samples = Busy ? sim.Focus.SamplesUsed : 0,

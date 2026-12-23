@@ -7,7 +7,7 @@ const Hints=(()=>{
     assist:["Auto AP / A/T / V/S","At the start, WingMan can turn on AP, arm A/T and select V/S. Check the modes in the cockpit."],
     minIas:["Minimum IAS","Set the lowest indicated speed WingMan may request. Choose a value for your aircraft."],
     manual:["Manual maximum","Use your own speed limits instead of the limit reported by MSFS."],
-    maxIas:["IAS / Mach","WingMan uses the lower of the two limits at your current altitude."],
+    maxIas:["IAS / Mach","Automatic shows the current speed limits. Manual shows your saved limits for this aircraft type."],
     ceiling:["Altitude ceiling","Set the highest altitude WingMan may request. A lower aircraft limit still applies."],
     circleBelow:["Circle below threshold","Circle when the lead is low. Resume following when the lead climbs clear of the threshold."],
     circleHeight:["Lead height (AGL)","Use the lead’s height above the ground below it. Following can resume 100 ft above this setting."],

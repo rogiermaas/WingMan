@@ -88,6 +88,24 @@ internal static class CatchUpTests
         check(Math.Abs(limited.Mach * sound * Math.Cos(commandedHeading) + windNorth) < .05,
             "Speed-limited catch-up corrects crosswind using the commanded airspeed");
         var ribbon = session.Flight with { BarberPoleIas = 280, BarberPoleMach = .90 };
+        var freighter = AircraftSpeedLimits.TypeKey("ATCCOM.AC_MODEL B738.0.text", AircraftPanel.Pmdg737);
+        check(freighter=="ICAO|B738|Pmdg737" &&
+            AircraftSpeedLimits.TypeKey(" b738 ", AircraftPanel.Pmdg737)==freighter &&
+            AircraftSpeedLimits.TypeKey("B738")!=freighter &&
+            AircraftSpeedLimits.TypeKey("B78X")!=freighter && AircraftSpeedLimits.TypeKey("ZZZZ")=="" &&
+            AircraftSpeedLimits.TypeKey(null)=="","Type profiles accept native MSFS model tokens and isolate unrelated aircraft");
+        var fl390 = ribbon with {BarberPoleIas=253.724, BarberPoleMach=.821, AmbientPressure=19683, Mach=.7787, ReceivedAt=now};
+        var pole = AircraftSpeedLimits.Redline(fl390, session.Own with {IndicatedSpeedKnots=240,ReceivedAt=now}, now);
+        check(pole.Ias==253.724 && pole.Mach==.821, "PMDG 737 FL390 shows both live redlines before the guidance margin");
+        var fixedIas = fl390 with {BarberPoleIas=340};
+        var high = AircraftSpeedLimits.Redline(fixedIas,null,now);
+        var low = AircraftSpeedLimits.Redline(fixedIas with {AmbientPressure=101325},null,now);
+        check(low.Ias==340 && high.Ias is >250 and <260 && high.Mach==low.Mach,
+            "The same Mach limit reduces the displayed IAS limit at low pressure");
+        check(AircraftSpeedLimits.Redline(fl390 with {BarberPoleMach=null},null,now)==(253.724,null) &&
+            AircraftSpeedLimits.Redline(fl390 with {BarberPoleIas=null},null,now).Ias is >250 and <260 &&
+            AircraftSpeedLimits.Redline(fl390,null,now.AddSeconds(3))==(null,null),
+            "Partial and expired redline readings are never substituted with saved manual limits");
         var ribbonLimit = AircraftSpeedLimits.Ceiling(settings, ribbon, 1);
         check(ribbonLimit.FromSimulator && Math.Abs(ribbonLimit.Ias - Math.Min(277, GuidanceController.Cas(.89, ribbon.AmbientPressure))) < .01,
             "The live MSFS ceiling uses the lower of the IAS and Mach redlines with a small buffer");

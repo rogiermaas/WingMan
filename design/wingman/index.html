@@ -45,7 +45,7 @@
 </div>
 <main id="app">
   <header>
-    <div class="brand"><img src="../../assets/branding/wingman-48.png" width="25" height="25" alt="" draggable="false">WingMan<button id="version" title="Check for updates">v1.1.16</button></div>
+    <div class="brand"><img src="../../assets/branding/wingman-48.png" width="25" height="25" alt="" draggable="false">WingMan<button id="version" title="Check for updates">v1.1.17</button></div>
     <button id="identity" title="Edit pilot name"><svg><use href="#i-user"/></svg><span id="pilot">Rogier</span><svg class="tiny"><use href="#i-down"/></svg></button>
     <span class="grow"></span>
     <button id="review" title="Flight analysis" aria-label="Flight analysis"><svg viewBox="0 0 24 24"><path d="M3 4v16h18M6 14l4-5 4 3 6-8"/></svg><span class="wide">Flight analysis</span></button>
@@ -160,7 +160,7 @@
       <h3>Airspeed <small id="speedReading"></small></h3>
       <div class="setting"><label for="minIas">Minimum IAS</label><div><input id="minIas" type="number" value="190" min="40" max="599"> kt</div></div>
       <div class="setting"><label for="manual">Manual maximum</label><input id="manual" type="checkbox"></div>
-      <div class="setting" id="manualValues"><label for="maxIas">IAS / Mach</label><div><input id="maxIas" type="number" min="41" max="600" value="320" disabled><input id="maxMach" aria-label="Mach cap" type="number" min="0.20" max="0.95" step="0.01" value="0.78" disabled></div></div>
+      <div class="setting" id="manualValues"><label for="maxIas">IAS / Mach</label><div><input id="maxIas" type="number" min="41" max="600" value="320" disabled><input id="maxMach" aria-label="Mach cap" type="number" min="0.20" max="0.95" step="0.01" value="0.78" disabled><output id="poleIas" aria-label="Maximum IAS">—</output><output id="poleMach" aria-label="Mach cap">—</output></div></div>
       <button id="redline" type="button"></button>
       <div class="setting"><label for="ceiling">Altitude ceiling</label><div><input id="ceiling" type="number" min="1000" max="45000" step="100" value="45000"> ft</div></div>
     </section>
