@@ -165,6 +165,24 @@ async function main() {
             assert.ok(tip.startsWith({en:'More position',nl:'Meer positie',de:'Mehr Positions',fr:'Plus de mesures'}[code]));
             assert.ok(await evaluate("[document.querySelector('label[for=smoothing]'),$('smoothing'),$('samples'),$('samplesInfo')].every(el=>el.title===$('smoothingTip').textContent)"));
             assert.ok(await evaluate("!document.querySelector('.detail') && document.querySelectorAll('#advanced .setting .infoButton').length===12"));
+            // Exercise the real dialog without leaving mock traffic in the flight preview.
+            await run(`(()=>{
+                const previous=live;
+                const ground={flags:65536+32768+1+2+16+256,stand:"Gate A12",speed:0,heading:28,
+                    jets:[{x:-248,y:304,stage:7,door:1}],
+                    objects:[{x:-230,y:75,h:10,kind:"Baggage carts"},{x:205,y:-32,h:80,kind:"Buses"},{x:100,y:170,h:230,kind:"Power units"}]};
+                try {
+                    live={rows:[{key:"test",name:"Pilot 2",ground}],selectedKey:"test",groundVisuals:true,options:{observeOnly:false},drawnGround:3};
+                    GroundView.open();
+                } finally { live=previous; }
+            })()`);
+            assert.equal(await evaluate("document.querySelectorAll('.rampMap g[transform]').length"),3);
+            assert.ok(await evaluate("$('ramp').innerText.includes('Gate A12')"));
+            assert.ok(await evaluate("document.querySelector('.rampMap').clientHeight>=160"));
+            assert.ok(await evaluate("$('dialog').scrollHeight<=$('dialog').clientHeight+1"));
+            assert.deepEqual(await evaluate("GroundView.describe({speed:9,flags:0,stand:''})"),{place:"Taxiing",activities:[],stand:""});
+            assert.equal(await evaluate("GroundView.describe({speed:1,flags:128,stand:''}).place"),"Pushback");
+            await click('close');
             await click('devHelp');
             assert.ok((await evaluate("$('body').textContent")).includes(code==='fr'?'128 Mio':'128 MiB'));
             await click('close');
