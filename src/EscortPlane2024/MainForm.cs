@@ -264,7 +264,7 @@ internal sealed partial class MainForm : Form
             var summary=review.Summary();
             log.Write("session_ended",new {summary.Seconds,summary.Interruptions,summary.Stops});
             sim.Follower.Stop("Application closing");
-            e.Cancel = true; closing = true; timer.Stop(); runtimeCancellation.Cancel();
+            e.Cancel = true; closing = true; timer.Stop(); ResetGround(); runtimeCancellation.Cancel();
             if (devReport.Stream != null)
             {
                 try { await devReport.Stream.FinishAsync(); }
@@ -478,6 +478,7 @@ internal sealed partial class MainForm : Form
         TryConnectSimulator(now);
         if (automaticUpdates.Checked && !checkingRuntimeUpdate && now >= nextRuntimeUpdate) _ = CheckRuntimeUpdate(now);
         TickRelay(now);
+        TickGround(now);
         if (sim.Connected && bridge.Running) sim.WorkingTitle787Detected = bridge.WorkingTitle787Detected;
         ResolveWatchedName(now);
         if (sim.Connected && wantTraffic && !readingNameplates && now >= nextNameplateRead) _ = ReadNameplates();

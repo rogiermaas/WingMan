@@ -464,6 +464,46 @@ Leaving slot|Van doel af|Vom Ziel weg|Éloignement
 Height not closing|Hoogteverschil blijft|Höhendifferenz bleibt|Écart d’altitude stable
 No motion data|Beweging onbekend|Keine Bewegungsdaten|Mouvement inconnu
 On ground|Op de grond|Am Boden|Au sol
+Ground services|Gronddiensten|Bodendienste|Services au sol
+Ground speed|Grondsnelheid|Bodentempo|Vitesse sol
+Taxiing|Taxiën|Rollt|Roulage
+At gate|Aan de gate|Am Gate|À la porte
+Parked|Geparkeerd|Geparkt|Stationné
+Stopped|Staat stil|Steht|À l’arrêt
+Pushback|Pushback|Pushback|Repoussage
+Loading bags|Bagage laden|Gepäck laden|Chargement bagages
+Unloading bags|Bagage lossen|Gepäck ausladen|Déchargement bagages
+Boarding|Instappen|Einsteigen|Embarquement
+Disembarking|Uitstappen|Aussteigen|Débarquement
+Refueling|Tanken|Betanken|Avitaillement
+Catering|Catering|Catering|Restauration
+De-icing|Ontijzelen|Enteisung|Dégivrage
+Cleaning|Schoonmaak|Reinigung|Nettoyage
+Water service|Watertank vullen|Frischwasser|Eau potable
+Lavatory service|Toiletservice|WC-Service|Vidange
+Jetway moving|Slurf beweegt|Brücke bewegt sich|Passerelle mobile
+Moving stairs|Trap verplaatsen|Treppe bewegt sich|Escalier en mouvement
+GPU service|Grondstroom|Bodenstrom|Alimentation au sol
+Power units|Stroomwagens|Stromaggregate|Groupes électriques
+Baggage carts|Bagagekarren|Gepäckwagen|Chariots à bagages
+Stairs|Trappen|Treppen|Escaliers
+Loaders|Laders|Ladefahrzeuge|Chargeurs
+Buses|Bussen|Busse|Bus
+Fuel trucks|Tankwagens|Tankwagen|Camions-citernes
+Catering trucks|Cateringwagens|Cateringfahrzeuge|Camions de restauration
+Tugs|Trekkers|Schlepper|Tracteurs
+Service vehicles|Dienstwagens|Servicefahrzeuge|Véhicules de service
+External power available|Grondstroom beschikbaar|Bodenstrom verfügbar|Alimentation au sol disponible
+Jetway attached|Slurf aangesloten|Brücke angedockt|Passerelle connectée
+Attached|Aangesloten|Angedockt|Connectée
+Connecting|Aankoppelen|Andocken|Connexion
+Disconnecting|Afkoppelen|Abdocken|Déconnexion
+Door index|Deurindex|Türindex|Indice de porte
+Ground data unavailable.|Geen actuele grondgegevens.|Keine aktuellen Bodendaten.|Données au sol indisponibles.
+Show vehicles in MSFS|Voertuigen tonen in MSFS|Fahrzeuge in MSFS zeigen|Afficher les véhicules dans MSFS
+Read only is on. Vehicles appear in WingMan only.|Alleen lezen staat aan. Je ziet voertuigen alleen in WingMan.|Nur Lesen ist aktiv. Fahrzeuge erscheinen nur in WingMan.|Lecture seule active. Les véhicules sont visibles uniquement dans WingMan.
+Visible in MSFS nearby|In de buurt in MSFS|In MSFS in der Nähe|À proximité dans MSFS
+North up. Aircraft and jetways are schematic. Missing models appear here only.|Noord boven. Toestel en slurven zijn schematisch. Ontbrekende modellen zie je alleen hier.|Norden oben. Flugzeug und Brücken sind schematisch. Fehlende Modelle erscheinen nur hier.|Nord en haut. Avion et passerelles schématiques. Les modèles absents ne sont visibles qu’ici.
 Clockwise orbit|Cirkel rechtsom|Rechtskreis|Cercle à droite
 Gap change —|Afstandsverschil —|Abstandsänderung —|Variation d’écart —
 Waiting for steady measurements.|Wacht op stabiele metingen.|Warte auf stabile Messwerte.|En attente de mesures stables.

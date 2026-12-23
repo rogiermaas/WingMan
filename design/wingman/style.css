@@ -223,6 +223,13 @@ dialog>div:first-child{display:flex;align-items:center;justify-content:space-bet
 #body small{color:var(--faint)}
 #body input[type=text]{height:34px;width:100%}
 #body button.primary{justify-self:end}
+#ramp{display:grid;gap:8px;min-width:0}
+.rampMap{width:100%;border-radius:8px;background:var(--field)}
+.rampItems,.rampToggle,.rampItems span{display:flex;align-items:center;gap:6px}
+.rampItems{flex-wrap:wrap;gap:7px 17px;font-size:12px}
+.rampItems i{width:8px;height:8px;border-radius:2px}
+.rampToggle{font-weight:550}
+#trendRate{overflow:hidden;text-overflow:ellipsis;max-width:95%}
 @media(max-width:850px){
   body{padding:8px}.wide,#compact span{display:none!important}
   .windowKeys button{width:33px}

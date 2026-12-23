@@ -147,6 +147,8 @@ internal sealed partial class MainForm
             switch (type)
             {
                 case "welcome":
+                    ResetGround();
+                    groundEnabled=message.TryGetProperty("groundSync",out var sync) && sync.ValueKind==JsonValueKind.True;
                     reportKey=message.TryGetProperty("reportKey",out var token)?token.GetString():null;
                     supportsParts=message.TryGetProperty("diagnosticParts",out var parts) && parts.ValueKind==JsonValueKind.True;
                     if (message.TryGetProperty("pilotId",out var pilotId) && pilotId.GetString() is string me && Guid.TryParseExact(me,"N",out _))
@@ -182,6 +184,9 @@ internal sealed partial class MainForm
                         if(range.GetProperty("id").GetString() is string peer && range.GetProperty("distanceNm").TryGetDouble(out var distance) && distance>=0)
                             followerRanges[peer]=(distance,received);
                     break;
+                case "ground":
+                    ReceiveGround(message,received);
+                    break;
                 case "telemetry":
                     var id = message.GetProperty("id").GetString()!; if (id == networkOptions.Id || !relay.ClockReady) break;
                     var t = message.GetProperty("telemetry").Deserialize<RelayTelemetry>(RelayClient.Json); if (t == null) break;
@@ -216,6 +221,8 @@ internal sealed partial class MainForm
                     }
                     break;
                 case "disconnected":
+                    groundEnabled=false;
+                    ResetGround();
                     if (devMode && relayLead.Length > 0) devReport.NoteInterruption(FlightObservation.RelayDisconnected);
                     reportKey=null; supportsParts=false; followerRanges.Clear();
                     relayTracks.Clear(); members.Clear(); confirmedLead = ""; confirmedShare = false;
@@ -253,7 +260,11 @@ internal sealed partial class MainForm
                         LimitUtf8(sim.OwnTitle, 160), false, flight.OnGround != 0, flight.SimRate,
                         LimitUtf8(sim.OwnDetails[0] ?? "", 160), LimitUtf8(sim.OwnDetails[1] ?? "", 160), LimitUtf8(sim.OwnDetails[2] ?? "", 160), LimitUtf8(sim.OwnDetails[3] ?? "", 160))
                         { AboveGroundFeet = double.IsFinite(flight.AboveGround) ? flight.AboveGround : null, ThrottlePercent = flight.ThrottlePercent };
-                    if (telemetry.Valid && relay.Publish(telemetry,confirmedShare && !accelerated)) lastPublished = ownData.ReceivedAt;
+                    if (telemetry.Valid && relay.Publish(telemetry,confirmedShare && !accelerated))
+                    {
+                        lastPublished = ownData.ReceivedAt;
+                        groundSample = confirmedShare && !accelerated ? telemetry : null;
+                    }
                 }
             }
             else if (!sendingUnavailable) { relay.Send(new { type = "unavailable" }); sendingUnavailable = true; }

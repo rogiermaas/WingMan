@@ -18,6 +18,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"regexp"
+	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -72,36 +73,42 @@ func (t telemetry) valid() bool {
 }
 
 type message struct {
-	Type         string     `json:"type"`
-	Protocol     int        `json:"protocol"`
-	Create       bool       `json:"create"`
-	PublicRoom   bool       `json:"publicRoom"`
-	Room         string     `json:"room"`
-	ID           string     `json:"id"`
-	Token        string     `json:"token"`
-	Name         string     `json:"name"`
-	Share        bool       `json:"share"`
-	Lead         string     `json:"lead"`
-	Telemetry    *telemetry `json:"telemetry"`
-	SameAircraft bool       `json:"sameAircraft,omitempty"`
-	Echo         int64      `json:"echo"`
+	GroundSync   bool         `json:"groundSync,omitempty"`
+	Ground       *groundFrame `json:"ground,omitempty"`
+	Type         string       `json:"type"`
+	Protocol     int          `json:"protocol"`
+	Create       bool         `json:"create"`
+	PublicRoom   bool         `json:"publicRoom"`
+	Room         string       `json:"room"`
+	ID           string       `json:"id"`
+	Token        string       `json:"token"`
+	Name         string       `json:"name"`
+	Share        bool         `json:"share"`
+	Lead         string       `json:"lead"`
+	Telemetry    *telemetry   `json:"telemetry"`
+	SameAircraft bool         `json:"sameAircraft,omitempty"`
+	Echo         int64        `json:"echo"`
 }
 type member struct {
-	PilotID string `json:"pilotId"`
-	ID      string `json:"id"`
-	Name    string `json:"name"`
-	Share   bool   `json:"share"`
-	Lead    string `json:"lead"`
-	Online  bool   `json:"online"`
-	secret  [32]byte
-	peer    *peer
-	leftAt  time.Time
+	GroundSync bool   `json:"groundSync,omitempty"`
+	PilotID    string `json:"pilotId"`
+	ID         string `json:"id"`
+	Name       string `json:"name"`
+	Share      bool   `json:"share"`
+	Lead       string `json:"lead"`
+	Online     bool   `json:"online"`
+	secret     [32]byte
+	peer       *peer
+	leftAt     time.Time
 }
 type room struct {
 	members map[string]*member
 	touched time.Time
 }
 type peer struct {
+	groundPosition     time.Time
+	nextGround         time.Time
+	groundSequence     int64
 	reportKey          string
 	reported           bool
 	nextPart           time.Time
@@ -136,15 +143,17 @@ func (p *peer) enqueue(v any) {
 }
 
 type hub struct {
-	partBytes   int64
-	recountAt   time.Time
-	reports     string
-	reportMu    sync.Mutex
-	mu          sync.Mutex
-	rooms       map[string]*room
-	releases    string
-	maxClients  int
-	connections int
+	groundPilots map[string]bool
+	groundSync   bool
+	partBytes    int64
+	recountAt    time.Time
+	reports      string
+	reportMu     sync.Mutex
+	mu           sync.Mutex
+	rooms        map[string]*room
+	releases     string
+	maxClients   int
+	connections  int
 }
 
 func newHub(releases string) *hub {
@@ -252,6 +261,7 @@ func (h *hub) join(p *peer, m message) error {
 	}
 	p.clockOffset = now.UnixMilli() - m.Echo
 	v.Name = m.Name
+	v.GroundSync = h.groundSync && m.GroundSync && (len(h.groundPilots) == 0 || h.groundPilots[strings.ToLower(strings.TrimSpace(m.Name))])
 	v.Share = m.Share
 	v.Online = true
 	v.peer = p
@@ -266,7 +276,7 @@ func (h *hub) join(p *peer, m message) error {
 		p.reportKey = randomCode() + randomCode()
 	}
 	r.touched = now
-	p.enqueue(map[string]any{"type": "welcome", "protocol": protocol, "room": m.Room, "id": m.ID, "pilotId": v.PilotID, "reportKey": p.reportKey, "diagnosticParts": h.reports != "", "repeatAircraft": true, "serverTimeMs": now.UnixMilli()})
+	p.enqueue(map[string]any{"type": "welcome", "protocol": protocol, "room": m.Room, "id": m.ID, "pilotId": v.PilotID, "reportKey": p.reportKey, "diagnosticParts": h.reports != "", "repeatAircraft": true, "groundSync": v.GroundSync, "serverTimeMs": now.UnixMilli()})
 	h.rosterChanged(r)
 	return nil
 }
@@ -303,6 +313,7 @@ func (h *hub) configure(p *peer, m message) error {
 	self.Share = m.Share
 	self.Lead = m.Lead
 	if !self.Share {
+		p.groundPosition = time.Time{}
 		h.clearFollowers(r, p.id)
 	}
 	p.enqueue(map[string]any{"type": "configured", "share": self.Share, "lead": self.Lead})
@@ -366,6 +377,10 @@ func (h *hub) positionSample(p *peer, t *telemetry, observer bool) error {
 	}
 	p.position = t
 	p.last = now
+	p.groundPosition = time.Time{}
+	if self.GroundSync && !observer && t.OnGround && !t.Paused && t.SimRate == 1 && t.GroundSpeedKnots <= 45 {
+		p.groundPosition = time.UnixMilli(sampleTime)
+	}
 	if observer {
 		return nil
 	}
@@ -526,10 +541,14 @@ func (h *hub) socket(w http.ResponseWriter, r *http.Request) {
 			err = h.publishMotion(p, m)
 		case "observer":
 			err = h.positionSample(p, m.Telemetry, true)
+		case "ground":
+			h.ground(p, m.Ground, time.Now())
+			err = nil
 		case "unavailable":
 			h.mu.Lock()
 			if room := h.rooms[p.room]; room != nil && room.members[p.id].peer == p {
 				p.position = nil
+				p.groundPosition = time.Time{}
 				h.broadcast(room, map[string]any{"type": "unavailable", "id": p.id})
 			}
 			h.mu.Unlock()
@@ -616,8 +635,19 @@ func main() {
 	cert := flag.String("tls-cert", "", "Optional TLS certificate PEM")
 	key := flag.String("tls-key", "", "Optional TLS private key PEM")
 	monitor := flag.String("monitor", "", "Private Linux resource history directory (disabled when empty)")
+	ground := flag.Bool("ground-sync", false, "Enable ground service exchange between compatible test clients")
 	flag.Parse()
 	h := newHub(*releases)
+	h.groundSync = *ground
+	if pilots := os.Getenv("WINGMAN_GROUND_PILOTS"); pilots != "" {
+		h.groundPilots = map[string]bool{}
+		for _, name := range strings.Split(pilots, ",") {
+			if name = strings.TrimSpace(name); name != "" {
+				h.groundPilots[strings.ToLower(name)] = true
+			}
+		}
+		h.groundSync = len(h.groundPilots) > 0
+	}
 	h.reports = *reports
 	if h.reports != "" {
 		if err := os.MkdirAll(h.reports, 0700); err != nil {

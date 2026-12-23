@@ -367,6 +367,10 @@ internal sealed partial class MainForm
         if (Program.DemoMode && action is not ("select" or "settings" or "filter")) return;
         switch (action)
         {
+            case "groundVisuals":
+                groundVisuals = value.GetBoolean();
+                UserPreferences.Put("GroundVisuals",groundVisuals ? "1" : "0");
+                break;
             case "pmdgSetup": _ = AnswerPmdgSetup(value.GetProperty("id").GetString(),
                 value.TryGetProperty("allow", out var allow) && allow.ValueKind == JsonValueKind.True); break;
             case "saveReport": if (devMode && devReport.Count > 0) _ = SaveReportCopy(); break;
@@ -572,6 +576,7 @@ internal sealed partial class MainForm
         var packet = new
         {
             pmdgSetup = Busy ? null : pmdgSetup,
+            groundSync = LocalGround(now), groundVisuals, drawnGround = groundSimulator?.Drawn ?? 0,
             missing737Panel = phase == "pending" && sim.Connected && !reconnectingToSim && follower.Missing737Panel(now),
             holding = follower.Active && follower.Preview == null,
             remembered = follower.Active && follower.UsingRememberedData,
@@ -673,6 +678,7 @@ internal sealed partial class MainForm
                 return new
                 {
                     r.Key,
+                    ground = GroundDisplay(r.RelayId),
                     r.Name,
                     r.Model,
                     r.Distance,

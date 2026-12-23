@@ -23,6 +23,22 @@ internal static class NativeSimConnect
     [DllImport(Dll, CharSet = CharSet.Ansi, ExactSpelling = true)]
     internal static extern int SimConnect_Open(out nint handle, string name, nint window, uint message, nint eventHandle, uint config);
     [DllImport(Dll, ExactSpelling = true)] internal static extern int SimConnect_Close(nint handle);
+    [StructLayout(LayoutKind.Sequential, Pack = 1)]
+    internal struct GroundPosition
+    {
+        internal double Latitude, Longitude, Altitude, Pitch, Bank, Heading;
+        internal uint OnGround, Airspeed;
+    }
+    [DllImport(Dll, CharSet = CharSet.Ansi, ExactSpelling = true)]
+    internal static extern int SimConnect_AICreateSimulatedObject_EX1(nint handle, string title, string? livery, GroundPosition position, uint request);
+    [DllImport(Dll, CharSet = CharSet.Ansi, ExactSpelling = true)]
+    internal static extern int SimConnect_AICreateSimulatedObject(nint handle, string title, GroundPosition position, uint request);
+    [DllImport(Dll, ExactSpelling = true)]
+    internal static extern int SimConnect_AIRemoveObject(nint handle, uint id, uint request);
+    [DllImport(Dll, EntryPoint = "SimConnect_SetDataOnSimObject", ExactSpelling = true)]
+    internal static extern int SetGroundPosition(nint handle, uint definition, uint id, uint flags, uint count, uint size, ref GroundPosition position);
+    [DllImport(Dll, CharSet = CharSet.Ansi, ExactSpelling = true)]
+    internal static extern int SimConnect_RequestJetwayData(nint handle, string airport, uint count, nint indices);
     [DllImport(Dll, ExactSpelling = true)] internal static extern int SimConnect_GetNextDispatch(nint handle, out nint data, out uint size);
     [DllImport(Dll, CharSet = CharSet.Ansi, ExactSpelling = true)]
     internal static extern int SimConnect_AddToDataDefinition(nint handle, uint definition, string name, string? units, uint type, float epsilon, uint datum);
