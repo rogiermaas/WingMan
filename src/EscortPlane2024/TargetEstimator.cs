@@ -74,7 +74,14 @@ internal sealed class TargetEstimator(string targetName)
             if (dt <= 0) return Reject("non-increasing timestamp");
             if (dt > 2)
             {
-                Trail.Clear(); ResetSpeeds();
+                ResetSpeeds();
+                // Keep the old leg inaccessible to guidance while four fresh
+                // observations validate a short gap on this same airborne lead.
+                if (dt<=5 && FastTelemetry && TrustedGroundStatus && !previous.IsOnGround && !sample.IsOnGround &&
+                    previous.ReportedGroundSpeedKnots is >40 and <=1500 && sample.ReportedGroundSpeedKnots is >40 and <=1500 &&
+                    GroundTrackDegrees!=null && Trail.Length>0)
+                    return RejectMotion("confirming route after a short gap",sample);
+                Trail.Clear();
             }
             if (dt > 5)
             {
@@ -221,10 +228,10 @@ internal sealed class TargetEstimator(string targetName)
                 && courses.All(c => Math.Abs(FormationGeometry.Angle(c-courses[0])) < 15))
             {
                 // Never differentiate across a correction. Keep the route only if
-                // four consistent fixes confirm the original leg within two seconds.
+                // four consistent fixes confirm the original leg within the hold window.
                 var continuous = CanRejoinTrail(sample, speeds.Average(), courses[0]);
                 ClearHistory(keepTrail: continuous);
-                if (continuous) Trail.Add(sample);
+                if (continuous) Trail.Add(sample,verifiedRejoin:true);
                 else if (!TrustedGroundStatus || recovery.All(r => !r.IsOnGround))
                     foreach (var fix in recovery) Trail.Add(fix);
                 history.AddRange(recovery); recovery.Clear();
@@ -240,7 +247,7 @@ internal sealed class TargetEstimator(string targetName)
             || GroundTrackDegrees is not double previousCourse || Trail.Length <= 0 ||
             recovery.Any(r => r.IsOnGround || r.ReportedGroundSpeedKnots is not (> 40 and <= 1500))) return false;
         var seconds = (sample.SourceTime - last.SourceTime).TotalSeconds;
-        if (seconds is <= 0 or > 2 || Math.Abs(FormationGeometry.Angle(course - previousCourse)) > 8) return false;
+        if (seconds<=0 || seconds>(FastTelemetry?5:2) || Math.Abs(FormationGeometry.Angle(course - previousCourse)) > 8) return false;
         var (n,e) = Displacement(last.Latitude, last.Longitude, sample.Latitude, sample.Longitude);
         var speed = last.ReportedGroundSpeedKnots.Value;
         var distance = speed * 1852 * seconds / 3600;

@@ -92,6 +92,32 @@ internal sealed partial class MainForm
         overrideMaxSpeed.Checked = p.Override; altitudeCeiling = Math.Clamp(p.Ceiling, 1000, 45000);
     }
     private (string Reason, string? Target, string Aircraft, DateTimeOffset Until)? stoppedAction;
+    private bool mcpWasOpen;
+    private DateTimeOffset mcpConfirmedUntil;
+    private McpChecklist? CurrentMcp(DateTimeOffset now)
+    {
+        var follower=sim.Follower;
+        var panel=Busy && !observeOnly && !reconnectingToSim && !follower.UsingRememberedData
+            ? McpChecklist.Read(sim,follower,now,followSelectedAt!=null && resumeAfterUpdate==null,
+                follower.ManualVertical?"vertical":followSelectedAt!=null?preparation.ManualAxis:null)
+            : null;
+        if (panel==null)
+        {
+            mcpWasOpen=false; mcpConfirmedUntil=default;
+            return null;
+        }
+        bool needsAttention=panel.Instruction!=null || !panel.Complete &&
+            (followSelectedAt!=null || follower.WaitingForVertical || mcpWasOpen && follower.Active &&
+                follower.Preview is { } plan && Math.Abs(plan.VerticalErrorFeet)>40);
+        if (needsAttention)
+        {
+            mcpWasOpen=true; mcpConfirmedUntil=default;
+            return panel;
+        }
+        if (mcpWasOpen && panel.Complete) mcpConfirmedUntil=now.AddSeconds(1.6);
+        mcpWasOpen=false;
+        return panel.Complete && now<mcpConfirmedUntil ? panel : null;
+    }
     private void KeepStoppedAction(string? reason, DateTimeOffset now)
     {
         if (!observeOnly && reason != null && PilotAdvice.CockpitStep(reason) != null)
@@ -574,7 +600,14 @@ internal sealed partial class MainForm
             if (!PilotAdvice.Usable(plan, issue)) plan = null;
             why = issue ?? (plan == null ? "Waiting for fresh lead data" : "No commands sent");
         }
+        var mcp = CurrentMcp(now);
         var pilotAction = CurrentPilotAction(why, now);
+        if (mcp?.Instruction!=null && !follower.WaitingForTelemetry)
+        {
+            if (follower.Active && follower.ManualVertical && follower.Preview!=null) why="Waiting for V/S";
+            else if (follower.Status==McpChecklist.Wait || followSelectedAt!=null && follower.DataBlockReason(now)==null)
+                why="No commands sent";
+        }
         var packet = new
         {
             pmdgSetup = Busy ? null : pmdgSetup,
@@ -582,7 +615,7 @@ internal sealed partial class MainForm
             missing737Panel = phase == "pending" && sim.Connected && !reconnectingToSim && follower.Missing737Panel(now),
             holding = follower.Active && follower.Preview == null,
             remembered = follower.Active && follower.UsingRememberedData,
-            pilotAction,
+            pilotAction, mcp,
             useMach = reference is { Available: true, MachMode: true } && reference.ReceivedAt <= now &&
                 now - reference.ReceivedAt <= TimeSpan.FromSeconds(3),
             plan = plan == null ? null : new { plan.Ias, plan.Mach, plan.MagneticHeading, plan.AltitudeFeet, plan.VerticalSpeedFpm, plan.Limit },

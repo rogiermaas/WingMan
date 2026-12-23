@@ -10,6 +10,12 @@ internal sealed record PmdgState(double Speed, int Heading, int Altitude, int Ve
 {
     // NG3 SDK MCP switch/annunciator bytes at offsets 435 through 457, inclusive.
     internal double[] McpIndicators { get; init; } = [];
+    // PMDG_NG3_SDK.h: MCP_annunVNAV (445) and MCP_annunLNAV (448).
+    internal bool Vnav => McpIndicators.Length==23 && McpIndicators[10]==1;
+    internal bool Lnav => McpIndicators.Length==23 && McpIndicators[13]==1;
+    internal bool HeadingSelected => HeadingMode && !Lnav;
+    internal bool VerticalSelected => VsMode && !VsBlank && !Vnav;
+    internal bool HeightReady => VerticalSelected || AltHold && !Vnav;
 }
 
 // Offsets and event numbers from installed PMDG_NG3_SDK.h (2025, default native alignment).

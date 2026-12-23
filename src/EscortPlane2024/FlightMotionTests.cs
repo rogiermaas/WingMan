@@ -84,8 +84,19 @@ internal static class FlightMotionTests
             "A backwards jump does not add route distance");
         lead.Observe(Fix(46));
         check(lead.Trail.Length > length && lead.LastIssue == null, "A good fix after a brief glitch keeps the route");
+        length=lead.Trail.Length;
         lead.Observe(Fix(70));
-        check(lead.Trail.Length == 0 && lead.ComparisonSpeed == null, "A real gap clears the route and speed evidence");
+        check(lead.LastIssue!=null && lead.Trail.Length==length && lead.ComparisonSpeed==null,
+            "A short relay gap freezes the route and discards speed evidence");
+        foreach (var tick in new[]{71,72,73}) lead.Observe(Fix(tick));
+        check(lead.LastIssue==null && lead.Trail.Length>length && lead.GroundSpeedKnots is >249 and <251,
+            "Four fresh consistent fixes rejoin the same route without reconstructing guidance from old positions");
+        lead.Observe(Fix(130));
+        check(lead.Trail.Length==0 && lead.ComparisonSpeed==null,"A gap outside the hold window clears the route");
+        lead.ResetMotion();
+        for(int tick=0;tick<=40;tick++) lead.Observe(Fix(tick));
+        foreach(var tick in new[]{70,71,72,73}) lead.Observe(Fix(tick,offsetSeconds:20));
+        check(lead.Trail.Length<.03,"After a relay gap, a different trajectory cannot extend the old route");
         lead.ResetMotion();
         for (int i = 0; i <= 40; i++) lead.Observe(Fix(i));
         length = lead.Trail.Length;

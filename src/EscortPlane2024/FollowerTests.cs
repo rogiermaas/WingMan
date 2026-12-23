@@ -140,8 +140,28 @@ internal static class FollowerTests
         var blank = new Session(now) { OwnTitle = "PMDG 737-800", PmdgState = pmdg! with { SpeedBlank = true } };
         var assist = new FollowerController(blank, log) { Settings = new(Assist: true) };
         var blankReason = new ModePreparation().Advance(blank, assist, now, _ => throw new Exception("Unexpected AP command"), out var blocked);
-        check(blocked && PilotAdvice.CockpitStep(blankReason)?.Contains("speed window") == true,
-            "A blank PMDG speed window needs a manual step even when assistance is enabled");
+        check(!blocked && PilotAdvice.CockpitStep(blankReason)?.Contains("speed window") == true,
+            "A blank PMDG speed window needs a manual step and leaves Follow pending");
+        var lamps=new double[23]; lamps[10]=lamps[13]=1;
+        blank.PmdgState=blank.PmdgState! with {Heading=207,McpIndicators=lamps,VsBlank=true};
+        assist.Settings=assist.Settings with {Route=true,BehindNm=5,VerticalSpeed=true};
+        var checklist=McpChecklist.Read(blank,assist,now,true)!;
+        check(checklist.Instruction==McpChecklist.Speed && checklist.Items.Select(x=>x.State).SequenceEqual(["ok","ok","required","required","auto"]) &&
+            checklist.Items[3].Label=="HDG → 080°" && assist.DataBlockReason(now)!.Contains("Building route"),
+            "The live NG3 checklist detects VNAV and LNAV before a five mile route is complete");
+        blank.PmdgState=blank.PmdgState with {SpeedBlank=false,Heading=80};
+        check(McpChecklist.Read(blank,assist,now,true)!.Instruction!.Contains("LNAV"),
+            "Matching the heading knob alone does not confirm HDG SEL");
+        assist.Settings=assist.Settings with {Route=false};
+        var hdgReason=new ModePreparation().Advance(blank,assist,now,_=>throw new Exception("Premature mode change"),out var hdgFailed);
+        check(!hdgFailed && hdgReason==McpChecklist.Heading && assist.BlockReason(now)==hdgReason,
+            "Follow waits for HDG SEL without claiming control of LNAV");
+        blank.PmdgState=blank.PmdgState with {McpIndicators=new double[23],HeadingMode=true,VsMode=true,VsBlank=false};
+        check(McpChecklist.Read(blank,assist,now,true)!.Complete &&
+            McpChecklist.Read(blank,assist,now.AddSeconds(3),true)==null,
+            "Fresh 737 mode feedback clears all instructions and stale packets cannot confirm anything");
+        assist.SetPilotOnly(true);
+        check(McpChecklist.Read(blank,assist,now,true)==null,"Read-only advice takes precedence over cockpit switching");
         session = new Session(now);
         session.StandardState = session.StandardState! with { Heading = 70 };
         var controller = new FollowerController(session, log) { Settings = s with { Speed = false, Altitude = false } };
@@ -164,17 +184,76 @@ internal static class FollowerTests
         session.Own = session.Own! with { Position = session.Own.Position with { AltitudeFeet = 9000 } };
         controller = new(session, log) { Settings = s with { Speed = false, Heading = false, VerticalSpeed = true } };
         controller.Engage(now); controller.Tick(now);
-        check(session.ModeRequests == 1 && controller.Active, "PMDG auto height matching requests V/S when altitude correction is needed");
+        check(session.ModeRequests == 0 && controller.Active && session.PmdgState!.Altitude==11000,
+            "PMDG auto height matching sets the full altitude before requesting V/S");
         session.Refresh(now.AddSeconds(1), 1); controller.Tick(now.AddSeconds(1));
+        check(session.ModeRequests == 1 && session.Outputs.All(o=>o.Axis!="vs"), "PMDG V/S waits for ALT readback");
+        session.Refresh(now.AddSeconds(2), 2); controller.Tick(now.AddSeconds(2));
         check(session.ModeRequests == 1 && session.Outputs.Any(o => o.Axis == "vs" && o.Value > 0), "V/S updates begin only after PMDG confirms the mode");
-        session.PmdgState = session.PmdgState! with { Cmd = false }; session.Refresh(now.AddSeconds(2), 2); controller.Tick(now.AddSeconds(2));
+        session.PmdgState = session.PmdgState! with { Cmd = false }; session.Refresh(now.AddSeconds(3), 3); controller.Tick(now.AddSeconds(3));
         check(!controller.Active, "Pilot disconnecting PMDG CMD stops automatic height matching");
-        session = new Session(now) { OwnTitle = "PMDG 737-800", PmdgState = pmdg, Accept = false };
+        session = new Session(now) { OwnTitle = "PMDG 737-800", PmdgState = pmdg! with {Altitude=11000}, Accept = false };
         session.Own = session.Own! with { Position = session.Own.Position with { AltitudeFeet = 9000 } };
         controller = new(session, log) { Settings = s with { Speed = false, Heading = false, VerticalSpeed = true } };
         controller.Engage(now);
         for (int i = 0; i < 8; i++) { session.Refresh(now.AddSeconds(i), i); controller.Tick(now.AddSeconds(i)); }
-        check(!controller.Active && session.ModeRequests == 1 && controller.Status.Contains("V/S mode"), "Unacknowledged PMDG mode change is not repeatedly toggled");
+        check(controller.Active && controller.ManualVertical && session.ModeRequests == 1 && session.Outputs.All(o=>o.Axis!="vs"),
+            "An unconfirmed PMDG V/S request prompts once without stopping or toggling repeatedly");
+        check(McpChecklist.Read(session,controller,now.AddSeconds(7),false,"vertical")!.Instruction==McpChecklist.Vertical,
+            "No V/S acknowledgement after five seconds turns the manual V/S prompt red");
+        session.PmdgState=session.PmdgState! with {VsMode=true,VerticalSpeed=500};
+        session.Accept=true;
+        session.Refresh(now.AddSeconds(8),8); controller.Tick(now.AddSeconds(8));
+        check(!controller.ManualVertical && controller.Active && session.ModeRequests==1 && session.Outputs.Any(o=>o.Axis=="vs"),
+            "Manual V/S confirmation enables rate commands without another button press");
+        session = new Session(now) {OwnTitle="PMDG 737-800",PmdgState=pmdg! with {AltHold=true,VsBlank=true}};
+        session.Flight=session.Flight! with {IndicatedAltitude=9840};
+        session.Own=session.Own! with {Position=session.Own.Position with {AltitudeFeet=9840},VerticalSpeedFpm=1050};
+        controller=new(session,log){Settings=s with {Speed=false,Heading=false,VerticalSpeed=true}};
+        controller.Engage(now);
+        for(int i=0;i<8;i++){session.Refresh(now.AddSeconds(i),i);controller.Tick(now.AddSeconds(i));}
+        check(controller.Active && !controller.ManualVertical && session.ModeRequests==0,
+            "A PMDG climbing into the selected altitude 160 ft away can capture without a V/S toggle or timeout");
+        session.Own=session.Own with {VerticalSpeedFpm=0};
+        session.Refresh(now.AddSeconds(8),8);controller.Tick(now.AddSeconds(8));
+        check(session.ModeRequests==1,"A real 160 ft level-off error still calls for a correction");
+        session=new Session(now){OwnTitle="PMDG 737-800",PmdgState=pmdg! with {AltHold=true,VsBlank=true,VerticalSpeed=-16960}};
+        session.Flight=session.Flight! with {IndicatedAltitude=9380};
+        session.Own=session.Own! with {Position=session.Own.Position with {AltitudeFeet=9380},VerticalSpeedFpm=2880};
+        controller=new(session,log){Settings=s with {Speed=false,Heading=false,VerticalSpeed=true,Assist=true}};
+        controller.Engage(now);
+        for(int i=0;i<8;i++){
+            session.Flight=session.Flight with {IndicatedAltitude=9380+48*i};
+            session.Own=session.Own with {Position=session.Own.Position with {AltitudeFeet=9380+48*i}};
+            session.Refresh(now.AddSeconds(i),i);controller.Tick(now.AddSeconds(i));
+        }
+        check(controller.Active && session.ModeRequests==0 && session.Outputs.Count==0,
+            "The fast NG3 capture observed 620 ft from target needs neither a V/S retry nor an ALT adjustment");
+        session=new Session(now){OwnTitle="PMDG 737-800",PmdgState=pmdg! with {AltHold=false,VsBlank=true,VerticalSpeed=-16960}};
+        controller=new(session,log){Settings=s with {Speed=false,Heading=false,VerticalSpeed=true,Assist=true}};
+        controller.Engage(now);controller.Tick(now);
+        check(controller.Active && session.ModeRequests==0 && session.Outputs.Count==0,
+            "Both MCP lights can be off at the assigned altitude without requiring V/S");
+        session.Own=session.Own! with {Position=session.Own.Position with {AltitudeFeet=9000}};
+        session.Refresh(now.AddSeconds(1),1);controller.Tick(now.AddSeconds(1));
+        session.Own=session.Own with {Position=session.Own.Position with {AltitudeFeet=8800}};
+        session.Refresh(now.AddSeconds(2),2);controller.Tick(now.AddSeconds(2));
+        check(controller.Active && session.ModeRequests==1 && session.Outputs.Count(o=>o.Axis=="altitude")==1,
+            "A moving destination cannot indefinitely delay a V/S request after the first confirmed ALT");
+        session.PmdgState=session.PmdgState! with {VsBlank=false,VsMode=true,VerticalSpeed=-1000};
+        session.Own=session.Own with {VerticalSpeedFpm=-1100};
+        session.Refresh(now.AddSeconds(3),3);controller.Tick(now.AddSeconds(3));
+        check(session.Outputs.Any(o=>o.Axis=="vs" && o.Value is >=0 and <=200) && !session.Outputs.Any(o=>o.Axis=="vs" && o.Value<0),
+            "V/S entry during a descent starts a requested climb from zero rather than continuing down");
+        session = new Session(now) {OwnTitle="PMDG 737-800",PmdgState=pmdg! with {Speed=310,Altitude=15000,VsMode=true,VerticalSpeed=4500}};
+        session.Flight=session.Flight! with {ThrottlePercent=88};
+        session.Own=session.Own! with {IndicatedSpeedKnots=300,VerticalSpeedFpm=4500};
+        controller=new(session,log){Settings=s with {Speed=false,Heading=false,VerticalSpeed=true,MaxVs=4500,AboveNm=.82}};
+        controller.Engage(now);controller.Tick(now);
+        session.Own=session.Own with {IndicatedSpeedKnots=297};
+        session.Refresh(now.AddSeconds(2),2);controller.Tick(now.AddSeconds(2));
+        check(controller.Active && controller.Preview!.VerticalSpeedFpm<=3900 &&
+            controller.Preview.Limit.Contains("while airspeed recovers"),"NG3 climb is reduced when losing speed at 88 percent thrust lever travel");
         session = new Session(now) { Paused = true }; controller = new(session, log) { Settings = s }; controller.Engage(now);
         check(!controller.Active && session.Outputs.Count == 0, "Paused simulator cannot engage output control");
         session.Paused = false; session.Flight = session.Flight! with { SimRate = 2 }; controller.Engage(now);

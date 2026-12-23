@@ -485,8 +485,12 @@ internal sealed partial class MainForm : Form
         if (!sim.Connected || !wantTraffic) nameplates.Clear();
         if (followSelectedAt is { } chosenAt)
         {
-            // Only a healthy incoming track can extend acquisition, never an unresolved mode or lost connection.
-            if(routeMode && sim.Follower.DataBlockReason(now)?.StartsWith("Building route",StringComparison.Ordinal)==true)
+            // Give the pilot time to set the MCP while a valid track is arriving.
+            // A lost connection must still expire.
+            var dataIssue=sim.Follower.DataBlockReason(now);
+            if (routeMode && dataIssue?.StartsWith("Building route",StringComparison.Ordinal)==true ||
+                dataIssue==null && sim.Follower.IsPmdg && !observeOnly && resumeAfterUpdate==null &&
+                McpChecklist.Read(sim,sim.Follower,now,true,preparation.ManualAxis)?.Instruction!=null)
                 followSelectedAt=chosenAt=now;
             if (observeOnly && resumeAfterUpdate==null)
             {

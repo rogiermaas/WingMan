@@ -338,6 +338,16 @@ Close dialog|Venster sluiten|Fenster schließen|Fermer la fenêtre
 You fly|Jij vliegt|Du fliegst|Vous pilotez
 Stall warning. Flight suggestions paused.|Overtrekwaarschuwing. Vliegadvies gepauzeerd.|Überziehwarnung. Flughinweise pausiert.|Alerte de décrochage. Conseils de vol suspendus.
 Pilot action|Zelf doen|Deine Aufgabe|À vous
+Check MCP|Controleer MCP|MCP prüfen|Vérifiez le MCP
+Waiting for V/S|Wachten op V/S|Warte auf V/S|En attente de V/S
+Press SPD INTV to show the speed.|Druk op SPD INTV voor de snelheid.|SPD INTV für die Geschwindigkeit drücken.|Appuyez sur SPD INTV pour afficher la vitesse.
+Match HDG to your current heading first.|Zet HDG eerst op je huidige koers.|HDG zuerst auf den aktuellen Kurs stellen.|Réglez d’abord HDG sur le cap actuel.
+Press HDG SEL to leave LNAV.|Druk op HDG SEL om LNAV te verlaten.|HDG SEL drücken, um LNAV zu verlassen.|Appuyez sur HDG SEL pour quitter LNAV.
+Select HDG SEL on the MCP.|Kies HDG SEL op het MCP.|HDG SEL am MCP wählen.|Sélectionnez HDG SEL sur le MCP.
+Select V/S on the MCP.|Kies V/S op het MCP.|V/S am MCP wählen.|Sélectionnez V/S sur le MCP.
+Select V/S to leave VNAV.|Kies V/S om VNAV te verlaten.|V/S wählen, um VNAV zu verlassen.|Sélectionnez V/S pour quitter VNAV.
+Engage CMD A or CMD B.|Schakel CMD A of CMD B in.|CMD A oder CMD B einschalten.|Activez CMD A ou CMD B.
+Set A/T to ARM.|Zet A/T op ARM.|A/T auf ARM stellen.|Placez A/T sur ARM.
 Follow stopped|Volgen gestopt|Folgeflug beendet|Suivi arrêté
 Pick a pilot, then click Preview flight.|Kies een piloot en klik op Vlucht bekijken.|Wähle einen Piloten und klicke auf Flugvorschau.|Choisissez un pilote et cliquez sur Aperçu du vol.
 Click Preview flight to see what to set.|Klik op Vlucht bekijken voor de advieswaarden.|Klicke für die Vorschläge auf Flugvorschau.|Cliquez sur Aperçu du vol pour voir les réglages conseillés.

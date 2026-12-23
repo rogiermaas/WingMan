@@ -33,6 +33,14 @@ The desktop client checks the PMDG 737-600 through 737-900 on startup. If you ha
 
 Choose **Enable sharing** to let WingMan add or enable `EnableDataBroadcast=1` under `[SDK]` in the listed aircraft's `737_Options.ini`. This lets other local apps read cockpit data too. WingMan saves the original under `%LOCALAPPDATA%\WingMan\Backups\PMDG` and leaves CDU sharing unchanged. If MSFS is running, finish your flight and restart MSFS for the change to take effect. **Not now** leaves your files untouched and defers the question until the next WingMan launch.
 
+### PMDG 737 MCP checklist (next release)
+
+After you select **Follow user**, the checklist shows the next manual action, even while WingMan records the route. Red **!** means you need to act, **Auto** means WingMan is handling the step and green **✓** confirms the setting. The row clears after confirmation. Use **Cancel** or **Stop following** to end the request.
+
+If VNAV has closed the speed window, use **SPD INTV** to show the speed. Before leaving LNAV, match the heading selector to your current magnetic heading, then select **HDG SEL**. Only the axes you selected in WingMan need these steps.
+
+With **Altitude** and **Automatic V/S** enabled, WingMan checks the selected altitude before requesting V/S. During altitude capture the V/S window can close normally. Check the flight mode annunciations on the primary flight display if both MCP lights are off. If a correction is still needed and the 737 does not confirm V/S within five seconds, WingMan asks you to select V/S. Confirmed speed and heading control can continue during that wait.
+
 ## Build and test
 
 Required: Windows, .NET 10 SDK, Go 1.23 or newer, Python 3, and WiX 4.0.6. MSFS and its SDK are not required for the offline tests or CI build.

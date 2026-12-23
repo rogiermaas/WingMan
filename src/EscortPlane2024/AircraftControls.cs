@@ -177,7 +177,8 @@ internal sealed class ModePreparation
     private string? pending;
     private DateTimeOffset issued;
     private string? title;
-    public void Reset() { sent.Clear(); pending = null; issued = default; title = null; }
+    internal string? ManualAxis { get; private set; }
+    public void Reset() { sent.Clear(); pending = null; ManualAxis=null; issued = default; title = null; }
     public string? Advance(IFollowerSession sim, FollowerController follower, DateTimeOffset now, Action<string> request, out bool failed)
     {
         failed = false;
@@ -186,14 +187,17 @@ internal sealed class ModePreparation
         if (title != null && title != sim.OwnTitle) { failed = true; return "Aircraft changed. Start again."; }
         if (follower.DataBlockReason(now) is { } block) { failed = sent.Count != 0; return block; }
         var read = follower.Readback;
-        if (pending != null && now - issued > TimeSpan.FromSeconds(5)) { failed = true; return pending.ToUpperInvariant() + " not confirmed. Check cockpit."; }
+        if (!follower.IsPmdg && pending != null && now - issued > TimeSpan.FromSeconds(5)) { failed = true; return pending.ToUpperInvariant() + " not confirmed. Check cockpit."; }
         if (follower.Missing737Panel(now)) return "No 737 MCP data";
         if (read is not { Available: true } || now - read.ReceivedAt > TimeSpan.FromSeconds(2) || sim.OwnTitle.Length == 0 || sim.CameraActive)
             return "Waiting for AP data";
         if (sim.Flight!.StallWarning || sim.PmdgState is { DisengageBar: true } && follower.IsPmdg)
         { failed = true; return "Check stall warning, AP controls and selector readback."; }
-        if (follower.Settings.Speed && follower.IsPmdg && sim.PmdgState!.SpeedBlank)
-        { failed = true; return PilotAdvice.BlankSpeed; }
+        if (follower.IsPmdg && sim.PmdgState is {} panel)
+        {
+            if (follower.Settings.Speed && panel.SpeedBlank) return PilotAdvice.BlankSpeed;
+            if (follower.Settings.Heading && !panel.HeadingSelected) return McpChecklist.Heading;
+        }
         if (follower.Settings.Speed && (!read.AtArmKnown ||
                 !(read.MachMode ? read.Mach is >= .1 and <= 1 : read.Ias is >= 30 and <= 650)) ||
             !double.IsFinite(read.Heading + read.Vs + read.Altitude))
@@ -204,16 +208,20 @@ internal sealed class ModePreparation
         {
             "ap" => follower.IsPmdg ? sim.PmdgState?.Cmd != true : !read.MasterEngaged,
             "at" => follower.Settings.Speed && read.AtArmKnown && !read.AtArmed,
-            "vertical" => follower.Settings.Altitude && follower.Settings.VerticalSpeed && !read.VsMode && !read.AltitudeHold,
+            // The NG3 needs a confirmed altitude on the correct side before V/S.
+            // FollowerController requests it once after the new ALT is read back.
+            "vertical" => !follower.IsPmdg && follower.Settings.Altitude && follower.Settings.VerticalSpeed && !read.VsMode && !read.AltitudeHold,
             _ => false
         };
         if (pending != null)
         {
             if (read.ReceivedAt <= issued || Need(pending))
             {
+                if (follower.IsPmdg && now-issued>TimeSpan.FromSeconds(5))
+                { ManualAxis=pending; return McpChecklist.Wait; }
                 return "Waiting for " + pending.ToUpperInvariant();
             }
-            pending = null;
+            pending = null; ManualAxis=null;
         }
         foreach (var axis in new[] { "ap", "at", "vertical" })
         {

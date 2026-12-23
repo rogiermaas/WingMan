@@ -36,6 +36,7 @@
     <option value="ground">Before takeoff</option><option value="timing">Irregular timing</option>
     <option value="conflict">Speed conflict</option>
     <option value="cockpit">787 · HDG HOLD</option>
+    <option value="ng3">PMDG 737 · V/S</option>
     <option value="rate">Catch up at 2×</option><option value="route">Follow route</option>
   </select></label>
   <button id="returnSignal" hidden>Restore signal</button>
@@ -137,6 +138,7 @@
       <strong id="guideLabel"></strong>
       <span id="guideAction"></span>
     </div>
+    <div id="mcpChecks" role="status" aria-label="MCP" hidden></div>
     <div id="guideValues" hidden>
       <span id="guideSpeed"><small>IAS</small><b></b></span>
       <span id="guideHeading" title="Magnetic heading"><small>HDG</small><b></b></span>

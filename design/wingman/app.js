@@ -26,7 +26,7 @@ const scenes={
   rate:{f:-18*nm,r:0,vf:315*kt,vr:0,rate:2,ownGs:300,agl:14500,vs:0,z:0,leadVs:0},
   route:{f:-1.35*nm,r:-.65*nm,z:-50,vf:15,vr:8,routeSlot:[-.82*nm,-.44*nm],
     path:[[0,0],[-.3*nm,0],[-.48*nm,-.04*nm],[-.67*nm,-.18*nm],[-.82*nm,-.44*nm]]},
-  cockpit:{manualHeading:true},join:{},stable:{f:-.1*nm,r:0,z:0,vf:0.6,vr:-.2,vs:350},
+  cockpit:{manualHeading:true},ng3:{manualVs:true,type:'Airbus A321',z:-1650,vs:0},join:{},stable:{f:-.1*nm,r:0,z:0,vf:0.6,vr:-.2,vs:350},
   ahead:{f:.21*nm,r:560,z:40,vf:-8,vr:-1,ahead:true},
   open:{f:-3.2*nm,r:-360,vf:-24,vr:0,gs:411,atCap:true},
   lost:{lost:true},climb:{climbCap:0,vs:0,z:-700},
@@ -327,6 +327,13 @@ function render(){
   else if(s.turning){phase='Lead turning';why='ETA paused until the track settles'}
   else if(g.inPlace){phase='In formation';why='Holding position with '+s.name}
   else why='Joining formation · '+sampleCount(smoothing.count);
+  const mcp=s.manualVs&&mode==='active'&&!yes('observeOnly')&&p.autoVs&&p.altitude?{
+    instruction:'Select V/S on the MCP.',
+    items:[['ap','CMD'],...yes('speed')?[['at','A/T ARM'],['speed','IAS/MACH']]:[],
+      ...yes('heading')?[['heading','HDG SEL']]:[],['vertical','V/S']]
+      .map(([key,label])=>({key,label,state:key==='vertical'?'required':'ok'}))
+  }:null;
+  if(mcp){phase='Check MCP';why='Waiting for V/S';kind='warn'}
   if(yes('observeOnly')&&mode==='active'){phase='Read only · '+s.name;why='No commands sent'}
   if(s.rate>1){phase='Manual · '+s.rate+'×';why='Return to 1× to follow';kind='warn'}
   text('phase',phase);text('why',why);$('state').dataset.kind=kind;$('state').title=phase+' · '+why+' · Flight details';
@@ -335,11 +342,11 @@ function render(){
   text('speedReading',Number.isFinite(p.max)?p.source+' · '+p.max+' kt':'Review limits');
   text('circleReading',yes('circleBelow')&&Number.isFinite(number('circleHeight'))?'Resume above '+fmt(number('circleHeight')+100)+' ft AGL':'');
   // Readback is a cockpit observation. Changing a WingMan option cannot change the reported mode.
-  displayModes(!s.ground,!s.ground&&!s.orbit);
+  displayModes(!s.ground,!s.ground&&!s.orbit&&!s.manualVs);
   // Illustration only. The Windows client always uses the flight computer's solution.
   const samplePlan=mode==='active'&&!blocked&&g?{ias:clamp(260,p.min,p.max),mach:.5,
     magneticHeading:s.track,altitudeFeet:12000+p.height,verticalSpeedFpm:s.climbCap===0?0:Math.round(clamp((s.leadVs||0)+g.dz*1.5,-p.maxVs,p.maxVs))}:null;
-  renderPilotGuide({mode:yes('observeOnly')&&mode==='active'?'observing':mode,plan:samplePlan,why:blocked,
+  renderPilotGuide({mode:yes('observeOnly')&&mode==='active'?'observing':mode,plan:samplePlan,why:blocked,mcp,
     selectedKey:s.name,canFollow:!blocked,pilotAction:s.manualHeading&&mode==='active'&&yes('heading')?'Press the heading knob to select HDG SEL.':null});
 }
 function scenario(){
@@ -353,6 +360,7 @@ function scenario(){
     $('behind').value='0.1';$('height').value=$('side').value=0;
   }
   if(which==='climb'){$('autoVs').checked=$('alt').checked=true;$('height').value=0}
+  if(which==='ng3')$('autoVs').checked=$('alt').checked=true;
   if(which==='lost'){
     mode=yes('autoResume')?'waiting':'idle';
     writeLog('Signal lost. Commands stopped.'+(mode==='waiting'?' Waiting for the same lead.':' Resume manually.'));

@@ -301,6 +301,36 @@ async function main() {
         assert.equal(await evaluate("getComputedStyle($('guideAction')).animationName"),'none');
         await call('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'no-preference'}]});
         await click('follow');assert.ok(await evaluate("$('pilotGuide').hidden"));
+        const mcpGuide=async (instruction,states=['ok','ok','required','required','auto'])=>{
+            const items=['CMD','A/T ARM','SPD INTV','HDG → 103°','V/S'].map((label,i)=>({label,key:'mode'+i,state:states[i]}));
+            await run('renderPilotGuide('+JSON.stringify({mode:'pending',mcp:{items,instruction}})+')');
+        };
+        for(const [language,word] of [['nl','Druk'],['de','drücken'],['fr','Appuyez'],['en','Press']]){
+            await run("Languages.select('"+language+"')");
+            await mcpGuide("Press SPD INTV to show the speed.");
+            await retry(()=>evaluate("$('guideAction').textContent.includes('"+word+"')"));
+            const lamps=await evaluate("[...$('mcpChecks').children].map(el=>[el.dataset.state,getComputedStyle(el).animationName,getComputedStyle(el).color])");
+            assert.deepEqual(lamps.map(el=>el[0]),['ok','ok','required','required','auto']);
+            assert.deepEqual(lamps.map(el=>el[1]),['none','none','pilot-prompt','pilot-prompt','none']);
+            assert.notEqual(lamps[0][2],lamps[2][2]);
+            if(language==='nl'){
+                await input('scene','ng3');
+                assert.equal(await evaluate("$('mcpChecks').lastChild.dataset.state"),'required');
+                await capture('mcp-nl',920,930);
+                await click('compact');
+                await capture('mcp-compact-nl',520,335);await click('fullView');
+                await click('follow');assert.ok(await evaluate("$('pilotGuide').hidden"));
+            }
+            await mcpGuide("Select V/S on the MCP.",['ok','ok','ok','ok','required']);
+            assert.equal(await evaluate("$('mcpChecks').lastChild.dataset.state"),'required');
+            await call('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'reduce'}]});
+            assert.equal(await evaluate("getComputedStyle($('mcpChecks').lastChild).animationName"),'none');
+            await call('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'no-preference'}]});
+            await mcpGuide(null,Array(5).fill('ok'));
+            assert.equal(await evaluate("$('mcpChecks').querySelectorAll('[data-state=ok]').length"),5);
+            await run("renderPilotGuide({mode:'active'})");
+            assert.ok(await evaluate("$('pilotGuide').hidden&&$('mcpChecks').children.length===0"));
+        }
         await click('language');await run("document.querySelector('[data-lang=en]').click()");
         await input('scene','join');
         await capture('phone',390,1000);

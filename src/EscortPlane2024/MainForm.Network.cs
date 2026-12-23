@@ -117,7 +117,8 @@ internal sealed partial class MainForm
         // An update handoff has its own waiting and identity checks.
         if (restart == null && (relayTracks.Get(id) is not { } track ||
             (DateTimeOffset.UtcNow - track.At).TotalSeconds is < -.25 or > 2)) return;
-        preparation.Reset(); pinnedPilot = m.PilotId; selectedKey = "relay:"+id;
+        preparation.Reset(); preparing=null; mcpWasOpen=false; mcpConfirmedUntil=default;
+        pinnedPilot = m.PilotId; selectedKey = "relay:"+id;
         resumeAfterUpdate = restart;
         sim.Follower.Stop("Preparing formation follow"); relayLead = id; confirmedLead = "";
         sim.SelectTarget(m.Name, RelayTracks.Contact(id).TrackingId, true); sim.Focus.FastTelemetry = true; sim.Focus.TrustedGroundStatus = true;

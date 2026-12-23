@@ -441,6 +441,18 @@ footer #ap:hover{border-color:var(--blue)}
 #guideLabel{font-weight:650;color:var(--blue)}
 #guideAction{font-weight:550;min-width:0}
 #guideAction:empty{display:none}
+#pilotGuide[data-kind=mcp]{flex-wrap:wrap;gap:6px 12px}
+#pilotGuide[data-kind=mcp] #pilotNotice{gap:7px;min-width:0}
+#pilotGuide[data-kind=mcp] #guideAction{font-weight:600}
+#mcpChecks:not([hidden]){display:flex;align-items:center;flex-wrap:wrap;gap:5px 12px;
+  font-variant-numeric:tabular-nums;font-weight:650;font-size:12px}
+#mcpChecks>span{white-space:nowrap;line-height:1.55}
+#mcpChecks [data-state=ok]{color:var(--live)}
+#mcpChecks [data-state=auto]{color:var(--sub)}
+#mcpChecks [data-state=required]{color:var(--red)}
+@media(prefers-reduced-motion:no-preference){
+  #mcpChecks [data-state=required]{animation:pilot-prompt 1.65s ease-in-out infinite}
+}
 #pilotGuide[data-kind=action]{border-color:var(--warn);background:color-mix(in srgb,var(--panel),var(--warn) 7%)}
 #pilotGuide[data-kind=action] #guideLabel{color:var(--warn)}
 #pilotGuide[data-kind=action] #guideAction{font-size:13px;font-weight:650;color:var(--warn)}

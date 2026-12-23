@@ -32,6 +32,8 @@ internal sealed class FollowerController(IFollowerSession sim, Diagnostics log)
         }
     }
     private DateTimeOffset? verticalModeRequested;
+    internal bool ManualVertical { get; private set; }
+    internal bool WaitingForVertical => verticalModeRequested.HasValue;
     private TargetEstimator? rememberedTarget;
     private bool rememberedCircle;
     public bool UsingRememberedData { get; private set; }
@@ -64,7 +66,7 @@ internal sealed class FollowerController(IFollowerSession sim, Diagnostics log)
             if ((!Settings.Altitude || !Settings.VerticalSpeed) && settings.Altitude && settings.VerticalSpeed)
                 initial["vs"] = sim.Own!.VerticalSpeedFpm;
             if (!settings.Altitude || !settings.VerticalSpeed)
-            { verticalModeRequested = null; airspeedSample = null; climbCeiling = null; climbRecoverySince = null; lowSpeedClimbHold = false; }
+            { verticalModeRequested = null; ManualVertical = false; airspeedSample = null; climbCeiling = null; climbRecoverySince = null; lowSpeedClimbHold = false; }
         }
         Settings = settings;
         sim.Focus.SampleLimit = settings.SmoothingSamples;
@@ -92,7 +94,7 @@ internal sealed class FollowerController(IFollowerSession sim, Diagnostics log)
         AircraftPanel.UnsupportedPmdg=>"Unsupported PMDG", _=>"Standard SimConnect" };
     public AutopilotReadback? Readback => IsPmdg ? sim.PmdgState is { } p
         ? new(p.Speed >= 10 ? p.Speed : 0, p.Speed < 10 ? p.Speed : 0, p.Heading, p.Altitude, p.VerticalSpeed,
-            p.Speed < 10, p.VsMode, p.Powered, p.AtArmed, p.ReceivedAt) { AtArmSource = "PMDG 737 SDK", AltitudeHold=p.AltHold,MasterEngaged=p.Cmd } : null : sim.StandardState;
+            p.Speed < 10, p.VerticalSelected, p.Powered, p.AtArmed, p.ReceivedAt) { AtArmSource = "PMDG 737 SDK", AltitudeHold=p.AltHold,MasterEngaged=p.Cmd } : null : sim.StandardState;
     internal bool Missing737Panel(DateTimeOffset now, int maxAgeSeconds = 2) => AircraftIdentification.CouldBe737(sim.OwnTitle) &&
         (Readback is not { Available: true } panel || now - panel.ReceivedAt > TimeSpan.FromSeconds(maxAgeSeconds));
     public string? BlockReason(DateTimeOffset now)
@@ -105,10 +107,16 @@ internal sealed class FollowerController(IFollowerSession sim, Diagnostics log)
         if (Missing737Panel(now, 3)) return "No 737 MCP data";
         var read = Readback;
         if (read == null || now - read.ReceivedAt > TimeSpan.FromSeconds(3) || !read.Available) return "Autopilot readback unavailable";
-        if (Settings.Assist && (!read.MasterEngaged || Settings.Speed && (!read.AtArmKnown || !read.AtArmed)))
+        if (IsPmdg && sim.PmdgState is {} mcp)
+        {
+            if (mcp.DisengageBar || !mcp.Cmd) return "AP not confirmed. Check cockpit.";
+            if (Settings.Speed && !mcp.AtArmed) return "AT not confirmed. Check cockpit.";
+            if (Settings.Speed && mcp.SpeedBlank) return PilotAdvice.BlankSpeed;
+            if (Settings.Heading && !mcp.HeadingSelected) return McpChecklist.Heading;
+            if (!Settings.Assist && Settings.Altitude && Settings.VerticalSpeed && mcp.Vnav) return McpChecklist.Vertical;
+        }
+        else if (Settings.Assist && (!read.MasterEngaged || Settings.Speed && (!read.AtArmKnown || !read.AtArmed)))
             return "Confirm AP and autothrottle arm before continuing";
-        if (IsPmdg && Settings.Speed && sim.PmdgState!.SpeedBlank) return PilotAdvice.BlankSpeed;
-        if (Settings.VerticalSpeed && Settings.Altitude && IsPmdg && !sim.PmdgState!.Cmd) return "Automatic PMDG height matching requires CMD A or CMD B engaged";
         if (Settings.VerticalSpeed && Settings.Altitude && !IsPmdg && !read.MasterEngaged) return "Automatic height matching requires the aircraft autopilot engaged";
         if (Settings.VerticalSpeed && Settings.Altitude && !IsPmdg && !read.VsMode && !read.AltitudeHold && verticalModeRequested == null)
             return "Select V/S or altitude hold in the aircraft, or uncheck automatic V/S";
@@ -163,7 +171,7 @@ internal sealed class FollowerController(IFollowerSession sim, Diagnostics log)
     {
         var reason = BlockReason(now);
         if (reason != null) { Status = reason; log.Write("follower_engage_blocked", new { reason }); return; }
-        guidance.Reset(); pending.Clear(); verticalModeRequested = null; lastTick = now.AddSeconds(-1);
+        guidance.Reset(); pending.Clear(); verticalModeRequested = null; ManualVertical=false; lastTick = now.AddSeconds(-1);
         openingAtCapSince = null; CatchUpWarning = ""; airspeedSample = null; climbCeiling = null; climbRecoverySince = null;
         lowSpeedClimbHold = false; belowDesignSpeedSince = null; DesignSpeedAdvisory = "";
         rememberedTarget = null; UsingRememberedData = false;
@@ -178,7 +186,7 @@ internal sealed class FollowerController(IFollowerSession sim, Diagnostics log)
     public void Stop(string reason)
     {
         if (Active) log.Write("follower_stopped", new { reason, policy = "No further commands; last selected values and pilot modes retained" });
-        Active = false; WaitingForTelemetry = false; pending.Clear(); initial.Clear(); verticalModeRequested = null; Status = reason;
+        Active = false; WaitingForTelemetry = false; pending.Clear(); initial.Clear(); verticalModeRequested = null; ManualVertical=false; Status = reason;
         Preview=null;
         rememberedTarget = null; UsingRememberedData = false;
         openingAtCapSince = null; CatchUpWarning = ""; belowDesignSpeedSince = null; DesignSpeedAdvisory = "";
@@ -245,7 +253,16 @@ internal sealed class FollowerController(IFollowerSession sim, Diagnostics log)
         }
         lowSpeedClimbHold = false;
 
-        var highThrottle = flight.ThrottlePercent >= 95 || flight.ThrottlePercent >= 90 && !UsingRememberedData
+        var calibration = Math.Clamp(ias / GuidanceController.Cas(flight.Mach, flight.AmbientPressure), .8, 1.2);
+        var selectedIas = read.MachMode && read.Mach is >= .1 and <= 1
+            ? GuidanceController.Cas(read.Mach, flight.AmbientPressure) * calibration
+            : !read.MachMode && read.Ias is >= 30 and <= 650 ? read.Ias : solution.Ias;
+        var shortfall = Math.Min(selectedIas, solution.IasCap) - ias;
+        // The NG3 can be at its climb thrust limit with levers around 88%.
+        // Require an actual loss below the selected speed, not just lever position.
+        var powerLimited=IsPmdg && flight.ThrottlePercent>=80 &&
+            (climbCeiling!=null || freshTrend && trend<-.35 && shortfall>=5 && air.VerticalSpeedFpm>300);
+        var highThrottle = powerLimited || flight.ThrottlePercent >= 95 || flight.ThrottlePercent >= 90 && !UsingRememberedData
             && solution.Mode != "CIRCLE" && sim.Focus.Latest?.ThrottlePercent >= 95 && solution.OpeningKnots <= 3;
         if (!highThrottle)
         {
@@ -253,18 +270,14 @@ internal sealed class FollowerController(IFollowerSession sim, Diagnostics log)
             return (solution.VerticalSpeedFpm, "");
         }
 
-        var calibration = Math.Clamp(ias / GuidanceController.Cas(flight.Mach, flight.AmbientPressure), .8, 1.2);
-        var selectedIas = read.MachMode && read.Mach is >= .1 and <= 1
-            ? GuidanceController.Cas(read.Mach, flight.AmbientPressure) * calibration
-            : !read.MachMode && read.Ias is >= 30 and <= 650 ? read.Ias : solution.Ias;
-        var shortfall = Math.Min(selectedIas, solution.IasCap) - ias;
         var losingSpeed = freshTrend && trend < -.35 && shortfall > -3;
         var lowOnPower = (freshTrend || initialSample) && shortfall > 5 && trend <= .25;
         if (losingSpeed || lowOnPower)
         {
             var currentClimb = read.VsMode ? read.Vs : air.VerticalSpeedFpm;
             var baseline = climbCeiling ?? Math.Min(solution.VerticalSpeedFpm, Math.Max(0, currentClimb));
-            climbCeiling = Math.Max(0, baseline - 200);
+            var reduction=powerLimited && losingSpeed && trend<=-.8 && baseline>1200 ? 600 : 200;
+            climbCeiling = Math.Max(0, baseline - reduction);
             climbRecoverySince = null;
         }
         else if (climbCeiling is { } ceiling && freshTrend)
@@ -336,6 +349,14 @@ internal sealed class FollowerController(IFollowerSession sim, Diagnostics log)
         reason = BlockReason(now);
         if (reason != null)
         {
+            if (IsPmdg && McpChecklist.WaitingForPilot(reason) && sim.OwnTitle==engagedAircraft &&
+                sim.Focus.TargetId==engagedTarget && sim.Focus.Name==engagedTargetName)
+            {
+                // Manual mode selection can close an MCP window. Keep the pilot's
+                // request, freeze writes and require a fresh panel before continuing.
+                pending.Clear(); initial["vs"]=sim.Own!.VerticalSpeedFpm;
+                Preview=null; Status=McpChecklist.Wait; return;
+            }
             if (Readback == null || now - Readback.ReceivedAt > TimeSpan.FromSeconds(3)) TelemetryLost(reason);
             else Stop(reason);
             return;
@@ -360,21 +381,51 @@ internal sealed class FollowerController(IFollowerSession sim, Diagnostics log)
         openingAtCapSince = openingAtCap ? openingAtCapSince ?? now : null;
         CatchUpWarning = now - openingAtCapSince >= TimeSpan.FromSeconds(5)
             ? $"{solution.CatchUpCap} reached. The lead is still pulling away." : "";
+        // The 737 changes from V/S to altitude capture before it reaches the
+        // selector. Leave it alone while it converges on the correct altitude.
+        bool capturing = IsPmdg && Settings.VerticalSpeed && !read.VsMode &&
+            Math.Abs(read.Altitude-solution.AltitudeFeet)<=110 &&
+            (Math.Abs(read.Altitude-flight.IndicatedAltitude)<=80 ||
+            Math.Abs(sim.Own!.VerticalSpeedFpm)>150 &&
+            Math.Sign(read.Altitude-flight.IndicatedAltitude)==Math.Sign(sim.Own.VerticalSpeedFpm) &&
+            Math.Abs(read.Altitude-flight.IndicatedAltitude)<=Math.Max(200,Math.Abs(sim.Own.VerticalSpeedFpm)*.35));
         if (Settings.Altitude && Settings.VerticalSpeed)
         {
-            if (read.VsMode) verticalModeRequested = null;
+            if (read.VsMode || capturing)
+            {
+                if (verticalModeRequested!=null) initial["vs"]=sim.Own!.VerticalSpeedFpm;
+                verticalModeRequested = null; ManualVertical=false;
+            }
             else if (verticalModeRequested.HasValue && now - verticalModeRequested > TimeSpan.FromSeconds(5))
-            { Stop($"{Adapter} did not confirm V/S mode"); return; }
+            {
+                if (!IsPmdg) { Stop($"{Adapter} did not confirm V/S mode"); return; }
+                // Do not repeatedly press a toggle. Ask for manual confirmation
+                // while leaving confirmed speed and heading axes available.
+                if (!ManualVertical) log.Write("mcp_vs_manual",new {read.Altitude,flight.IndicatedAltitude});
+                ManualVertical=true;
+            }
+            if (!read.VsMode)
+            {
+                // A blank V/S window can contain a signed sentinel, not a rejected command.
+                pending.Remove("vs");
+                if (Math.Abs(solution.VerticalErrorFeet)<=40)
+                { verticalModeRequested=null; ManualVertical=false; }
+            }
             // ALT HOLD/capture may legitimately replace V/S near the slot. Re-enter V/S only when a height correction is needed.
         }
         var current = new Dictionary<string, double> { ["speed"] = read.MachMode ? read.Mach : read.Ias,
             ["heading"] = read.Heading, ["altitude"] = read.Altitude, ["vs"] = read.Vs };
+        bool altitudeConfirmed=false;
         foreach (var (axis, expected) in pending.ToArray())
         {
             if (read.ReceivedAt <= expected.Sent) continue;
             var error = axis == "heading" ? Math.Abs(FormationGeometry.Angle(current[axis] - expected.Value)) : Math.Abs(current[axis] - expected.Value);
             var tolerance = axis == "speed" && read.MachMode ? 0.004 : axis is "altitude" or "vs" ? 1 : 0.25;
-            if (error <= tolerance) pending.Remove(axis);
+            if (error <= tolerance)
+            {
+                if (axis=="altitude") altitudeConfirmed=true;
+                pending.Remove(axis);
+            }
             else if (now - expected.Sent > TimeSpan.FromSeconds(5)) { Stop($"{axis} command not confirmed — aircraft may require a custom interface or pilot changed the selector"); return; }
         }
         if (Settings.Speed && !pending.ContainsKey("speed") && now - lastSpeedWrite >= TimeSpan.FromSeconds(1))
@@ -403,7 +454,11 @@ internal sealed class FollowerController(IFollowerSession sim, Diagnostics log)
                 Command("heading", value, now, () => sim.SendSelection("heading", value, false, IsPmdg));
             }
         }
-        if (Settings.Altitude && !pending.ContainsKey("altitude"))
+        // Give the confirmed selector a tick to start V/S even when the lead
+        // keeps climbing. A new ALT write every tick would starve mode entry.
+        bool readyForVs = IsPmdg && altitudeConfirmed && Settings.VerticalSpeed && !read.VsMode &&
+            (read.Altitude-flight.IndicatedAltitude)*Math.Sign(solution.VerticalSpeedFpm)>=50;
+        if (Settings.Altitude && !capturing && !readyForVs && !pending.ContainsKey("altitude"))
         {
             var targetAltitude = solution.AltitudeFeet;
             var correctingHeight = Settings.VerticalSpeed && Math.Abs(solution.VerticalErrorFeet) > 40
@@ -419,13 +474,25 @@ internal sealed class FollowerController(IFollowerSession sim, Diagnostics log)
             if (!(Settings.VerticalSpeed && read.VsMode && Math.Abs(solution.VerticalErrorFeet) <= 15
                 && Math.Abs(read.Altitude - targetAltitude) <= 100))
             {
-                var value = Math.Min(maxAltitude, RampSelection("altitude", read.Altitude, targetAltitude, 200 * dt));
+                // On a 737 a stepping ALT bug just 200 ft away immediately
+                // captures ALT HOLD and knocks out V/S. Select the destination
+                // first and limit the climb with V/S, not a moving ALT limit.
+                var value = Math.Min(maxAltitude, IsPmdg && Settings.VerticalSpeed
+                    ? Math.Round(targetAltitude/100)*100
+                    : RampSelection("altitude", read.Altitude, targetAltitude, 200 * dt));
                 if (Math.Abs(value - read.Altitude) >= 1)
                     Command("altitude", value, now, () => sim.SendSelection("altitude", value, false, IsPmdg));
             }
         }
         if (Settings.Altitude && Settings.VerticalSpeed && read.VsMode && !pending.ContainsKey("vs"))
         {
+            // The NG3 copies actual flight motion into its V/S window at entry.
+            // Do not command several seconds of descent when a climb is needed
+            // (or vice versa). Slew away from zero in the requested direction.
+            if (IsPmdg && Math.Abs(solution.VerticalErrorFeet)>40 &&
+                solution.VerticalErrorFeet*solution.VerticalSpeedFpm>0 &&
+                initial.GetValueOrDefault("vs",read.Vs)*solution.VerticalSpeedFpm<0)
+                initial["vs"]=0;
             var value = RampSelection("vs", read.Vs, solution.VerticalSpeedFpm, 200 * dt);
             if (protectiveLimit)
             {
@@ -436,9 +503,10 @@ internal sealed class FollowerController(IFollowerSession sim, Diagnostics log)
             if (Math.Abs(value - read.Vs) >= 1)
                 Command("vs", value, now, () => sim.SendSelection("vs", value, false, IsPmdg));
         }
-        if (Settings.Altitude && Settings.VerticalSpeed && !read.VsMode && verticalModeRequested == null
+        if (Settings.Altitude && Settings.VerticalSpeed && !read.VsMode && !capturing && verticalModeRequested == null
             && Math.Abs(solution.VerticalErrorFeet) > 40 && Math.Abs(solution.VerticalSpeedFpm) >= 100
-            && (IsPmdg || (read.Altitude - flight.IndicatedAltitude) * Math.Sign(solution.VerticalSpeedFpm) >= 50))
+            && (!IsPmdg || !pending.ContainsKey("altitude"))
+            && (read.Altitude - flight.IndicatedAltitude) * Math.Sign(solution.VerticalSpeedFpm) >= 50)
         {
             // Let normal ALT capture/hold settle. Once a new height is needed,
             // first move the altitude selector away from the aircraft, then enter V/S.
@@ -448,7 +516,7 @@ internal sealed class FollowerController(IFollowerSession sim, Diagnostics log)
             verticalModeRequested = now;
             log.Write("vertical_mode_requested", new { mode = Adapter, solution.VerticalErrorFeet });
         }
-        Status = $"ENGAGED · {solution.Mode} · {Adapter}" + (verticalModeRequested != null ? " · waiting for V/S" : "")
+        Status = $"ENGAGED · {solution.Mode} · {Adapter}" + (ManualVertical ? " · "+McpChecklist.Vertical : verticalModeRequested != null ? " · waiting for V/S" : "")
             + (solution.Limit.Length > 0 ? " · " + solution.Limit : "");
         log.Write("guidance_output", new { solution, pending = pending.Keys.ToArray() });
     }

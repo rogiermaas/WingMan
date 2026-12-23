@@ -304,13 +304,34 @@ function guidanceSpeed(plan,mach){
 function renderPilotGuide(packet){
   const readOnly=yes('observeOnly'), observing=packet.mode==='observing';
   const action=readOnly?null:packet.pilotAction;
+  const mcp=readOnly?null:packet.mcp;
+  const checks=$('mcpChecks');
+  const items=mcp?.items||[];
+  checks.hidden=!items.length;
+  const checkStamp=JSON.stringify(items);
+  if(checks.dataset.stamp!==checkStamp){
+    checks.dataset.stamp=checkStamp;
+    const previous=new Map(Array.from(checks.children,el=>[el.dataset.key,el]));
+    items.forEach(({key,label,state},i)=>{
+      let tag=previous.get(key);previous.delete(key);
+      if(!tag){tag=document.createElement('span');tag.dataset.key=key}
+      const prefix=state==='ok'?'✓ ':state==='auto'?'Auto · ':'! ';
+      tag.dataset.state=state;
+      if(tag.textContent!==prefix+label)tag.textContent=prefix+label;
+      if(checks.children[i]!==tag)checks.insertBefore(tag,checks.children[i]||null);
+    });
+    for(const node of previous.values())node.remove();
+  }
   const guide=$('pilotGuide'), values=$('guideValues');
   const plan=readOnly&&observing?packet.plan:null;
   const waiting=packet.mode==='waiting';
   const valid=!!plan&&[plan.magneticHeading,plan.ias,plan.mach,plan.altitudeFeet,plan.verticalSpeedFpm].every(Number.isFinite);
   const mach=!!packet.useMach;
   let label='You fly',message='';
-  if(action){
+  if(mcp){
+    label='MCP';
+    message=mcp.instruction||'';
+  }else if(action){
     label=packet.mode==='idle'?'Follow stopped':'Pilot action';
     message=action;
   }else if(readOnly&&!valid){
@@ -318,12 +339,12 @@ function renderPilotGuide(packet){
     else if(!packet.selectedKey)message='Pick a pilot, then click Preview flight.';
     else message=packet.canFollow?'Click Preview flight to see what to set.':packet.why||'Waiting for data';
   }
-  guide.hidden=!readOnly&&!action;
+  guide.hidden=!readOnly&&!action&&!mcp;
   if(guide.hidden){label='';message=''}
-  const stamp=JSON.stringify([label,message,!!action]);
+  const stamp=JSON.stringify([label,message,!!action,!!mcp]);
   if(guide.dataset.notice!==stamp){
     guide.dataset.notice=stamp;
-    guide.dataset.kind=action?'action':'advice';
+    guide.dataset.kind=mcp?'mcp':action?'action':'advice';
     text('guideLabel',label);text('guideAction',message);
   }
   values.hidden=!valid;
@@ -360,12 +381,13 @@ function renderDesktop(s,g,p){
   $('follow').innerHTML=icon(busy?'stop':'target')+(wait?'Cancel resume':pending?'Cancel':mode==='observing'?'Stop preview':busy?'Stop following':yes('observeOnly')?'Preview flight':'Follow user');
   $('follow').title=mode==='observing'?'Stop the preview. You keep flying.':busy?'Stop following. Keep the current cockpit settings.':yes('observeOnly')?'You fly. Follow the suggested values below.':live.why;
   const phase=warning?live.paused?'Simulation paused':'Manual · '+live.simRate+'×':
+    live.mcp?.instruction?'Check MCP':
     live.holding?'Data hold · Commands paused':live.remembered?'Last known course':
     mode==='observing'?'Read only · '+s.name:wait?'Waiting for '+s.name:pending?live.missing737Panel?'No 737 MCP data':s.routeBuilding?'Recording route':'Preparing to follow':
     busy?(s.orbit?'Circling ':routeMode?'Following route · ':'Following ')+s.name:live.canFollow?'Ready to follow':'Follow off';
   const why=live.missing737Panel&&!warning&&!live.pilotAction?'PMDG? Check data sharing.':live.why;
   text('phase',phase);text('why',why);$('state').title=phase+' · '+why;
-  $('state').dataset.kind=warning||wait||live.holding||live.remembered||live.missing737Panel?'warn':mode==='active'?'good':'';
+  $('state').dataset.kind=warning||wait||live.holding||live.remembered||live.missing737Panel||live.mcp?.instruction?'warn':mode==='active'?'good':'';
   text('sampleReading',live.samples?sampleCount(live.samples)+' · '+live.span.toFixed(1)+' s':'');
   $('limits').innerHTML='IAS <b>'+p.min+'–'+p.max+' kt</b> '+safe(p.source)+icon('right');
   text('speedReading',p.source+' · '+p.max+' kt');

@@ -9,12 +9,12 @@ internal sealed class RouteTrail
     private DateTimeOffset last;
     public void Clear() { points.Clear(); last = default; }
     public double Length => points.Count < 2 ? 0 : points[^1].Mile - points[0].Mile;
-    public void Add(CoherentAircraft sample)
+    public void Add(CoherentAircraft sample,bool verifiedRejoin=false)
     {
         if (sample.SourceTime <= last) return;
         var p = new Position(sample.Latitude, sample.Longitude, sample.RawAltitude / .3048);
         var elapsed = (sample.SourceTime - last).TotalSeconds;
-        if (elapsed > 2 || points.Count > 0 && points[^1].Position.DistanceNm(p) * 3600 > 1500 * elapsed)
+        if (elapsed > (verifiedRejoin?5:2) || points.Count > 0 && points[^1].Position.DistanceNm(p) * 3600 > 1500 * elapsed)
             Clear();
         last = sample.SourceTime;
         if (points.Count == 0) { points.Add(new(0, p)); return; }
