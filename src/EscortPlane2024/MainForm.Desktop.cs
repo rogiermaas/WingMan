@@ -312,6 +312,8 @@ internal sealed partial class MainForm
                         if (offer != null && automaticUpdates.Checked) installAt = DateTimeOffset.UtcNow.AddSeconds(60);
                         if (!Program.DemoMode && multiplayerFilter.Value != 0) SearchMsfsAircraft();
                         log.Write("desktop_ready", new { Screen.FromControl(this).DeviceName });
+                        if (!Program.DemoMode && string.IsNullOrEmpty(Environment.GetEnvironmentVariable("WINGMAN_TEST_PROFILE")))
+                            _ = CheckPmdgSetup();
                     }
                     else if (desktopReady) DesktopAction(command, msg.GetProperty("value"));
                     PushDesktop(DateTimeOffset.UtcNow, true);
@@ -365,6 +367,8 @@ internal sealed partial class MainForm
         if (Program.DemoMode && action is not ("select" or "settings" or "filter")) return;
         switch (action)
         {
+            case "pmdgSetup": _ = AnswerPmdgSetup(value.GetProperty("id").GetString(),
+                value.TryGetProperty("allow", out var allow) && allow.ValueKind == JsonValueKind.True); break;
             case "saveReport": if (devMode && devReport.Count > 0) _ = SaveReportCopy(); break;
             case "name": pilotName.Text = value.GetString() ?? ""; _ = ApplyPilotName(); break;
             case "share": followable.Checked = value.GetBoolean(); break;
@@ -567,6 +571,7 @@ internal sealed partial class MainForm
         var pilotAction = CurrentPilotAction(why, now);
         var packet = new
         {
+            pmdgSetup = Busy ? null : pmdgSetup,
             missing737Panel = phase == "pending" && sim.Connected && !reconnectingToSim && follower.Missing737Panel(now),
             holding = follower.Active && follower.Preview == null,
             remembered = follower.Active && follower.UsingRememberedData,

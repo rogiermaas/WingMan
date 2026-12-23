@@ -27,6 +27,12 @@ The application locates a compatible Microsoft SimConnect runtime or downloads t
 
 This is experimental simulator software, not software for real aircraft. Aircraft-specific autopilot compatibility and performance vary. There is no automatic takeoff, landing or terrain avoidance. A positive height offset is relative to the lead, not a guarantee of terrain clearance. Native MSFS discovery remains limited by the data the simulator exposes. MSFS 2020 compatibility has not been established.
 
+### PMDG 737 cockpit data
+
+The desktop client checks the PMDG 737-600 through 737-900 on startup. If you have never loaded the aircraft, load it once and let PMDG create its settings file. WingMan checks again while it is open. An aircraft that already shares cockpit data needs no action.
+
+Choose **Enable sharing** to let WingMan add or enable `EnableDataBroadcast=1` under `[SDK]` in the listed aircraft's `737_Options.ini`. This lets other local apps read cockpit data too. WingMan saves the original under `%LOCALAPPDATA%\WingMan\Backups\PMDG` and leaves CDU sharing unchanged. If MSFS is running, finish your flight and restart MSFS for the change to take effect. **Not now** leaves your files untouched and defers the question until the next WingMan launch.
+
 ## Build and test
 
 Required: Windows, .NET 10 SDK, Go 1.23 or newer, Python 3, and WiX 4.0.6. MSFS and its SDK are not required for the offline tests or CI build.

@@ -295,6 +295,34 @@ function renderDesktop(s,g,p){
   $('install').disabled=$('skip').disabled=live.checking;
   if($('dialog').open&&$('dialog').dataset.review&&performance.now()-lastReview>=1000){$('body').innerHTML=analysis();lastReview=performance.now()}
 }
+let lastPmdgPrompt;
+function showPmdgSetup(prompt,reply=send){
+  if(!prompt||prompt.id===lastPmdgPrompt||$('dialog').open)return;
+  lastPmdgPrompt=prompt.id;
+  const models=names=>'<b data-verbatim>'+names.map(safe).join('<br>')+'</b>';
+  const restart='<p>Finish your flight, then restart MSFS to use the new setting.</p>';
+  let html='';
+  if(prompt.ask){
+    html=models(prompt.models)+
+      '<p>WingMan needs cockpit data to control the autopilot in your PMDG 737. Other apps on this PC will also be able to read it.</p>'+
+      '<p>Allow WingMan to enable cockpit data sharing?</p>'+
+      '<small data-verbatim>737_Options.ini · [SDK] EnableDataBroadcast=1</small>'+
+      (prompt.running?restart:'')+
+      '<div class="pair"><button id="pmdgLater">Not now</button><button class="primary" id="pmdgAllow">Enable sharing</button></div>';
+  }else{
+    if(prompt.models.length)html='<p>Cockpit data sharing enabled.</p>'+models(prompt.models)+
+      (prompt.running?restart:'<p>The setting takes effect the next time you load the 737.</p>');
+    if(prompt.failed.length)html+='<p>Could not confirm the change. Close MSFS and reopen WingMan to try again.</p>'+models(prompt.failed);
+    html+='<button class="primary" id="pmdgDone">OK</button>';
+  }
+  show('PMDG 737 cockpit data',html);
+  let allow=false;
+  $('dialog').addEventListener('close',()=>reply('pmdgSetup',{id:prompt.id,allow}),{once:true});
+  if(prompt.ask){
+    $('pmdgLater').onclick=close;
+    $('pmdgAllow').onclick=()=>{allow=true;close()};
+  }else $('pmdgDone').onclick=close;
+}
 function syncDesktop(packet){
   if(!live){Languages.select(packet.language);Hints.set(packet.showTips!==false);restoreView(packet.view)}
   live=packet;mode=live.mode;
@@ -308,6 +336,7 @@ function syncDesktop(packet){
   $('theme').value=live.theme;appearance();
   for(const b of document.querySelectorAll('.filter'))b.setAttribute('aria-pressed',filters[live.filters]===b.dataset.filter);
   nativeList();render();document.body.classList.add('ready');
+  if(mode==='idle')showPmdgSetup(live.pmdgSetup);
 }
 function startDesktop(){
   $('theme').onchange=()=>{appearance();send('theme',$('theme').value)};

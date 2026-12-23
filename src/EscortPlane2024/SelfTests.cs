@@ -119,6 +119,7 @@ internal static class SelfTests
         ContinuationTests.Run(log, Check);
         NearbyAircraftTests.Run(Check);
         WindowPinningTests.Run(Check);
+        PmdgOptionsTests.Run(Check);
         TrafficMapTests.Run(Check);
         NameplateTests.Run(log, Check);
         NetworkTests.Run(Check);
