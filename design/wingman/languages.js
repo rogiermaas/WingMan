@@ -603,6 +603,9 @@ Spoilers · L / R|Spoilers · L / R|Spoiler · L / R|Spoilers · G / D
 Ailerons · L / R|Rolroeren · L / R|Querruder · L / R|Ailerons · G / D
 Elevator|Hoogteroer|Höhenruder|Gouverne de profondeur
 Rudder|Richtingsroer|Seitenruder|Gouverne de direction
+Set speed, ALT and V/S manually.|Regel snelheid, ALT en V/S zelf.|Tempo, ALT und V/S selbst regeln.|Réglez la vitesse, ALT et V/S vous-même.
+Set ALT and V/S manually. Toggle Altitude off and on to retry.|Regel ALT en V/S zelf. Zet Hoogte uit en aan voor een nieuwe poging.|ALT und V/S selbst regeln. Höhe aus- und wieder einschalten.|Réglez ALT et V/S. Désactivez puis réactivez Altitude pour réessayer.
+Set speed manually. Toggle Speed off and on to retry.|Regel zelf de snelheid. Zet Snelheid uit en aan om opnieuw te proberen.|Tempo selbst regeln. Zum Wiederholen Tempo aus- und einschalten.|Gérez la vitesse. Désactivez puis réactivez Vitesse pour réessayer.
 Flap gauges · L / R|Flapmeters · L / R|Klappenanzeige · L / R|Indicateurs de volets · G / D
 Fenix light switches. AUTO depends on flight phase.|Fenix-lichtschakelaars. AUTO hangt af van de vluchtfase.|Fenix-Lichtschalter. AUTO hängt von der Flugphase ab.|Interrupteurs Fenix. AUTO dépend de la phase de vol.
 PMDG flap indicators and turnoff switches. Other values from MSFS.|Flapmeters en TURN OFF van PMDG. Overige waarden van MSFS.|Klappenanzeigen und TURN OFF von PMDG. Übrige Werte aus MSFS.|Indicateurs de volets et TURN OFF de PMDG. Autres valeurs de MSFS.

@@ -381,7 +381,7 @@ function saveOptions(){
   send('settings',options);
 }
 function nativeList(){
-  const stamp=JSON.stringify([live.selectedKey,mode,byName,document.documentElement.lang,live.rows]);
+  const stamp=JSON.stringify([live.selectedKey,live.ownNose,mode,byName,document.documentElement.lang,live.rows]);
   if(previousList===stamp)return;
   previousList=stamp;
   const list=live.rows.slice().sort((a,b)=>Number(!!b.star)-Number(!!a.star)||

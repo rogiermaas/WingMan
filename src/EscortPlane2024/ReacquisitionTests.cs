@@ -115,6 +115,8 @@ internal static class ReacquisitionTests
         Recover(); check(controller.Active, "Fresh own and target telemetry can resume together");
 
         session = new(now) { Accept = false };
+        // Require an actual heading correction. Speed alone can now be handed to the pilot.
+        session.StandardState=session.StandardState! with {Heading=45};
         controller = new(session, log) { Settings = settings, ResumeWhenTelemetryReturns = true };
         controller.Engage(now);
         for (var i = 0; i < 14; i++) { session.Refresh(now.AddSeconds(i), i); controller.Tick(now.AddSeconds(i)); }

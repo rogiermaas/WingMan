@@ -30,7 +30,7 @@ internal sealed record McpChecklist(McpItem[] Items,string? Instruction)
             if (!confirmed && !auto) instruction??=action;
         }
         Item("ap","CMD",p.Cmd,"Engage CMD A or CMD B.",true);
-        if (s.Speed)
+        if (s.Speed && !follower.ManualSpeed)
         {
             Item("at","A/T ARM",p.AtArmed,"Set A/T to ARM.",true);
             Item("speed",p.SpeedBlank && p.Vnav?"SPD INTV":"IAS/MACH",!p.SpeedBlank,
@@ -43,7 +43,7 @@ internal sealed record McpChecklist(McpItem[] Items,string? Instruction)
             Item("heading",align?$"HDG → {hdg:000}°":"HDG SEL",p.HeadingSelected,
                 align?"Match HDG to your current heading first.":p.Lnav?"Press HDG SEL to leave LNAV.":Heading);
         }
-        if (s.Altitude && s.VerticalSpeed)
+        if (!follower.ManualAltitude && s.Altitude && s.VerticalSpeed)
             Item("vertical",p.AltHold && !p.Vnav && manualAxis!="vertical"?"ALT HOLD":"V/S",
                 p.VerticalSelected || p.HeightReady && manualAxis!="vertical",
                 p.Vnav?"Select V/S to leave VNAV.":Vertical,true);

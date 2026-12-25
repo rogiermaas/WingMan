@@ -521,7 +521,13 @@ internal sealed class SimConnectManager(Diagnostics log) : IDisposable, IFollowe
                 log.Write("simconnect_exception", new { code = U32(p, 12), packet, index = U32(p, 20), operation });
                 Status = $"SimConnect exception {U32(p, 12)}: {operation ?? "unknown request"}";
                 if (operation?.StartsWith("Camera", StringComparison.Ordinal) == true) Camera.Stop(Status);
-                if (operation?.StartsWith("Follower", StringComparison.Ordinal) == true) Follower.Stop(Status);
+                bool rejectedSpeed = operation?.StartsWith($"Follower PMDG event {Pmdg737.Ias}=",StringComparison.Ordinal)==true ||
+                    operation?.StartsWith($"Follower PMDG event {Pmdg737.Mach}=",StringComparison.Ordinal)==true;
+                bool rejectedAltitude = operation?.StartsWith($"Follower PMDG event {Pmdg737.Altitude}=",StringComparison.Ordinal)==true ||
+                    operation?.StartsWith($"Follower PMDG event {Pmdg737.Vs}=",StringComparison.Ordinal)==true;
+                if (operation?.StartsWith("Follower", StringComparison.Ordinal) == true &&
+                    !(rejectedAltitude && Follower.AltitudeCommandFailed(Status)) &&
+                    !(rejectedSpeed && Follower.SpeedCommandFailed(Status))) Follower.Stop(Status);
                 break;
             case 40: Camera.OnData(p, size, Own); break;
             case 16 when size >= 40 && U32(p, 12) == Pmdg737.Request:
@@ -668,6 +674,7 @@ internal sealed class SimConnectManager(Diagnostics log) : IDisposable, IFollowe
                     Flight = new(F64(p, 40), F64(p, 48), F64(p, 56), F64(p, 64), F64(p, 72), F64(p, 80),
                         F64(p, 88), F64(p, 96), F64(p, 104), F64(p, 112), F64(p, 120), F64(p, 128), F64(p, 136), DateTimeOffset.UtcNow)
                     {
+                        PmdgNg = Pmdg737Identified,
                         DesignCruiseSpeed = F64(p, 144),
                         ThrottlePercent = size >= 192 ? ReadThrottle(p) : null,
                         StallWarning = size >= 200 && F64(p, 192) is 1 or -1,

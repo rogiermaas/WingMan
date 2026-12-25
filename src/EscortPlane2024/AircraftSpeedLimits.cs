@@ -22,7 +22,9 @@ internal static class AircraftSpeedLimits
     {
         if (f == null || (now-f.ReceivedAt).TotalSeconds is <0 or >2) return (null,null);
         var ias = f.BarberPoleIas;
-        if (f.BarberPoleMach is double mach && f.AmbientPressure is >1000 and <150000)
+        double? limitMach=f.BarberPoleMach;
+        if (f.PmdgNg) { ias=Math.Min(ias??340,340); limitMach=Math.Min(limitMach??.82,.82); }
+        if (limitMach is double mach && f.AmbientPressure is >1000 and <150000)
         {
             var calibration = own is { IndicatedSpeedKnots: > 30 } && double.IsFinite(own.IndicatedSpeedKnots) &&
                 (now-own.ReceivedAt).TotalSeconds is >=0 and <=2 && f.Mach is >.1 and <1.5
@@ -30,7 +32,7 @@ internal static class AircraftSpeedLimits
             var equivalent = GuidanceController.Cas(mach, f.AmbientPressure) * calibration;
             ias = Math.Min(ias ?? double.PositiveInfinity, equivalent);
         }
-        return (ias,f.BarberPoleMach);
+        return (ias,limitMach);
     }
     // Use aircraft design data, never a sample taken during the takeoff roll.
     public static (double Min, double Max) Suggest(FlightTelemetry flight, bool pmdg)
@@ -54,6 +56,14 @@ internal static class AircraftSpeedLimits
         // Keep the speed target just inside the reported redline.
         var ias = fromSimulator ? (flight.BarberPoleIas ?? double.PositiveInfinity) - 3 : settings.MaxIas;
         var mach = fromSimulator ? (flight.BarberPoleMach ?? double.PositiveInfinity) - .01 : settings.MaxMach;
+        // The PMDG NG3 can report a generic 370 kt pole. FAA A16WE section VII:
+        // 340 KCAS and M0.82. Keep the lower live/configuration limits and the
+        // existing 3 kt / .01 Mach buffers. Do not raise a saved manual limit.
+        if (flight.PmdgNg && !settings.OverrideMaxSpeed)
+        {
+            ias = Math.Min(ias, 340 * Math.Min(1, calibration) - 3);
+            mach = Math.Min(mach, .81);
+        }
         var machAsIas = GuidanceController.Cas(mach, flight.AmbientPressure) * calibration;
         var label = fromSimulator ? "MSFS speed limit" : machAsIas < ias ? $"Max Mach {mach:F2}" : $"Max IAS {ias:F0} kt";
         return (Math.Min(ias, machAsIas), label, fromSimulator);

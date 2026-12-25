@@ -17,10 +17,12 @@ internal static class FollowerTests
         public List<(string Axis, double Value)> Outputs { get; } = [];
         public int ModeRequests { get; private set; }
         public bool Accept { get; set; } = true;
+        public bool IgnoreSpeed { get; set; }
+        public bool IgnoreAltitude { get; set; }
         public void SendSelection(string axis, double value, bool mach, bool pmdg)
         {
             Outputs.Add((axis, value));
-            if (!Accept) return;
+            if (!Accept || IgnoreAltitude && axis=="altitude" || IgnoreSpeed && axis=="speed") return;
             if (pmdg && PmdgState is { } p) PmdgState = axis switch
             {
                 "speed" => p with { Speed = value }, "heading" => p with { Heading = (int)value },
@@ -32,7 +34,7 @@ internal static class FollowerTests
                 "altitude" => s with { Altitude = value }, "vs" => s with { Vs = value }, _ => s
             };
         }
-        public void RequestPmdgVs() { ModeRequests++; if (Accept && PmdgState is { } p) PmdgState = p with { VsMode = true, AltHold = false }; }
+        public void RequestPmdgVs() { ModeRequests++; if (Accept && PmdgState is { } p) PmdgState = p with { VsMode = true, VsBlank=false, AltHold = false }; }
         public void RequestStandardVs() { ModeRequests++; if (Accept && StandardState is { } s) StandardState = s with { VsMode = true, AltitudeHold = false }; }
         public void Refresh(DateTimeOffset now, int second, bool target = true)
         {
@@ -51,6 +53,99 @@ internal static class FollowerTests
             StandardState = new(250, mach, 80, 10000, 0, false, true, true, true, now) { MasterEngaged = true };
             for (int second = -5; second <= 0; second++) Focus.Observe(Sample(now.AddSeconds(second), second));
         }
+    }
+    private static void CheckSpeedFallback(Diagnostics log, Action<bool,string> check, DateTimeOffset now, PmdgState mcp)
+    {
+        var s=new Session(now) {OwnTitle="737-800 PAX BW HD", IgnoreSpeed=true,
+            PmdgState=mcp with { Speed=221, HeadingMode=true, Heading=55, VsMode=true, VerticalSpeed=0 }};
+        s.Flight=s.Flight! with {PmdgNg=true, BarberPoleIas=370, BarberPoleMach=.821};
+        s.Own=s.Own! with {Position=new(0,-20.0/60,9000),GroundSpeedKnots=210};
+        var c=new FollowerController(s,log) {Settings=new(MinIas:163,MaxIas:370,MaxMach:.82,VerticalSpeed:true),
+            ResumeWhenTelemetryReturns=true};
+        void Tick(int i) { s.Refresh(now.AddSeconds(i),i); c.Tick(now.AddSeconds(i)); }
+        c.Engage(now); Tick(0);
+        check(s.Outputs.Contains(("speed",337)) && c.Preview?.IasCap is >336.999 and <=337,
+            "737-800 automatic catch-up uses the NG limit instead of a 370 kt simulator pole");
+        for (int i=1;i<=6;i++) Tick(i);
+        check(c.Active && c.ManualSpeed && s.Outputs.Count(o=>o.Axis=="speed")==1,
+            "An unchanged 221 kt MCP after five seconds releases only speed");
+        int before=s.Outputs.Count;
+        s.PmdgState=s.PmdgState! with {Heading=45,Speed=312};
+        for (int i=7;i<=10;i++) Tick(i);
+        check(c.Active && s.Outputs.Skip(before).Any(o=>o.Axis=="heading") &&
+            s.Outputs.Skip(before).All(o=>o.Axis!="speed") && s.PmdgState.Speed==312,
+            "Heading keeps updating without fighting the pilot's manual speed");
+        c.TelemetryLost("Lead telemetry unavailable"); Tick(11);
+        check(c.Active && c.ManualSpeed && s.Outputs.Count(o=>o.Axis=="speed")==1,
+            "A lead reconnection does not undo the speed handoff");
+        c.ApplySettings(c.Settings with {Speed=false});
+        s.PmdgState=s.PmdgState with {Speed=.76}; Tick(12);
+        check(c.Active && !c.ManualSpeed && s.Outputs.Count(o=>o.Axis=="speed")==1,
+            "Manual IAS to Mach transition leaves heading and altitude engaged");
+        s.IgnoreSpeed=false;
+        c.ApplySettings(c.Settings with {Speed=true}); Tick(13);
+        check(c.Active && s.Outputs.Any(o=>o.Axis=="speed" && o.Value<1),
+            "Re-enabling speed uses the current Mach selector");
+        s.PmdgState=s.PmdgState with {Speed=310}; Tick(14);
+        check(c.Active && c.ManualSpeed && s.PmdgState.Speed==310,
+            "A speed mode change releases speed without queueing the previous Mach target");
+        s.PmdgState=s.PmdgState with {Cmd=false}; Tick(15);
+        check(!c.Active && !c.WaitingForTelemetry,"The pilot disconnecting CMD still stops Follow");
+        s=new Session(now) {OwnTitle="737-800 PAX BW HD", IgnoreAltitude=true,
+            PmdgState=mcp with { Speed=221, HeadingMode=true, Heading=55, VsMode=true, VerticalSpeed=0 }};
+        s.Own=s.Own! with {Position=new(0,-20.0/60,9000)};
+        c=new FollowerController(s,log) {Settings=new(Speed:false,VerticalSpeed:true,Assist:true),ResumeWhenTelemetryReturns=true};
+        c.Engage(now);
+        for(int i=0;i<8;i++) Tick(i);
+        check(c.Active && c.ManualAltitude && s.Outputs.Count(o=>o.Axis=="altitude")==1,
+            "An unconfirmed MCP altitude hands altitude and V/S to the pilot");
+        before=s.Outputs.Count; s.PmdgState=s.PmdgState! with { Heading=130 };
+        Tick(8); c.TelemetryLost("Lead telemetry unavailable"); Tick(9);
+        check(c.Active && c.ManualAltitude && s.Outputs.Skip(before).Any(o=>o.Axis=="heading") &&
+            s.Outputs.Skip(before).All(o=>o.Axis=="heading"),"Heading survives a rejected altitude and lead reconnect");
+        double Window(int dir,int leadVs,int selected=10000,int agl=10000,int ceiling=41000) =>
+            FollowerController.MovingAltitude(c.Preview! with {AltitudeFeet=10000+dir*100,VerticalSpeedFpm=dir*800},
+                s.Flight! with {AboveGround=agl},selected,leadVs,ceiling);
+        check(Window(1,800)==12000 && Window(-1,-800)==8000 && Window(1,800,11500)==11500,
+            "Moving lead gets a stable 2000 ft MCP window in the direction of travel");
+        check(Window(1,0)==10100 && Window(-1,-800,agl:3500)==9900 && Window(1,800,ceiling:11000)==11000 &&
+              Window(-1,800)==9900,"Level flight, terrain margin, altitude ceiling and direction constrain the MCP window");
+        s.Flight=s.Flight! with {PmdgNg=true, BarberPoleIas=370, BarberPoleMach=.821};
+        var fl300=s.Flight with {AmbientPressure=30090};
+        var cap=AircraftSpeedLimits.Ceiling(c.Settings,fl300,1);
+        check(cap.Ias is >307 and <309 && AircraftSpeedLimits.Ceiling(c.Settings,fl300 with {BarberPoleIas=280},1).Ias==277,
+            "The 737 Mach cap and stricter live limits take precedence at altitude");
+        check(AircraftSpeedLimits.Ceiling(c.Settings with {OverrideMaxSpeed=true,MaxIas=320},s.Flight,1).Ias==320 &&
+            AircraftSpeedLimits.Ceiling(c.Settings,s.Flight with {PmdgNg=false},1).Ias==367,
+            "Keep manual profile overrides and leave other aircraft untouched");
+    }
+
+    private static void CheckRecapture(Diagnostics log, Action<bool,string> check, DateTimeOffset now, PmdgState mcp)
+    {
+        var s=new Session(now) {OwnTitle="737-800 PAX BW HD",
+            PmdgState=mcp with {Altitude=12000, VsMode=true, VsBlank=false, AltHold=false, VerticalSpeed=600}};
+        var c=new FollowerController(s,log) {Settings=new(Speed:false,Heading:false,VerticalSpeed:true,Assist:true)};
+        void Tick(int i) { s.Refresh(now.AddSeconds(i),i); c.Tick(now.AddSeconds(i)); }
+        c.Engage(now); Tick(0);
+        check(s.PmdgState!.Altitude==10000 && s.ModeRequests==0,
+            "A level lead restores the real capture altitude from a 2000 ft offset");
+        s.PmdgState=s.PmdgState with {AltHold=true, VsMode=false, VsBlank=true,VerticalSpeed=0};
+        Tick(1);
+        check(c.Active && s.ModeRequests==0,"ALT HOLD at the correct height needs no button press");
+        c.ApplySettings(c.Settings with {AboveNm=100/FormationGeometry.FeetPerNm});
+        Tick(2);
+        check(s.PmdgState.Altitude==10100 && s.ModeRequests==0,"After ALT HOLD a new 100 ft offset moves ALT first");
+        Tick(3); Tick(4);
+        check(c.Active && s.ModeRequests==1 && s.PmdgState.VerticalSelected && s.PmdgState.VerticalSpeed>0,
+            "PMDG V/S re-engages automatically once after ALT HOLD and confirmed ALT");
+        s.PmdgState=s.PmdgState with {AltHold=true, VsMode=false, VsBlank=true,VerticalSpeed=0};
+        s.Flight=s.Flight! with {IndicatedAltitude=10100};
+        s.Own=s.Own! with {Position=new(0,-2.0/60,10100)};
+        Tick(5);
+        c.ApplySettings(c.Settings with {AboveNm=0});
+        Tick(6); Tick(7); Tick(8);
+        check(c.Active && s.ModeRequests==2 && s.PmdgState.VerticalSelected && s.PmdgState.VerticalSpeed<0,
+            "A second ALT HOLD can re-enter V/S for descent without a pilot press");
     }
     public static void Run(Diagnostics log, Action<bool, string> check)
     {
@@ -145,6 +240,8 @@ internal static class FollowerTests
         var pmdg = Pmdg737.Decode(bytes, now);
         check(pmdg is { Speed: 250, Heading: 80, Altitude: 10000, VerticalSpeed: -1800, Model: 5, Cmd: true, AtArmed: true, Powered: true }, "PMDG packet decodes native field offsets and flags");
         check(Pmdg737.Decode(new byte[100], now) == null && Pmdg737.Decode(new byte[916], now) == null, "Incomplete/uninitialized PMDG data cannot enable outputs");
+        CheckSpeedFallback(log,check,now,pmdg!);
+        CheckRecapture(log,check,now,pmdg!);
         var blank = new Session(now) { OwnTitle = "PMDG 737-800", PmdgState = pmdg! with { SpeedBlank = true } };
         var assist = new FollowerController(blank, log) { Settings = new(Assist: true) };
         var blankReason = new ModePreparation().Advance(blank, assist, now, _ => throw new Exception("Unexpected AP command"), out var blocked);

@@ -574,6 +574,8 @@ internal sealed partial class MainForm
             type,
             src,
             track = deg,
+            nose = apron ? deg : info?.HeadingDegrees ?? deg,
+            ownNose = apron ? ownDirection : double.IsFinite(f.TrueHeading) ? f.TrueHeading : ownDirection,
             gs,
             speedIssue = speedConflict ? "Lead speed mismatch" : null,
             reportedGs = speedConflict ? focus.Latest?.ReportedGroundSpeedKnots : null,
@@ -635,6 +637,13 @@ internal sealed partial class MainForm
         }
         var mcp = CurrentMcp(now);
         var pilotAction = CurrentPilotAction(why, now);
+        if (follower.Active && follower.Preview!=null && !sim.Paused && !observeOnly)
+        {
+            if (follower.ManualAltitude)
+                pilotAction ??= follower.ManualSpeed ? "Set speed, ALT and V/S manually." : "Set ALT and V/S manually. Toggle Altitude off and on to retry.";
+            else if (follower.ManualSpeed)
+                pilotAction ??= "Set speed manually. Toggle Speed off and on to retry.";
+        }
         if (mcp?.Instruction!=null && !follower.WaitingForTelemetry)
         {
             if (follower.Active && follower.ManualVertical && follower.Preview!=null) why="Waiting for V/S";
@@ -676,6 +685,8 @@ internal sealed partial class MainForm
             why,
             selectedKey,
             target = DesktopTarget(row, now),
+            ownNose = sim.Connected && sim.Flight is {} localFlight && double.IsFinite(localFlight.TrueHeading) &&
+                (now-localFlight.ReceivedAt).TotalSeconds is >=0 and <=2 ? (double?)localFlight.TrueHeading : null,
             canFollow = row?.CanFollow == true && s.Valid && (s.Speed || s.Heading || s.Altitude) &&
                 (s.AboveNm != 0 || s.BehindNm != 0 || s.RightNm != 0 || s.CircleBelowFeet > 0) &&
                 sim.Connected && !sim.Paused && sim.Flight is { SimRate: 1, OnGround: 0, AboveGround: >= 500 } && !Program.DemoMode,
@@ -747,14 +758,15 @@ internal sealed partial class MainForm
                 var member = r.RelayId == null ? null : members.GetValueOrDefault(r.RelayId);
                 var id = member?.PilotId ?? (r.RelayId == null ? null : pilotDisplay.Last(r.RelayId)?.Pilot.PilotId);
                 var point=r.Position ?? r.LastPosition;
-                var visual=r.RelayId is {} peer && relayTracks.Get(peer) is {} track && !r.Cached &&
-                    (now-track.At).TotalSeconds is >=-.25 and <=2 && AircraftExterior.Valid(track.Telemetry.Exterior)
-                        ? track.Telemetry : null;
+                var fresh=r.RelayId is {} peer && relayTracks.Get(peer) is {} track && !r.Cached &&
+                    (now-track.At).TotalSeconds is >=-.25 and <=2 ? track.Telemetry : null;
+                var visual=AircraftExterior.Valid(fresh?.Exterior) ? fresh : null;
                 return new
                 {
                     r.Key,
                     olderVersion = member?.OlderVersion(currentWingMan),
                     ground = GroundDisplay(r.RelayId,now),
+                    nose = fresh?.HeadingDegrees,
                     exterior = visual?.Exterior,
                     lightPanel = visual?.LightPanel ?? 0,
                     r.Cached,

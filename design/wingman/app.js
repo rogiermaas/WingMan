@@ -88,7 +88,9 @@ function paintContact(row,s){
     row.querySelector('.symbol').innerHTML=icon(symbol);
     row.dataset.symbol=symbol;
   }
-  row.querySelector('svg').style.transform='rotate('+(Number(s.track)||0)+'deg)';
+  // The list shows nose-to-nose direction, independently of map orientation.
+  const relative=(s.nose??s.track??0)-(live?.ownNose??0);
+  row.querySelector('svg').style.transform='rotate('+(s.appOnly?0:((relative+540)%360-180))+'deg)';
   const names=row.querySelectorAll('b'),labels=row.querySelectorAll('small');
   const label=(s.star?'★ ':'')+s.name;
   labels[0].textContent=s.model;
@@ -148,6 +150,18 @@ function move(id) {
   const label=!value?'0 ft':fmt(Math.abs(value))+' ft '+(id==='side'?value<0?'left':'right':value<0?'below':'above');
   el.setAttribute('aria-valuetext',label);el.title=label;
 }
+function aircraftLights(contact){
+  const mask=contact?.exterior?.[0];
+  if(contact?.cached||!Number.isInteger(mask)||mask<1||mask===9999)return '';
+  const dot=(x,y,color,r=1.8)=>'<circle cx="'+x+'" cy="'+y+'" r="'+r+'" fill="'+color+'" stroke="#061829" stroke-width=".65"/>';
+  // Static indicators for reported switch states. No simulated flash timing.
+  return '<g class="aircraft-lights">'+
+    (mask&1?dot(-11,3,'#ff424e')+dot(11,3,'#26ff82')+dot(0,11,'white',1.25):'')+
+    (mask&2?dot(0,0,'#ff4141'):'')+
+    (mask&16?dot(-13,6,'white',1.3)+dot(13,6,'white',1.3):'')+
+    (mask&4?dot(-4,-5,'#fff6bb')+dot(4,-5,'#fff6bb'):'')+
+    (mask&8?dot(0,-12,'#fff6bb',1.5):'')+'</g>';
+}
 function draw(s,g,p,trend) {
   const rot=trackUp && g && !s.ground?g.track:0;
   const ang=(s.track-rot)*rad;
@@ -174,7 +188,7 @@ function draw(s,g,p,trend) {
   const units=90/(scale*nm);
   const xy=(f,r)=>[(f*Math.sin(ang)+r*Math.cos(ang))*units,(-f*Math.cos(ang)+r*Math.sin(ang))*units];
   const [x,y]=xy(s.f,s.r),[a,b]=xy(s.routeSlot?.[0]??-p.behind*nm,s.routeSlot?.[1]??p.right),[u,v]=xy(s.f+s.vf*10,s.r+s.vr*10);
-  const jet=(x,y,course,color,size)=>'<g transform="translate('+x+' '+y+') rotate('+(course-rot)+')" color="'+color+'"><use href="#i-jet" x="'+(-size/2)+'" y="'+(-size/2)+'" width="'+size+'" height="'+size+'"/></g>';
+  const jet=(x,y,course,color,size,lights='')=>'<g transform="translate('+x+' '+y+') rotate('+(course-rot)+')" color="'+color+'"><use href="#i-jet" x="'+(-size/2)+'" y="'+(-size/2)+'" width="'+size+'" height="'+size+'"/>'+lights+'</g>';
   const trail=xy(65/units,0);
   let marks=s.apron?'':'<path d="M0 0 L'+trail.join(' ')+'" stroke="#76d2fc" stroke-width="1" stroke-dasharray="3 4" opacity=".65"/>';
   if(!s.apron&&routeMode&&s.path?.length>1&&!s.orbit)
@@ -189,7 +203,10 @@ function draw(s,g,p,trend) {
   if(moving && Math.hypot(x-u,y-v)>11){
     marks+='<path d="M'+x+' '+y+' L'+u+' '+v+'" stroke="var(--gold)" stroke-width="1.5"/><circle cx="'+u+'" cy="'+v+'" r="4" stroke="var(--gold)" stroke-width="1.5" fill="#112639">'+(yes('showTips')?'<title>Your relative position in 10 s</title>':'')+'</circle>';
   }
-  $('marks').innerHTML=marks+jet(0,0,s.track,'var(--cyan)',26)+jet(x,y,g.track,'var(--gold)',23);
+  const contact=live?.rows?.find(r=>r.key===live.selectedKey);
+  const nose=s.nose??s.track, ownNose=s.ownNose??g.track;
+  $('marks').innerHTML=marks+jet(0,0,nose,'var(--cyan)',26,aircraftLights(contact))+jet(x,y,ownNose,'var(--gold)',23);
+  document.querySelectorAll('.legend svg').forEach((el,i)=>el.style.transform='rotate('+((i?ownNose:nose)-rot)+'deg)');
   text('scale',scale+' NM');
   $('scale').title='Outer ring radius. Inner ring is half this distance.';
   $('map').setAttribute('aria-label','Lead at centre, your aircraft '+range(g.distance)+' away. Outer ring '+scale+' NM.');
