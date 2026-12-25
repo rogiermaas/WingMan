@@ -9,6 +9,7 @@ internal static class GroundExchangeTests
     {
         var now=DateTimeOffset.UtcNow;
         var origin=new Position(25.252,55.364,62);
+        CheckAirport(check);
         var pilot=new RelayMember("a","Pilot",true,"",true,"123",true,"1.1.18",true);
         var t=new RelayTelemetry(50,now.ToUnixTimeMilliseconds(),0,origin.Latitude,origin.Longitude,62,0,0,10,0,"PMDG",false,true,1);
         var items=Enumerable.Range(1,44).Select(i=>new GroundItem((uint)i,"FSDT_BaggageWagon_Closed",i*20,0,90)).ToArray();
@@ -198,5 +199,53 @@ internal static class GroundExchangeTests
                 "Only a locally known version of the same GSX vehicle can replace a missing operator variant");
         }
         finally { temp.Delete(true); }
+    }
+
+    private static void CheckAirport(Action<bool,string> check)
+    {
+        check(ApronAirport.ValidListSize(2224,60) && ApronAirport.ValidListSize(2188,60) &&
+            !ApronAirport.ValidListSize(2187,60) && !ApronAirport.ValidListSize(2225,60) &&
+            !ApronAirport.ValidListSize(28,uint.MaxValue),
+            "Accept packed and padded airport lists while enforcing the advertised count");
+        var gate=new ApronAirport.Stand(111,9,34,46,0,137.5,26,20,50);
+        var ramp=gate with {Index=114,Type=2,Name=34,Number=48,East=73};
+        check(ApronAirport.Closest([gate,ramp],29.8,50,137.5)==gate && gate.Label=="W46" &&
+            ApronAirport.Closest([gate,ramp],73,50,135)==ramp && !ramp.IsGate,
+            "Separate gate and ramp types even with the same scenery name prefix");
+        check(ApronAirport.Closest([gate],60,50,137)==null &&
+            ApronAirport.Closest([gate],20,50,305)==null &&
+            ApronAirport.Closest([gate,gate with {Index=112,East=30}],24,50,137)==null &&
+            ApronAirport.Closest([gate with {Heading=359}],20,50,2)!=null,
+            "Do not infer a nearby gate from a distant, opposite or ambiguous parking position");
+        const GroundFlags parked=GroundFlags.Parked, atGate=parked|GroundFlags.Gate;
+        check(ApronAirport.Describe(parked,"",gate,false,0)==(atGate,"W46") &&
+            ApronAirport.Describe(parked,"",ramp,false,0)==(parked,"") &&
+            ApronAirport.Describe(parked,"",null,false,0)==(parked,"") &&
+            ApronAirport.Describe(0,"",gate,false,0)==(GroundFlags.None,""),
+            "MSFS parking without GSX can identify a gate without inventing a jetway");
+        check(ApronAirport.Describe(parked,"Gate 46",gate,true,0)==(atGate,"Gate 46") &&
+            ApronAirport.Describe(GroundFlags.Jetway,"",null,true,0)==(GroundFlags.Jetway|GroundFlags.Gate,"") &&
+            ApronAirport.Describe(parked|GroundFlags.Pushback,"Gate 46",gate,false,0)==(parked|GroundFlags.Pushback,"") &&
+            ApronAirport.Describe(parked,"Gate 46",gate,false,1.5)==(parked,""),
+            "Keep GSX labels and confirmed jetways, clear the gate at pushback and taxi");
+        var plane=new Position(60.32,24.96,160);
+        var bridge=new LocalJetway(FormationGeometry.Offset(plane,.015,-.01),0,7,111,12,100);
+        GroundFlags flags=parked;
+        var jets=GroundJetways.Capture(plane,[bridge,bridge with {Aircraft=205,Parking=110}],100,ref flags);
+        var place=ApronAirport.Describe(flags,"",gate,jets.Length>0,0);
+        var outbound=new GroundFrame(1,[],place.Flags,jets,place.Label){Airport="EFHK"};
+        var received=JsonSerializer.Deserialize<GroundFrame>(
+            JsonSerializer.SerializeToUtf8Bytes(outbound,RelayClient.Json),RelayClient.Json)!;
+        var scene=new GroundScene("pilot",plane,DateTimeOffset.UtcNow,received);
+        check(received.Valid && received.Jets is [{Stage:7,Parking:111}] &&
+            received.Services==(atGate|GroundFlags.Jetway) && received.Stand=="W46" &&
+            new[]{ 45, 99 }.All(index=>GroundJetways.Match("EFHK",scene,received.Jets[0],
+                [bridge with {Parking=index,Aircraft=0,Stage=0}])?.Parking==index),
+            "A sender without GSX shares only its own jetway and two clients can match different scenery indexes");
+        flags=parked;
+        check(GroundJetways.Capture(plane,[bridge],null,ref flags).Length==0 &&
+            GroundJetways.Capture(plane,[bridge],205,ref flags).Length==0 &&
+            GroundJetways.Capture(plane,[bridge with {Stage=0,Aircraft=0}],100,ref flags).Length==0 &&
+            flags==parked,"Missing ownership, another plane and an empty jetway never imply a connection");
     }
 }

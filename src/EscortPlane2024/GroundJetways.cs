@@ -69,6 +69,24 @@ internal static class GroundJetways
         }
     }
 
+    internal static GroundJet[] Capture(Position origin,IReadOnlyList<LocalJetway> local,uint? own,ref GroundFlags flags)
+    {
+        var jets=new List<GroundJet>();
+        foreach(var j in local)
+        {
+            if (!j.Ours(own)) continue;
+            var stage=j.RetractingFromOwn ? GroundFlags.JetwayMoving : GroundServices.JetwayState(own??0,j.Aircraft,j.Stage);
+            if (stage==0 || !j.Point.IsValid || origin.DistanceNm(j.Point)*1852>150) continue;
+            var (n,e)=FormationGeometry.Displacement(origin,j.Point);
+            var jet=new GroundJet((int)Math.Round(e*18520),(int)Math.Round(n*18520),j.Door,j.Stage,j.Parking);
+            if (!jet.Valid) continue;
+            jets.Add(jet);
+            flags|=stage;
+            if (jets.Count==4) break;
+        }
+        return jets.ToArray();
+    }
+
     internal static LocalJetway? Match(string airport,GroundScene scene,GroundJet jet,IEnumerable<LocalJetway> local)
     {
         if (airport.Length!=4 || !string.Equals(airport,scene.Frame.Airport,StringComparison.OrdinalIgnoreCase) || !jet.Valid)

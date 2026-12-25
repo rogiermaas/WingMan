@@ -41,6 +41,12 @@ internal static class NativeSimConnect
     internal static extern int SetGroundPosition(nint handle, uint definition, uint id, uint flags, uint count, uint size, ref GroundPosition position);
     [DllImport(Dll, CharSet = CharSet.Ansi, ExactSpelling = true)]
     internal static extern int SimConnect_RequestJetwayData(nint handle, string airport, uint count, nint indices);
+    [DllImport(Dll, ExactSpelling = true)]
+    internal static extern int SimConnect_RequestFacilitiesList_EX1(nint handle, uint type, uint request);
+    [DllImport(Dll, CharSet = CharSet.Ansi, ExactSpelling = true)]
+    internal static extern int SimConnect_AddToFacilityDefinition(nint handle, uint definition, string field);
+    [DllImport(Dll, CharSet = CharSet.Ansi, ExactSpelling = true)]
+    internal static extern int SimConnect_RequestFacilityData(nint handle, uint definition, uint request, string airport, string region);
     [DllImport(Dll, ExactSpelling = true)] internal static extern int SimConnect_GetNextDispatch(nint handle, out nint data, out uint size);
     [DllImport(Dll, CharSet = CharSet.Ansi, ExactSpelling = true)]
     internal static extern int SimConnect_AddToDataDefinition(nint handle, uint definition, string name, string? units, uint type, float epsilon, uint datum);

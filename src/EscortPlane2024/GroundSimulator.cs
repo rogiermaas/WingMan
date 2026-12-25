@@ -22,6 +22,7 @@ internal sealed class GroundSimulator : IGroundRenderer, IDisposable
     private readonly bool actorSupport;
     private readonly List<LocalJetway> jetways = [];
     private readonly GroundJetways.Receiver jetReceiver=new();
+    private readonly ApronAirport apron=new();
     private DateTimeOffset nextScan,nextMove,nextGate,nextSystems,jetwayAt,systemAt,cargoAt,scanAt,lastComplete;
     private string airport="";
     private GroundFlags systemFlags,cargoFlags;
@@ -84,6 +85,17 @@ internal sealed class GroundSimulator : IGroundRenderer, IDisposable
     {
         if (scene.Frame.Airport==null || now-jetwayAt>TimeSpan.FromSeconds(4)) return null;
         return GroundJetways.State(GroundJetways.Match(airport,scene,jet,jetways),ownId);
+    }
+
+    // Older senders can report just ATC ON PARKING SPOT. Only enrich the
+    // display from local scenery. This is never proof of a connected jetway.
+    internal ApronAirport.Stand? DisplayGate(GroundScene scene,RelayTelemetry peer)
+    {
+        if (scene.Frame.Stand.Length!=0 || !peer.OnGround || peer.GroundSpeedKnots>=1.5 ||
+            (scene.Frame.Services & (GroundFlags.Parked|GroundFlags.Pushback|GroundFlags.Gate))!=GroundFlags.Parked)
+            return null;
+        var spot=apron.At(airport,scene.Origin,peer.HeadingDegrees);
+        return spot is { IsGate:true } ? spot : null;
     }
 
     internal GroundSimulator(string? vehicleDirectory=null)
@@ -201,6 +213,9 @@ internal sealed class GroundSimulator : IGroundRenderer, IDisposable
                 cargoAt=now;
                 cargoFlags=(D(p,40)==1?GroundFlags.Loading:0) | (D(p,48)==1?GroundFlags.Unloading:0);
                 break;
+            case 18 or 28 or 29:
+                apron.Receive(U(p,8),p,size);
+                break;
             case 31 when size>=28:
                 if (jetReceiver.Accept(p,size,airport,now,ownId,jetways)) jetwayAt=now;
                 break;
@@ -253,9 +268,13 @@ internal sealed class GroundSimulator : IGroundRenderer, IDisposable
         }
         if (source==null) return null;
         var state=gsx.Current;
-        if (state.Airport!=airport)
+        var origin=new Position(source.Latitude,source.Longitude,source.AltitudeFeet);
+        apron.Update(handle,ref request,origin,state.Airport,now);
+        var code=apron.Code(origin);
+        if (code!=airport)
         {
-            airport=state.Airport; nextGate=jetwayAt=default; jetways.Clear();jetReceiver.Reset();
+            airport=code; nextGate=jetwayAt=default; jetways.Clear();jetReceiver.Reset();
+            demands.Clear();
         }
         if (now>=nextGate && airport.Length==4)
         {
@@ -269,7 +288,6 @@ internal sealed class GroundSimulator : IGroundRenderer, IDisposable
             SimConnect_RequestDataOnSimObject(handle,4,4,0,1,0,0,0,0);
         }
         if (!scanComplete && now<nextScan) return null;
-        var origin=new Position(source.Latitude,source.Longitude,source.AltitudeFeet);
         // No matches produces no data packet on some versions of SimConnect.
         bool complete=scanComplete && now-scanAt<TimeSpan.FromSeconds(1.5);
         if (complete)
@@ -305,24 +323,14 @@ internal sealed class GroundSimulator : IGroundRenderer, IDisposable
         var flags=state.Services;
         if (now-systemAt<TimeSpan.FromSeconds(1.5)) flags|=systemFlags;
         flags=MergeCargo(flags,now-cargoAt<TimeSpan.FromSeconds(1.5) ? cargoFlags : GroundFlags.None);
-        var jets=new List<GroundJet>();
-        if (now-jetwayAt<TimeSpan.FromSeconds(3))
-            foreach(var j in jetways)
-            {
-                if(!j.Ours(ownId))continue;
-                if(jets.Count>=4)break;
-                var stage=j.RetractingFromOwn ? GroundFlags.JetwayMoving : GroundServices.JetwayState(ownObject??0,j.Aircraft,j.Stage);
-                if (stage==0 || !j.Point.IsValid || origin.DistanceNm(j.Point)*1852>150) continue;
-                var (n,e)=FormationGeometry.Displacement(origin,j.Point);
-                var jet=new GroundJet((int)Math.Round(e*18520),(int)Math.Round(n*18520),j.Door,j.Stage,j.Parking);
-                if (jet.Valid) {jets.Add(jet);flags|=stage;}
-            }
-        var spot=source.GroundSpeedKnots<1.5 && (state.Spot!=null ? origin.DistanceNm(state.Spot)*1852<75 :
-            flags.HasFlag(GroundFlags.Parked)) ? state.Stand : "";
-        if (spot.Length>0) flags|=GroundFlags.Parked;
-        if (spot.Contains("Gate",StringComparison.OrdinalIgnoreCase) || jets.Count!=0) flags|=GroundFlags.Gate;
-        return new(source.Sequence,objects,flags,jets.ToArray(),spot)
-            {Airport=jets.Count>0 ? airport : null,Actors=actors.Length>0 ? actors : null};
+        var jets=now-jetwayAt<TimeSpan.FromSeconds(3)
+            ? GroundJetways.Capture(origin,jetways,ownId,ref flags) : [];
+        bool parked=flags.HasFlag(GroundFlags.Parked);
+        var spot=(state.Spot!=null ? origin.DistanceNm(state.Spot)*1852<75 : parked) ? state.Stand : "";
+        var native=source.GroundSpeedKnots<1.5 && (parked || jets.Length!=0) ? apron.At(airport,origin,source.HeadingDegrees) : null;
+        var place=ApronAirport.Describe(flags,spot,native,jets.Length!=0,source.GroundSpeedKnots);
+        return new(source.Sequence,objects,place.Flags,jets,place.Label)
+            {Airport=jets.Length>0 ? airport : null,Actors=actors.Length>0 ? actors : null};
     }
 
     private static GroundPosition Initial(GroundTarget target) => new()

@@ -214,13 +214,16 @@ internal sealed partial class MainForm
     {
         if (id==null || pilotDisplay.Scene(id) is not {} scene || pilotDisplay.Last(id) is not {} fix) return null;
         var f=scene.Frame;
+        bool held=GroundHeld(scene,now);
+        var localGate=held ? null : groundSimulator?.DisplayGate(scene,fix.Data);
         return new
         {
-            flags=(int)f.Services, f.Stand,
+            flags=(int)(localGate==null ? f.Services : f.Services|GroundFlags.Gate),
+            Stand=localGate?.Label??f.Stand,
             drawn=groundSimulator?.DrawnFor(id)??0,
             distant=sim.Own is {} own && own.Position.DistanceNm(scene.Origin)>GroundServices.SpawnNm,
             jets=f.Jets.Select(j=>new {j.X,j.Y,j.Stage,j.Door,local=groundSimulator?.JetwayStatus(scene,j,now)}),
-            held=GroundHeld(scene,now), speed=fix.Data.GroundSpeedKnots, heading=fix.Data.HeadingDegrees,
+            held, speed=fix.Data.GroundSpeedKnots, heading=fix.Data.HeadingDegrees,
             objects=f.Items.Where(o=>o.Kind!="Towbar").Select(o=>new {o.Kind,o.X,o.Y,o.H})
                 .Concat((f.Actors??[]).Select(a=>new {Kind=GroundActor.Kind(a.M),a.X,a.Y,a.H}))
         };
