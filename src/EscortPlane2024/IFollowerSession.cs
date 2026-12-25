@@ -14,6 +14,8 @@ internal interface IFollowerSession
     PmdgState? PmdgState { get; }
     AutopilotReadback? StandardState { get; }
     void SendSelection(string axis, double value, bool mach, bool pmdg);
+    BrakeReading? Brakes => null;
+    bool SetSpeedbrake(uint id) => false;
     void RequestPmdgVs();
     void RequestStandardVs();
 }

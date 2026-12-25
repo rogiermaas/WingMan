@@ -508,7 +508,10 @@ internal sealed partial class MainForm : Form
                 sim.Follower.Stop("Aircraft changed after the update — select the lead again");
             }
             else if (resumeAfterUpdate==null && assist && PrepareCockpit(now)) { }
-            else if ((resumeAfterUpdate == null || sim.OwnTitle == resumeAfterUpdate.Aircraft)
+            // A late PMDG panel can replace the initial standard profile.
+            // Wait for that profile to be applied before restoring Follow.
+            else if ((resumeAfterUpdate == null || sim.OwnTitle == resumeAfterUpdate.Aircraft &&
+                    limitsAircraft==sim.OwnTitle+sim.Follower.Adapter)
                 && sim.Follower.BlockReason(now) == null)
             {
                 followSelectedAt = null; resumeAfterUpdate = null;

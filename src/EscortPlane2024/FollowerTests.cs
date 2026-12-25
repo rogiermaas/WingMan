@@ -19,6 +19,9 @@ internal static class FollowerTests
         public bool Accept { get; set; } = true;
         public bool IgnoreSpeed { get; set; }
         public bool IgnoreAltitude { get; set; }
+        public BrakeReading? Brakes { get; set; }
+        public List<uint> BrakeEvents { get; }=[];
+        public bool SetSpeedbrake(uint id) { BrakeEvents.Add(id); return true; }
         public void SendSelection(string axis, double value, bool mach, bool pmdg)
         {
             Outputs.Add((axis, value));
@@ -242,6 +245,7 @@ internal static class FollowerTests
         check(Pmdg737.Decode(new byte[100], now) == null && Pmdg737.Decode(new byte[916], now) == null, "Incomplete/uninitialized PMDG data cannot enable outputs");
         CheckSpeedFallback(log,check,now,pmdg!);
         CheckRecapture(log,check,now,pmdg!);
+        DescentTests.Run(log,check,now,pmdg!);
         var blank = new Session(now) { OwnTitle = "PMDG 737-800", PmdgState = pmdg! with { SpeedBlank = true } };
         var assist = new FollowerController(blank, log) { Settings = new(Assist: true) };
         var blankReason = new ModePreparation().Advance(blank, assist, now, _ => throw new Exception("Unexpected AP command"), out var blocked);

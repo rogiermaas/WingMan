@@ -34,6 +34,39 @@ internal sealed class SimConnectManager(Diagnostics log) : IDisposable, IFollowe
     public bool ScanPositions { get; set; } = true;
     public bool ShareTelemetry { get; set; }
     private DateTimeOffset nextShareRequest;
+    public BrakeReading? Brakes { get; private set; }
+    private bool brakeDefined, brakeFailed;
+    private DateTimeOffset nextBrake;
+    private void PollBrakes(DateTimeOffset now)
+    {
+        if (brakeFailed || now<nextBrake || !Follower.Active || !Pmdg737Identified) return;
+        nextBrake=now.AddMilliseconds(200);
+        try
+        {
+            if (!brakeDefined)
+            {
+                foreach(var id in new[]{Pmdg737.BrakeDown,Pmdg737.BrakeHalf,Pmdg737.BrakeFlight})
+                    Check(SimConnect_MapClientEventToSimEvent(handle,id,$"#{id}"),$"Speedbrake map {id}");
+                foreach(var (name,unit) in BrakeReading.Fields) Add(3503,name,unit);
+                brakeDefined=true;
+            }
+            Check(SimConnect_RequestDataOnSimObject(handle,3503,3503,0,1,0,0,0,0),"Speedbrake feedback");
+        }
+        catch(InvalidOperationException ex) { brakeFailed=true; log.Write("brake_unavailable",new {ex.Message}); }
+    }
+    public bool SetSpeedbrake(uint id)
+    {
+        if (!Connected || !brakeDefined || !Pmdg737Identified ||
+            id is not (Pmdg737.BrakeDown or Pmdg737.BrakeHalf or Pmdg737.BrakeFlight) ||
+            brakeFailed && id!=Pmdg737.BrakeDown) return false;
+        try
+        {
+            Check(SimConnect_TransmitClientEvent(handle,0,id,0x20000000,1,0x10),$"Speedbrake event {id}");
+            return true;
+        }
+        catch(Exception ex) when (ex is InvalidOperationException or IOException)
+        { brakeFailed=true; log.Write("brake_send_failed",new {id,ex.Message}); return false; }
+    }
     private DateTimeOffset exteriorAt,nextExterior;
     private bool exteriorEnabled;
     private int[]? exterior;
@@ -365,6 +398,7 @@ internal sealed class SimConnectManager(Diagnostics log) : IDisposable, IFollowe
         {
             nextShareRequest = now.AddMilliseconds(Recorder != null || ShareTelemetry || Focus.FastTelemetry && Follower.Active ? 100 : 1000);
             PollDiagnostics();
+            PollBrakes(now);
             ReadBoeingHeading(now);
             // Single scheduler at 1/10 Hz. Do not mix a SECOND subscription and
             // ONCE requests on the same IDs, which also duplicates samples.
@@ -503,6 +537,13 @@ internal sealed class SimConnectManager(Diagnostics log) : IDisposable, IFollowe
                 ExceptionCount++;
                 var packet = U32(p, 16);
                 sentPackets.TryGetValue(packet, out var operation);
+                if (operation?.StartsWith("Speedbrake ",StringComparison.Ordinal)==true ||
+                    operation?.StartsWith("Define 3503:",StringComparison.Ordinal)==true)
+                {
+                    brakeFailed=true; Brakes=null;
+                    log.Write("brake_unavailable",new {operation,code=U32(p,12)});
+                    break;
+                }
                 if (operation=="Fenix light switches" || operation?.StartsWith("Define 3502:",StringComparison.Ordinal)==true)
                 {
                     if (!lightFailed) log.Write("light_panel_unavailable",new { code=U32(p,12) });
@@ -633,6 +674,12 @@ internal sealed class SimConnectManager(Diagnostics log) : IDisposable, IFollowe
                     // An object identity is still useful even when FakeSim omits its SimVar payload.
                     if (!known && size < (definition == 2 ? 296 : 48)) Traffic.Seen(objectId, "", envelopeKind);
                 }
+                if (definition==3503 && request==definition && objectId==OwnObjectId && !brakeFailed &&
+                    size>=40+8*BrakeReading.Fields.Length && U32(p,36)==BrakeReading.Fields.Length)
+                {
+                    Brakes=BrakeReading.Read(i=>F64(p,40+8*i),DateTimeOffset.UtcNow);
+                    break;
+                }
                 if (definition==3502 && request==definition && objectId==OwnObjectId && !lightFailed &&
                     airbus.Kind==AircraftPanel.Fenix && size>=40+8*ExteriorPanel.FenixNames.Length &&
                     U32(p,36)==ExteriorPanel.FenixNames.Length)
@@ -701,7 +748,7 @@ internal sealed class SimConnectManager(Diagnostics log) : IDisposable, IFollowe
                 else if (definition is >= 30 and <= 33 && request == definition + 30 && size >= 296) OwnDetails[definition - 30] = Text(p, 40, 256);
                 else if (definition == 1 && request == 1 && size >= 104)
                 {
-                    if (OwnObjectId!=objectId) { exterior=null; lightSwitches=0; }
+                    if (OwnObjectId!=objectId) { Brakes=null; exterior=null; lightSwitches=0; }
                     OwnObjectId = objectId;
                     Traffic.Remove(objectId);
                     var position = new Position(F64(p, 40), F64(p, 48), F64(p, 56));
@@ -819,6 +866,7 @@ internal sealed class SimConnectManager(Diagnostics log) : IDisposable, IFollowe
         }
         camera = null;
         nextShareRequest = default;
+        Brakes=null; brakeDefined=brakeFailed=false; nextBrake=default;
         exterior=null; exteriorAt=nextExterior=lightAt=default;
         lightSwitches=0; lightDefined=lightFailed=false;
         Connected = false; Own = null; OwnObjectId = null; Traffic.Clear(); scans.Clear(); sentPackets.Clear();

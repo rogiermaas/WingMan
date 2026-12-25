@@ -220,7 +220,11 @@ Tips & info|Tips en info|Tipps und Info|Astuces et infos
 Simulation rate|Simulatiesnelheid|Simulationsrate|Vitesse de simulation
 Let WingMan adjust your climb or descent to reach the selected height.|Laat WingMan je stijg- of daalsnelheid aanpassen om de gekozen hoogte te bereiken.|WingMan passt die Steig- oder Sinkrate an die gewählte Höhe an.|WingMan règle la vitesse de montée ou de descente pour atteindre l’altitude choisie.
 Limit how fast you climb or descend, in feet per minute.|Begrens hoe snel je stijgt of daalt, in voet per minuut.|Begrenze die Steig- und Sinkrate in Fuß pro Minute.|Limitez la vitesse de montée et de descente en pieds par minute.
-At the start, WingMan can turn on AP, arm A/T and select V/S. Check the modes in the cockpit.|Bij de start kan WingMan AP inschakelen, A/T gereedzetten en V/S kiezen. Controleer de standen in de cockpit.|Beim Start kann WingMan AP einschalten, A/T scharf schalten und V/S wählen. Prüfe die Modi im Cockpit.|Au départ, WingMan peut activer AP, armer A/T et sélectionner V/S. Vérifiez les modes dans le cockpit.
+WingMan can engage AP, arm A/T and select V/S. On the PMDG 737, Speed also enables automatic speedbrakes. Move the lever to take over.|WingMan kan AP, A/T en V/S inschakelen. Op de PMDG 737 regelt Snelheid ook de speedbrakes. Beweeg de hendel om over te nemen.|WingMan kann AP, A/T und V/S aktivieren. Bei der PMDG 737 regelt Tempo auch die Störklappen. Bewege den Hebel, um zu übernehmen.|WingMan peut activer AP, A/T et V/S. Sur le PMDG 737, Vitesse gère aussi les aérofreins. Bougez le levier pour reprendre la main.
+Check speedbrakes|Controleer speedbrakes|Störklappen prüfen|Vérifiez les aérofreins
+Speedbrakes 50%|Speedbrakes 50%|Störklappen 50%|Aérofreins 50%
+Speedbrakes FLT DET|Speedbrakes FLT DET|Störklappen FLT DET|Aérofreins FLT DET
+Slowing descent|Daling afvlakken|Sinkrate reduzieren|Descente ralentie
 Set the lowest indicated speed WingMan may request. Choose a value for your aircraft.|Stel de laagste aangewezen snelheid in die WingMan mag vragen. Kies een waarde die bij je toestel past.|Lege die kleinste angezeigte Geschwindigkeit fest, die WingMan anfordern darf. Wähle sie passend zum Flugzeug.|Réglez la vitesse indiquée minimale que WingMan peut demander. Adaptez-la à votre avion.
 Use your own speed limits instead of the limit reported by MSFS.|Gebruik je eigen snelheidsgrenzen in plaats van de limiet van MSFS.|Verwende eigene Geschwindigkeitsgrenzen anstelle des MSFS-Limits.|Utilisez vos propres limites de vitesse à la place de celle de MSFS.
 WingMan uses the lower of the two limits at your current altitude.|WingMan gebruikt de laagste van de twee grenzen op je huidige hoogte.|WingMan verwendet auf deiner aktuellen Höhe den niedrigeren der beiden Grenzwerte.|WingMan utilise la plus basse des deux limites à votre altitude actuelle.
@@ -888,6 +892,7 @@ Opening {} ft/s|Uitloop {} ft/s|Abstand +{} ft/s|Écart +{} ft/s
 Position {}|Positie {}|Position {}|Position {}
 Height {}|Hoogte {}|Höhe {}|Hauteur {}
 Flight details · {}|Vluchtgegevens · {}|Flugdetails · {}|Détails du vol · {}
+Formation · {}|Formatie · {}|Formation · {}|Formation · {}
 Following route · {}|Route volgen · {}|Routenflug · {}|Suivi de route · {}
 Read only · {}|Alleen lezen · {}|Nur lesen · {}|Lecture seule · {}
 Waiting for {}|Wachten op {}|Warte auf {}|En attente de {}

@@ -4,7 +4,7 @@ const Hints=(()=>{
   const topics={
     autoVs:["Automatic V/S","Let WingMan adjust your climb or descent to reach the selected height."],
     maxVs:["Max V/S","Limit how fast you climb or descend, in feet per minute."],
-    assist:["Auto AP / A/T / V/S","At the start, WingMan can turn on AP, arm A/T and select V/S. Check the modes in the cockpit."],
+    assist:["Auto AP / A/T / V/S","WingMan can engage AP, arm A/T and select V/S. On the PMDG 737, Speed also enables automatic speedbrakes. Move the lever to take over."],
     minIas:["Minimum IAS","Set the lowest indicated speed WingMan may request. Choose a value for your aircraft."],
     manual:["Manual maximum","Use your own speed limits instead of the limit reported by MSFS."],
     maxIas:["IAS / Mach","Automatic shows the current speed limits. Manual shows your saved limits for this aircraft type."],

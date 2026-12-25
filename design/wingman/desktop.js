@@ -227,7 +227,7 @@ function extras(s,g,p){
   $('favorite').setAttribute('aria-pressed',!!row?.star);
   text('favorite',row?.star?'★':'☆');
   $('favorite').title=row?.star?'Remove from favourites':'Add to favourites';
-  text('slotLabel',s.orbit?'Orbit':routeMode?'Route':'Slot');
+  text('slotLabel',s.orbit?'Orbit':routeMode&&!live?.routeFallback?'Route':'Slot');
   $('observeOnly').disabled=mode!=='idle';
   $('assist').disabled=mode!=='idle'||yes('observeOnly');
   $('assist').title='When following starts, WingMan can turn on the autopilot, arm the autothrottle and select vertical speed. Check your cockpit.';
@@ -492,8 +492,9 @@ function renderDesktop(s,g,p){
     live.mcp?.instruction?'Check MCP':
     live.holding?'Data hold · Commands paused':live.remembered?'Last known course':
     mode==='observing'?'Read only · '+s.name:wait?'Waiting for '+s.name:pending?live.missing737Panel?'No 737 MCP data':s.routeBuilding?'Recording route':'Preparing to follow':
+    live.routeFallback?'Formation · '+s.name:
     busy?(s.orbit?'Circling ':routeMode?'Following route · ':'Following ')+s.name:live.canFollow?'Ready to follow':'Follow off';
-  const why=live.missing737Panel&&!warning&&!live.pilotAction?'PMDG? Check data sharing.':live.why;
+  const why=live.brakeStatus||(live.routeFallback?'Recording route':null) || (live.missing737Panel&&!warning&&!live.pilotAction?'PMDG? Check data sharing.':live.why);
   text('phase',phase);text('why',why);$('state').title=phase+' · '+why;
   $('state').dataset.kind=warning||wait||live.holding||live.remembered||live.missing737Panel||live.mcp?.instruction?'warn':mode==='active'?'good':'';
   text('sampleReading',live.samples?sampleCount(live.samples)+' · '+live.span.toFixed(1)+' s':'');

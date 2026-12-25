@@ -74,7 +74,7 @@ internal sealed partial class GuidanceController
     private double? overtakenTrack;
     private bool altitudeOrbit;
     public void Reset() { mode = "CAPTURE"; settledSince = null; overtakenTrack = null; altitudeOrbit = false; }
-    public GuidanceSolution Calculate(OwnTelemetry own, FlightTelemetry flight, TargetEstimator target, FormationSettings s, DateTimeOffset now)
+    public GuidanceSolution Calculate(OwnTelemetry own, FlightTelemetry flight, TargetEstimator target, FormationSettings s, DateTimeOffset now, bool brakeProven=false)
     {
         if (s.CircleBelowFeet > 0 && target.Latest is { } lead && target.TrustedGroundStatus)
         {
@@ -197,6 +197,11 @@ internal sealed partial class GuidanceController
                 + (speed * Math.Sin(leadRadians) - own.GroundSpeedKnots * Math.Sin(ownTrack)) * leadEast) / separation;
         var tight = s.BehindNm <= .3;
         var positionGain = tight ? 25 + 40 * Math.Clamp((.5 - Math.Abs(along)) / .3, 0, 1) : 25;
+        // Only add closure far from a straight, confirmed slot. Keep the
+        // original braking envelope and remove the extra gain before capture.
+        if (brakeProven && along>1 && !target.Turning && trackDifference<8 && Math.Abs(cross)<.25 &&
+            !target.SpeedDisagreement && overtakenTrack==null && Math.Abs(turnLead)<1)
+            positionGain+=8*Math.Clamp((along-1)/2,0,1);
         var correction = !tight && Math.Abs(along) < .04 && Math.Abs(opening) < 3
             ? 0 : CatchUpCorrection(along, -opening, positionGain);
         // Projected forward speed falls during a turn even at constant GS.

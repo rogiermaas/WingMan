@@ -9,6 +9,8 @@ internal sealed record PmdgState(double Speed, int Heading, int Altitude, int Ve
     bool ThrottleControl, int Model, DateTimeOffset ReceivedAt)
 {
     // NG3 SDK MCP switch/annunciator bytes at offsets 435 through 457, inclusive.
+    internal bool BrakeWarning { get; init; }
+    internal bool Approach { get; init; }
     internal int PanelSnapshot { get; init; }
     internal double[] McpIndicators { get; init; } = [];
     // PMDG_NG3_SDK.h: MCP_annunVNAV (445) and MCP_annunLNAV (448).
@@ -27,6 +29,8 @@ internal sealed class Pmdg737(Diagnostics log, Func<nint> handle, Action<int, st
     public const int DataSize = 916;
     public const uint Ias = 84134, Mach = 84135, Heading = 84136, Altitude = 84137, Vs = 84138;
     public const uint SpeedButton = 70014, HeadingButton = 70024, VsButton = 70027;
+    // PMDG_NG3_SDK.h, EVT_CONTROL_STAND_SPEED_BRAKE_LEVER_*.
+    public const uint BrakeDown=69632+6791, BrakeHalf=69632+6793, BrakeFlight=69632+6794;
     public const uint AtArm = 69632 + 380, CmdA = 69632 + 402;
     public PmdgState? State { get; private set; }
     private DateTimeOffset received;
@@ -80,7 +84,7 @@ internal sealed class Pmdg737(Diagnostics log, Func<nint> handle, Action<int, st
         if (!float.IsFinite(speed) || speed is < 0 or > 999 || U(428) > 360 || U(430) > 50000 || model is < 1 or > 22) return null;
         return new(speed, U(428), U(430), BitConverter.ToInt16(b, 432), B(424), B(434), B(437), B(439),
             B(444), B(447), B(451), B(452), B(453) || B(455), B(457), B(31), B(32), B(30), model, time)
-        { PanelSnapshot = ExteriorPanel.Pmdg(b), McpIndicators = Array.ConvertAll(b[435..458], v => (double)v) };
+        { BrakeWarning=B(477)||B(478), Approach=B(449)||B(450), PanelSnapshot = ExteriorPanel.Pmdg(b), McpIndicators = Array.ConvertAll(b[435..458], v => (double)v) };
     }
     public void Send(uint id, uint value)
     {

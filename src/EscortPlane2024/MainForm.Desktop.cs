@@ -555,7 +555,7 @@ internal sealed partial class MainForm
         var slot = solution == null ? default : FormationPositionControl.RelativePosition(lead, solution.Slot, deg);
         var spacing = Settings().BehindNm;
         var routePending = routeMode && !Busy && spacing > 0;
-        var routeBuilding = routeMode && spacing > 0 && (routePending || focus.Trail.Length < spacing || solution?.Route != true)
+        var routeBuilding = routeMode && !sim.Follower.RouteFallback && spacing > 0 && (routePending || focus.Trail.Length < spacing || solution?.Route != true)
             && solution?.Mode != "CIRCLE";
         var path = new List<double[]>();
         if (routeMode && live && focus.Trail.Length > 0 && spacing > 0 && solution?.Mode != "CIRCLE")
@@ -656,6 +656,8 @@ internal sealed partial class MainForm
             groundSync = LocalGround(now), groundVisuals, drawnGround = groundSimulator?.Drawn ?? 0,
             gsx = GsxDiagnostics(),
             missing737Panel = phase == "pending" && sim.Connected && !reconnectingToSim && follower.Missing737Panel(now),
+            routeFallback = follower.RouteFallback,
+            brakeStatus = follower.BrakeStatus,
             holding = follower.Active && follower.Preview == null,
             remembered = follower.Active && follower.UsingRememberedData,
             pilotAction, mcp,

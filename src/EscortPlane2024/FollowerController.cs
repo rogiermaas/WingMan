@@ -4,6 +4,15 @@ namespace EscortPlane2024;
 internal sealed class FollowerController(IFollowerSession sim, Diagnostics log)
 {
     private readonly GuidanceController guidance = new();
+    private readonly SpeedbrakeAssist brakes = new(sim,log);
+    internal bool RouteFallback => Active && Settings.Route && Preview is {Route:false,Mode:not "CIRCLE"};
+    internal string? BrakeStatus => brakes.Status;
+    private bool AutoBrake => Active && !PilotOnly && IsPmdg && SpeedControl && Settings.Assist &&
+        !UsingRememberedData && !sim.Focus.SpeedDisagreement && !sim.Focus.Turning &&
+        sim.OwnTitle==engagedAircraft && sim.Focus.TargetId==engagedTarget;
+    private bool CanRebuildRoute => (Active || WaitingForTelemetry) && !PilotOnly &&
+        sim.Focus.TargetId==engagedTarget && sim.Focus.Name==engagedTargetName &&
+        engagedAircraft==sim.OwnTitle;
     private readonly Dictionary<string, (double Value, DateTimeOffset Sent)> pending = [];
     private readonly Dictionary<string, double> initial = [];
     private DateTimeOffset lastTick;
@@ -58,6 +67,7 @@ internal sealed class FollowerController(IFollowerSession sim, Diagnostics log)
     private void ReleaseSpeed(string reason)
     {
         if (ManualSpeed) return;
+        brakes.Release(DateTimeOffset.UtcNow);
         ManualSpeed=true;
         pending.Remove("speed");
         openingAtCapSince=null;
@@ -106,6 +116,7 @@ internal sealed class FollowerController(IFollowerSession sim, Diagnostics log)
             pending.Remove("speed");
             if (Readback is {} panel) engagedMach=panel.MachMode;
         }
+        if (!settings.Speed || !settings.Assist) brakes.Release(DateTimeOffset.UtcNow);
         Settings = settings;
         sim.Focus.SampleLimit = settings.SmoothingSamples;
         sim.Focus.ReferencePosition = settings.AutoSmoothing ? sim.Own?.Position : null;
@@ -209,7 +220,7 @@ internal sealed class FollowerController(IFollowerSession sim, Diagnostics log)
         }
         else if (focus.GroundSpeedKnots is not > 40 || focus.GroundTrackDegrees == null) return "Acquiring target flight motion";
         if (sim.Own.Position.DistanceNm(new(focus.Latest.Latitude, focus.Latest.Longitude, 0)) > 100) return "Target beyond 100 NM";
-        if (Settings.Route && Settings.BehindNm > focus.Trail.Length && focus.GroundOrbitTarget==null
+        if (!CanRebuildRoute && Settings.Route && Settings.BehindNm > focus.Trail.Length && focus.GroundOrbitTarget==null
             && !(Settings.CircleBelowFeet>0 && focus.Latest.AboveGroundFeet<=Settings.CircleBelowFeet))
             return $"Building route · {focus.Trail.Length:F2} / {Settings.BehindNm:F2} NM";
         return null;
@@ -218,7 +229,7 @@ internal sealed class FollowerController(IFollowerSession sim, Diagnostics log)
     {
         var reason = BlockReason(now);
         if (reason != null) { Status = reason; log.Write("follower_engage_blocked", new { reason }); return; }
-        if (!WaitingForTelemetry) ManualSpeed=ManualAltitude=false;
+        if (!WaitingForTelemetry) { ManualSpeed=ManualAltitude=false; brakes.Reset(now); }
         guidance.Reset(); pending.Clear(); verticalModeRequested = null; ManualVertical=false; lastTick = now.AddSeconds(-1);
         openingAtCapSince = null; CatchUpWarning = ""; airspeedSample = null; climbCeiling = null; climbRecoverySince = null;
         lowSpeedClimbHold = false; belowDesignSpeedSince = null; DesignSpeedAdvisory = "";
@@ -233,6 +244,7 @@ internal sealed class FollowerController(IFollowerSession sim, Diagnostics log)
     }
     public void Stop(string reason)
     {
+        brakes.Release(DateTimeOffset.UtcNow);
         if (Active) log.Write("follower_stopped", new { reason, policy = "No further commands; last selected values and pilot modes retained" });
         Active = false; ManualSpeed=ManualAltitude=false; WaitingForTelemetry = false; pending.Clear(); initial.Clear(); verticalModeRequested = null; ManualVertical=false; Status = reason;
         Preview=null;
@@ -241,6 +253,7 @@ internal sealed class FollowerController(IFollowerSession sim, Diagnostics log)
     }
     public void TelemetryLost(string reason)
     {
+        brakes.Release(DateTimeOffset.UtcNow);
         if (Active && Settings.HoldLast && !Settings.Route && !ResumeWhenTelemetryReturns && rememberedTarget != null && (reason.StartsWith("Lead ") || reason.StartsWith("WingMan ")))
         { UsingRememberedData = true; Status = "Continuing with last lead data: " + reason; return; }
         var resume = ResumeWhenTelemetryReturns && (Active || WaitingForTelemetry);
@@ -345,6 +358,11 @@ internal sealed class FollowerController(IFollowerSession sim, Diagnostics log)
 
     public void Tick(DateTimeOffset now)
     {
+        brakes.Observe(now);
+        if (brakes.Deployed && (!AutoBrake || !brakes.Eligible(now,Settings.MinIas) ||
+            sim.Focus.LastIssue!=null || sim.Focus.Latest is not {} sample ||
+            (now-sample.SourceTime).TotalSeconds is < -1 or >2))
+            brakes.Release(now);
         // A stall warning concerns our aircraft. An interrupted lead feed must not leave
         // a positive V/S selected until the next formation update.
         var stallWarning = Active && AltitudeControl && Settings.VerticalSpeed && StopClimbForStall(now);
@@ -378,8 +396,18 @@ internal sealed class FollowerController(IFollowerSession sim, Diagnostics log)
         }
         var reason = DataBlockReason(now);
         if (reason != null) { Preview = null; if (Active) { if (TelemetryUnavailable(now)||reason.StartsWith("Building route",StringComparison.Ordinal)) TelemetryLost(reason); else Stop(reason); } return; }
-        try { Preview = guidance.Calculate(sim.Own!, sim.Flight!, guidanceTarget, Settings, now); }
+        // Preserve the requested route and keep collecting real track points.
+        // On an already engaged flight only, steer to the formation slot while
+        // a short trail rebuilds. All normal live data checks still apply.
+        var effective=Settings;
+        if (Settings.Route && CanRebuildRoute && Settings.BehindNm>guidanceTarget.Trail.Length)
+            effective=Settings with { Route=false };
+        var wasFallback=RouteFallback;
+        try { Preview = guidance.Calculate(sim.Own!, sim.Flight!, guidanceTarget, effective, now,
+            AutoBrake && brakes.CanCloseFaster(now,Settings.MinIas)); }
         catch (InvalidOperationException ex) { Preview = null; if (Active) Stop(ex.Message); else Status = ex.Message; return; }
+        if (wasFallback!=RouteFallback)
+            log.Write("route_rebuilding",new {formation=RouteFallback, guidanceTarget.Trail.Length, Settings.BehindNm});
         if (Active && !UsingRememberedData && sim.Focus.TrustedGroundStatus)
         { rememberedTarget = sim.Focus.Snapshot(); rememberedCircle = Preview.Mode == "CIRCLE"; }
         if (UsingRememberedData)
@@ -415,6 +443,7 @@ internal sealed class FollowerController(IFollowerSession sim, Diagnostics log)
         reason = BlockReason(now);
         if (reason != null)
         {
+            brakes.Release(now);
             if (IsPmdg && McpChecklist.WaitingForPilot(reason) && sim.OwnTitle==engagedAircraft &&
                 sim.Focus.TargetId==engagedTarget && sim.Focus.Name==engagedTargetName)
             {
@@ -430,6 +459,17 @@ internal sealed class FollowerController(IFollowerSession sim, Diagnostics log)
         if (sim.OwnTitle != engagedAircraft || Readback!.MachMode != engagedMach) { Stop("Aircraft or speed mode changed — review and re-engage"); return; }
         var (verticalSpeed, verticalNotice) = AltitudeControl && Settings.VerticalSpeed
             ? LimitVerticalSpeed(Preview, sim.Own!, sim.Flight!, Readback!, now) : (Preview.VerticalSpeedFpm, "");
+        if (AutoBrake && verticalNotice.Length==0 && !ManualAltitude)
+        {
+            var panelSpeed=Readback!.MachMode ? GuidanceController.Cas(Readback.Mach,sim.Flight!.AmbientPressure) *
+                Math.Clamp(sim.Own!.IndicatedSpeedKnots/GuidanceController.Cas(sim.Flight.Mach,sim.Flight.AmbientPressure),.8,1.2)
+                : Readback.Ias;
+            var limited=brakes.Update(now,Preview,panelSpeed,Settings.MinIas,
+                AltitudeControl && Settings.VerticalSpeed && Readback.VsMode);
+            if (brakes.SlowerDescent && limited>verticalSpeed)
+            { verticalSpeed=limited; verticalNotice="Slowing descent"; }
+        }
+        else brakes.Release(now);
         var protectiveLimit = verticalNotice.Length > 0;
         if (protectiveLimit)
             Preview = Preview with { VerticalSpeedFpm = verticalSpeed,
@@ -584,7 +624,8 @@ internal sealed class FollowerController(IFollowerSession sim, Diagnostics log)
             if (protectiveLimit)
             {
                 var ceiling = Math.Floor(solution.VerticalSpeedFpm / 100) * 100;
-                value = solution.VerticalSpeedFpm == 0 ? 0 : Math.Min(value, ceiling);
+                value = solution.VerticalSpeedFpm == 0 ? 0 : solution.VerticalSpeedFpm<0
+                    ? Math.Max(value,ceiling) : Math.Min(value, ceiling);
                 initial["vs"] = value;
             }
             if (Math.Abs(value - read.Vs) >= 1)
