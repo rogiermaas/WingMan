@@ -603,6 +603,9 @@ Spoilers · L / R|Spoilers · L / R|Spoiler · L / R|Spoilers · G / D
 Ailerons · L / R|Rolroeren · L / R|Querruder · L / R|Ailerons · G / D
 Elevator|Hoogteroer|Höhenruder|Gouverne de profondeur
 Rudder|Richtingsroer|Seitenruder|Gouverne de direction
+Flap gauges · L / R|Flapmeters · L / R|Klappenanzeige · L / R|Indicateurs de volets · G / D
+Fenix light switches. AUTO depends on flight phase.|Fenix-lichtschakelaars. AUTO hangt af van de vluchtfase.|Fenix-Lichtschalter. AUTO hängt von der Flugphase ab.|Interrupteurs Fenix. AUTO dépend de la phase de vol.
+PMDG flap indicators and turnoff switches. Other values from MSFS.|Flapmeters en TURN OFF van PMDG. Overige waarden van MSFS.|Klappenanzeigen und TURN OFF von PMDG. Übrige Werte aus MSFS.|Indicateurs de volets et TURN OFF de PMDG. Autres valeurs de MSFS.
 Reported by MSFS. Some add-ons use custom systems.|MSFS-waarden. Sommige add-ons gebruiken eigen systemen.|MSFS-Werte. Einige Add-ons nutzen eigene Systeme.|Données MSFS. Certains modules utilisent leurs propres systèmes.
 Ground data unavailable.|Geen actuele grondgegevens.|Keine aktuellen Bodendaten.|Données au sol indisponibles.
 Show vehicles in MSFS|Voertuigen tonen in MSFS|Fahrzeuge in MSFS zeigen|Afficher les véhicules dans MSFS

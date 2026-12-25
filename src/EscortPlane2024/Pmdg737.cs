@@ -9,6 +9,7 @@ internal sealed record PmdgState(double Speed, int Heading, int Altitude, int Ve
     bool ThrottleControl, int Model, DateTimeOffset ReceivedAt)
 {
     // NG3 SDK MCP switch/annunciator bytes at offsets 435 through 457, inclusive.
+    internal int PanelSnapshot { get; init; }
     internal double[] McpIndicators { get; init; } = [];
     // PMDG_NG3_SDK.h: MCP_annunVNAV (445) and MCP_annunLNAV (448).
     internal bool Vnav => McpIndicators.Length==23 && McpIndicators[10]==1;
@@ -79,7 +80,7 @@ internal sealed class Pmdg737(Diagnostics log, Func<nint> handle, Action<int, st
         if (!float.IsFinite(speed) || speed is < 0 or > 999 || U(428) > 360 || U(430) > 50000 || model is < 1 or > 22) return null;
         return new(speed, U(428), U(430), BitConverter.ToInt16(b, 432), B(424), B(434), B(437), B(439),
             B(444), B(447), B(451), B(452), B(453) || B(455), B(457), B(31), B(32), B(30), model, time)
-        { McpIndicators = Array.ConvertAll(b[435..458], v => (double)v) };
+        { PanelSnapshot = ExteriorPanel.Pmdg(b), McpIndicators = Array.ConvertAll(b[435..458], v => (double)v) };
     }
     public void Send(uint id, uint value)
     {

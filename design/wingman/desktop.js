@@ -118,17 +118,33 @@ const GroundView=(()=>{
   function exterior(s){
     const v=s?.exterior;
     if(!Array.isArray(v)||v.length!==14||s.cached)return '<p>'+safe(tr('Waiting for data'))+'</p>';
+    const panel=s.lightPanel|0,fenix=(panel>>>16)===1,ng=(panel>>>16)===2;
     const lamps=['NAV','BEACON','LANDING','TAXI','STROBE','RECOG','WING','LOGO'];
+    if(ng||fenix)lamps[5]='TURN OFF';
+    if(fenix){lamps[3]='NOSE';lamps[7]='NAV & LOGO'}
     const lights=lamps.map((name,i)=>{
-      const on=(v[0]&(1<<(i<5?i:i+1)))!==0,known=v[0]!==9999;
-      return '<span class="'+(known&&on?'lit':'')+'">'+name+'<b>'+safe(known?tr(on?'On':'Off'):'—')+'</b></span>';
+      let on=(v[0]&(1<<(i<5?i:i+1)))!==0,known=v[0]!==9999,label='';
+      if(i===5&&(ng||fenix)){
+        known=true;
+        const sides=ng?panel&3:(panel>>10)&1;
+        on=sides!==0;
+        if(ng&&on)label=['','L','R','L + R'][sides];
+      }
+      if(fenix&&i===3)label=['','TAXI','T.O.'][(panel>>4)&3];
+      if(fenix&&i===4&&((panel>>6)&3)===1)label='AUTO';
+      if(fenix&&i===7){const nav=(panel>>2)&3;on=nav!==0;label=nav?String(nav):''}
+      return '<span class="'+(known&&on?'lit':'')+'">'+name+'<b>'+safe(label||(known?tr(on?'On':'Off'):'—'))+'</b></span>';
     }).join('');
     const reading=i=>v[i]===9999?'—':i<10?v[i]+'%':(v[i]/10).toFixed(1)+'°';
     const row=(name,...indices)=>pair(safe(tr(name)),indices.map(reading).join(' / '));
+    const needle=shift=>{const n=(panel>>shift)&63;return n<=40?n:'—'};
+    const le=ng&&(panel&12)?pair('LE FLAPS',(panel&4)?'TRANSIT':'EXT'):
+      fenix&&v[4]>0&&v[4]<=100&&v[6]===0&&v[7]===0?pair(safe(tr('Slats · L / R')),'— / —'):row('Slats · L / R',6,7);
     return '<strong>'+safe(s.name)+'</strong><div class="exteriorLights">'+lights+'</div>'+
-      row('Gear · nose / left / right',1,2,3)+row('Flaps · L / R',4,5)+row('Slats · L / R',6,7)+
+      (ng?pair(safe(tr('Flap gauges · L / R')),needle(4)+' / '+needle(10)):'')+
+      row('Gear · nose / left / right',1,2,3)+row('Flaps · L / R',4,5)+le+
       row('Spoilers · L / R',8,9)+row('Ailerons · L / R',10,11)+row('Elevator',12)+row('Rudder',13)+
-      '<small>'+safe(tr('Reported by MSFS. Some add-ons use custom systems.'))+'</small>';
+      '<small>'+safe(tr(fenix?'Fenix light switches. AUTO depends on flight phase.':ng?'PMDG flap indicators and turnoff switches. Other values from MSFS.':'Reported by MSFS. Some add-ons use custom systems.'))+'</small>';
   }
   const detail=$('target-detail');
   function showExterior(){

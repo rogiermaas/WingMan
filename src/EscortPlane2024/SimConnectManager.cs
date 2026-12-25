@@ -37,7 +37,33 @@ internal sealed class SimConnectManager(Diagnostics log) : IDisposable, IFollowe
     private DateTimeOffset exteriorAt,nextExterior;
     private bool exteriorEnabled;
     private int[]? exterior;
-    internal int[]? Exterior(DateTimeOffset now) => now-exteriorAt<TimeSpan.FromSeconds(1) ? exterior : null;
+    private bool lightDefined, lightFailed;
+    private DateTimeOffset lightAt;
+    private int lightSwitches;
+    internal int PanelSnapshot(DateTimeOffset now)
+    {
+        if (exterior==null || now-exteriorAt>=TimeSpan.FromSeconds(1)) return 0;
+        if (PmdgState is {} sdk && (now-sdk.ReceivedAt).TotalSeconds is >=0 and <=2) return sdk.PanelSnapshot;
+        return (now-lightAt).TotalSeconds is >=0 and <1 ? lightSwitches : 0;
+    }
+    internal int[]? Exterior(DateTimeOffset now) =>
+        exterior!=null && now-exteriorAt<TimeSpan.FromSeconds(1)
+            ? ExteriorPanel.Apply(exterior, PanelSnapshot(now), Flight?.OnGround==0) : null;
+
+    private void ReadLightSwitches()
+    {
+        if (lightFailed || airbus.Kind!=AircraftPanel.Fenix) return;
+        try
+        {
+            if (!lightDefined)
+            {
+                foreach (string name in ExteriorPanel.FenixNames) Add(3502,"L:S_OH_EXT_LT_"+name,"number");
+                lightDefined=true;
+            }
+            Check(SimConnect_RequestDataOnSimObject(handle,3502,3502,0,1,0,0,0,0),"Fenix light switches");
+        }
+        catch (InvalidOperationException) { lightFailed=true; lightSwitches=0; }
+    }
     private static readonly string[] IdentityFields = ["ATC ID", "ATC TYPE", "ATC MODEL", "CATEGORY"];
     private DateTimeOffset nextSmartScan, nextAddedProbe;
     private DateTimeOffset connectingAt;
@@ -346,6 +372,7 @@ internal sealed class SimConnectManager(Diagnostics log) : IDisposable, IFollowe
             if (ShareTelemetry && exteriorEnabled && now>=nextExterior)
             {
                 nextExterior=now.AddMilliseconds(200);
+                ReadLightSwitches();
                 if (SimConnect_RequestDataOnSimObject(handle,3501,3501,0,1,0,0,0,0)<0) exteriorEnabled=false;
             }
             Check(SimConnect_RequestDataOnSimObject(handle, 9, 9, 0, 1, 0, 0, 0, 0), "Formation AP readback");
@@ -476,6 +503,11 @@ internal sealed class SimConnectManager(Diagnostics log) : IDisposable, IFollowe
                 ExceptionCount++;
                 var packet = U32(p, 16);
                 sentPackets.TryGetValue(packet, out var operation);
+                if (operation=="Fenix light switches" || operation?.StartsWith("Define 3502:",StringComparison.Ordinal)==true)
+                {
+                    if (!lightFailed) log.Write("light_panel_unavailable",new { code=U32(p,12) });
+                    lightFailed=true; lightSwitches=0; break;
+                }
                 Recorder?.Failure(DateTimeOffset.UtcNow, U32(p, 12), operation?.StartsWith("Follower", StringComparison.Ordinal) == true);
                 if (operation == "Diagnostic modes" || operation?.StartsWith("Define 3400:", StringComparison.Ordinal) == true)
                     modesFailed = true;
@@ -595,7 +627,14 @@ internal sealed class SimConnectManager(Diagnostics log) : IDisposable, IFollowe
                     // An object identity is still useful even when FakeSim omits its SimVar payload.
                     if (!known && size < (definition == 2 ? 296 : 48)) Traffic.Seen(objectId, "", envelopeKind);
                 }
-                if (definition==3501 && request==definition && objectId==OwnObjectId &&
+                if (definition==3502 && request==definition && objectId==OwnObjectId && !lightFailed &&
+                    airbus.Kind==AircraftPanel.Fenix && size>=40+8*ExteriorPanel.FenixNames.Length &&
+                    U32(p,36)==ExteriorPanel.FenixNames.Length)
+                {
+                    lightSwitches=ExteriorPanel.Fenix(i=>F64(p,40+8*i));
+                    lightAt=DateTimeOffset.UtcNow;
+                }
+                else if (definition==3501 && request==definition && objectId==OwnObjectId &&
                     size>=40+8*AircraftExterior.Fields.Length && U32(p,36)==AircraftExterior.Fields.Length)
                 {
                     exterior=AircraftExterior.Encode(i=>F64(p,40+8*i));
@@ -643,6 +682,7 @@ internal sealed class SimConnectManager(Diagnostics log) : IDisposable, IFollowe
                     var title = Text(p, 40, 256);
                     if (title != OwnTitle)
                     {
+                        exterior=null; lightSwitches=0;
                         Array.Clear(OwnDetails);
                         Pmdg.AircraftChanged(title, SetPmdgTelemetryPeriod);
                         boeingHeading.Reset();
@@ -654,7 +694,7 @@ internal sealed class SimConnectManager(Diagnostics log) : IDisposable, IFollowe
                 else if (definition is >= 30 and <= 33 && request == definition + 30 && size >= 296) OwnDetails[definition - 30] = Text(p, 40, 256);
                 else if (definition == 1 && request == 1 && size >= 104)
                 {
-                    if (OwnObjectId!=objectId) exterior=null;
+                    if (OwnObjectId!=objectId) { exterior=null; lightSwitches=0; }
                     OwnObjectId = objectId;
                     Traffic.Remove(objectId);
                     var position = new Position(F64(p, 40), F64(p, 48), F64(p, 56));
@@ -772,7 +812,8 @@ internal sealed class SimConnectManager(Diagnostics log) : IDisposable, IFollowe
         }
         camera = null;
         nextShareRequest = default;
-        exterior=null; exteriorAt=nextExterior=default;
+        exterior=null; exteriorAt=nextExterior=lightAt=default;
+        lightSwitches=0; lightDefined=lightFailed=false;
         Connected = false; Own = null; OwnObjectId = null; Traffic.Clear(); scans.Clear(); sentPackets.Clear();
         SmartCamera.Clear(); smartRequests.Clear(); smartDefinitions.Clear(); addedObjects.Clear(); queuedObjects.Clear();
         identityProbed.Clear(); identityRequests.Clear(); positionRequests.Clear(); positionPolled.Clear(); nextPositionScan = default;

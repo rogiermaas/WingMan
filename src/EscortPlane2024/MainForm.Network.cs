@@ -293,7 +293,8 @@ internal sealed partial class MainForm
                         LimitUtf8(AircraftIdentification.SharedTitle(sim.OwnTitle, sim.Pmdg737Identified), 160), false, flight.OnGround != 0, flight.SimRate,
                         LimitUtf8(sim.OwnDetails[0] ?? "", 160), LimitUtf8(sim.OwnDetails[1] ?? "", 160), LimitUtf8(sim.OwnDetails[2] ?? "", 160), LimitUtf8(sim.OwnDetails[3] ?? "", 160))
                         { AboveGroundFeet = double.IsFinite(flight.AboveGround) ? flight.AboveGround : null, ThrottlePercent = flight.ThrottlePercent,
-                            Exterior=sharing && !accelerated ? sim.Exterior(now) : null };
+                            Exterior=sharing && !accelerated ? sim.Exterior(now) : null,
+                            LightPanel=sharing && !accelerated ? sim.PanelSnapshot(now) : 0 };
                     if (telemetry.Valid && relay.Publish(telemetry,sharing && !accelerated))
                     {
                         lastPublished = ownData.ReceivedAt;

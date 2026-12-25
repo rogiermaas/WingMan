@@ -17,6 +17,30 @@ internal static class NetworkTests
         var exterior=AircraftExterior.Encode(i=>actual[i]);
         check(AircraftExterior.Valid(exterior) && exterior.SequenceEqual(new[]{65,100,100,100,0,0,0,0,0,0,-121,102,-27,9999}),
             "Share only external lights, measured gear, flaps, slats, spoilers and signed control angles");
+        double[] switches=[1,1,1,1,0,0,0,0];
+        var fenixLights=ExteriorPanel.Fenix(i=>switches[i]);
+        var dark=exterior.ToArray(); dark[0]=0;
+        check(ExteriorPanel.Apply(dark,fenixLights,false)[0]==11 && dark[0]==0,
+            "Fenix beacon, navigation and nose taxi switches override a dark MSFS mask without mutating it");
+        check(ExteriorPanel.Apply(dark,fenixLights,true)[0]==27, "Fenix AUTO strobe follows airborne state");
+        switches=[1,2,2,2,1,1,1,2];
+        check(ExteriorPanel.Apply(dark,ExteriorPanel.Fenix(i=>switches[i]),false)[0]==159,
+            "Fenix takeoff lights, one landing switch ON, wing and manual strobe");
+        check(ExteriorPanel.Fenix(i=>0)==0 && ExteriorPanel.Fenix(i=>double.NaN)==0 &&
+            ExteriorPanel.Fenix(i=>i==4?2:1)==0 && ExteriorPanel.Apply(exterior,0,false)==exterior,
+            "Missing or illegal switches retain standard lights");
+        var panelBytes=new byte[Pmdg737.DataSize];
+        panelBytes[376]=panelBytes[377]=panelBytes[491]=1;
+        BitConverter.GetBytes(5f).CopyTo(panelBytes,492); BitConverter.GetBytes(5f).CopyTo(panelBytes,496);
+        int panel=ExteriorPanel.Pmdg(panelBytes);
+        var indicated=ExteriorPanel.Apply(exterior,panel,false);
+        check(panel==(0x20000|11|5<<4|5<<10) && indicated[6]==9999 && indicated[7]==9999 && exterior[6]==0,
+            "PMDG Flaps 5 with LE EXT does not advertise an incorrect zero slat reading");
+        panelBytes[491]=0; panelBytes[490]=1;
+        check((ExteriorPanel.Pmdg(panelBytes)&12)==4 && ExteriorPanel.Pmdg([])==0,
+            "PMDG LE transit is distinct from extended, missing packet has no panel");
+        check(JsonSerializer.SerializeToElement(RelayClient.Motion(sample with {Exterior=indicated,LightPanel=panel}),
+            RelayClient.Json).GetProperty("lightPanel").GetInt32()==panel,"Preserve panel in compact telemetry");
         var wireMotion=JsonSerializer.SerializeToElement(RelayClient.Motion(sample with {Exterior=exterior}),RelayClient.Json);
         check(wireMotion.GetProperty("exterior").Deserialize<int[]>()!.SequenceEqual(exterior) &&
             !AircraftExterior.Valid([1,2]) && !AircraftExterior.Valid([512,..exterior.Skip(1)]),

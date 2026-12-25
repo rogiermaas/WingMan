@@ -51,6 +51,7 @@ type telemetry struct {
 	AboveGroundFeet    *float64 `json:"aboveGroundFeet,omitempty"`
 	ThrottlePercent    *float64 `json:"throttlePercent,omitempty"`
 	Exterior           []int    `json:"exterior,omitempty"`
+	LightPanel         int      `json:"lightPanel,omitempty"`
 }
 
 func (t telemetry) valid() bool {
@@ -373,6 +374,9 @@ func (h *hub) positionSample(p *peer, t *telemetry, observer bool) error {
 	}
 	if observer || !validExterior(t.Exterior) {
 		t.Exterior = nil
+	}
+	if len(t.Exterior) == 0 || t.LightPanel < 0x10001 || t.LightPanel > 0x2ffff {
+		t.LightPanel = 0
 	}
 	now := time.Now()
 	if t.Sequence <= p.sequence || t.SampleTimeMs <= p.sample {

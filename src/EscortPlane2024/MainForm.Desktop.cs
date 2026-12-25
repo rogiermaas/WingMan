@@ -747,14 +747,16 @@ internal sealed partial class MainForm
                 var member = r.RelayId == null ? null : members.GetValueOrDefault(r.RelayId);
                 var id = member?.PilotId ?? (r.RelayId == null ? null : pilotDisplay.Last(r.RelayId)?.Pilot.PilotId);
                 var point=r.Position ?? r.LastPosition;
+                var visual=r.RelayId is {} peer && relayTracks.Get(peer) is {} track && !r.Cached &&
+                    (now-track.At).TotalSeconds is >=-.25 and <=2 && AircraftExterior.Valid(track.Telemetry.Exterior)
+                        ? track.Telemetry : null;
                 return new
                 {
                     r.Key,
                     olderVersion = member?.OlderVersion(currentWingMan),
                     ground = GroundDisplay(r.RelayId,now),
-                    exterior = r.RelayId is {} peer && relayTracks.Get(peer) is {} track && !r.Cached &&
-                        (now-track.At).TotalSeconds is >=-.25 and <=2 && AircraftExterior.Valid(track.Telemetry.Exterior)
-                        ? track.Telemetry.Exterior : null,
+                    exterior = visual?.Exterior,
+                    lightPanel = visual?.LightPanel ?? 0,
                     r.Cached,
                     r.Name,
                     r.Model,

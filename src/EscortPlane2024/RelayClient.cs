@@ -29,6 +29,8 @@ internal sealed record RelayTelemetry(long Sequence, long SampleTimeMs, double S
     public double? ThrottlePercent { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public int[]? Exterior {get;init;}
+    [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public int LightPanel {get;init;}
     public bool Valid => Sequence > 0 && SampleTimeMs > 0 && new[] { SampleAgeMs, Latitude, Longitude, AltitudeFeet,
         GroundSpeedKnots, GroundTrackDegrees, HeadingDegrees, VerticalSpeedFpm, SimRate }.All(double.IsFinite)
         && (AboveGroundFeet == null || double.IsFinite(AboveGroundFeet.Value) && AboveGroundFeet is >= -1000 and <= 100000)
@@ -225,13 +227,13 @@ internal sealed class RelayClient : IDisposable
         t.SimRate,
         t.AboveGroundFeet,
         t.ThrottlePercent,
-        t.Exterior
+        t.Exterior, t.LightPanel
     };
     internal bool Publish(RelayTelemetry t, bool share)
     {
         // Never put stale position frames ahead of current controls or pings.
         if (outgoing is not {} channel || channel.Reader.Count > 2) return false;
-        if (!share) return Send(new { type = "observer", telemetry = Motion(t with {Exterior=null}) });
+        if (!share) return Send(new { type = "observer", telemetry = Motion(t with {Exterior=null,LightPanel=0}) });
         if (compact && identity != null && t.SampleTimeMs < nextIdentity && SameAircraft(t, identity))
             return Send(new { type = "telemetry", sameAircraft = true, telemetry = Motion(t) });
         if (!Send(new { type = "telemetry", telemetry = t })) return false;
