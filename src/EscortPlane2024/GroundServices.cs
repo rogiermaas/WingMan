@@ -115,7 +115,7 @@ internal sealed record GroundScene(string Pilot, Position Origin, DateTimeOffset
     internal GroundFrame Full { get; init; } = Frame;
 }
 internal sealed record GroundTarget(string Pilot, uint Number, string Model, Position Point, double Heading, bool Held=false,
-    int MoveInterval=100,GroundActor? Actor=null);
+    int MoveInterval=100,GroundActor? Actor=null,DateTimeOffset SampleAt=default);
 
 internal static class GroundServices
 {
@@ -149,7 +149,7 @@ internal static class GroundServices
         foreach (var a in scene.Frame.Actors??[])
             yield return new(scene.Pilot,a.I,a.M,FormationGeometry.Offset(scene.Origin,a.Y/18520d,a.X/18520d),a.H,held,Actor:a);
         foreach (var o in scene.Frame.Items)
-            yield return new(scene.Pilot,o.I,o.M,FormationGeometry.Offset(scene.Origin,o.Y/18520d,o.X/18520d),o.H,held);
+            yield return new(scene.Pilot,o.I,o.M,FormationGeometry.Offset(scene.Origin,o.Y/18520d,o.X/18520d),o.H,held,SampleAt:scene.At);
     }
 
     internal static IEnumerable<GroundTarget> DistinctVehicles(IEnumerable<GroundTarget> targets,GroundReading[] local)

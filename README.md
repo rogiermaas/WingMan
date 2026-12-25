@@ -13,7 +13,7 @@ WingMan is a Windows 10/11 x64 formation-flying companion for Microsoft Flight S
 - Update selected speed, heading and altitude through standard SimConnect or the PMDG 737 SDK; optional automatic V/S matching.
 - Circle a grounded WingMan lead with a positive height offset, then resume formation guidance after takeoff.
 - Find nearby WingMan pilots, save favourites, and optionally include local MSFS contacts.
-- Record your own cockpit for troubleshooting with optional Dev mode. [Changes in 1.1.20](docs/WINGMAN-1.1.20.md)
+- Record your own cockpit for troubleshooting with optional Dev mode. [Changes in 1.1.21](docs/WINGMAN-1.1.21.md)
 - Filter position jumps and frozen samples; optionally reacquire after telemetry loss.
 - Keep a compact window on top, and check for updates every five minutes.
 
@@ -59,7 +59,7 @@ if ($testRun.ExitCode -ne 0) { throw 'WingMan self-tests failed' }
 
 Outputs: `dist/WingMan/WingMan.exe`, `dist/WingMan.msi`, and `dist/WingMan-server-almalinux8-x64.tar.gz`. The self-contained executable needs no separate .NET installation. `-SkipPublish` does not require the production update-signing key. Forks must configure their own service and update trust key before distributing automatic updates.
 
-[GitHub Actions](https://github.com/rogiermaas/WingMan/actions) builds the Windows application/installer and Linux relay, runs the offline client and relay tests, and retains build artifacts. Production website releases are separate from CI artifacts. Version 1.1.20 uses MSFS scenery to identify gates and share jetway status when GSX supplies no airport. See [release notes](docs/WINGMAN-1.1.20.md).
+[GitHub Actions](https://github.com/rogiermaas/WingMan/actions) builds the Windows application/installer and Linux relay, runs the offline client and relay tests, and retains build artifacts. Production website releases are separate from CI artifacts. Version 1.1.21 smooths the movement of other pilots' ground vehicles between position reports. See [release notes](docs/WINGMAN-1.1.21.md).
 
 ## Project and data
 

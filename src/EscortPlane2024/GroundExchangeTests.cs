@@ -10,6 +10,7 @@ internal static class GroundExchangeTests
         var now=DateTimeOffset.UtcNow;
         var origin=new Position(25.252,55.364,62);
         CheckAirport(check);
+        CheckMotion(check);
         var pilot=new RelayMember("a","Pilot",true,"",true,"123",true,"1.1.18",true);
         var t=new RelayTelemetry(50,now.ToUnixTimeMilliseconds(),0,origin.Latitude,origin.Longitude,62,0,0,10,0,"PMDG",false,true,1);
         var items=Enumerable.Range(1,44).Select(i=>new GroundItem((uint)i,"FSDT_BaggageWagon_Closed",i*20,0,90)).ToArray();
@@ -199,6 +200,68 @@ internal static class GroundExchangeTests
                 "Only a locally known version of the same GSX vehicle can replace a missing operator variant");
         }
         finally { temp.Delete(true); }
+    }
+
+    private sealed class MotionRenderer : IGroundRenderer
+    {
+        internal readonly List<GroundTarget> Moves=[];
+        public uint Create(GroundTarget target)=>1;
+        public void Move(uint id,GroundTarget target)=>Moves.Add(target);
+        public void Remove(uint id) { }
+    }
+
+    private static void CheckMotion(Action<bool,string> check)
+    {
+        var start=DateTimeOffset.UtcNow;
+        var p=new Position(59.65,17.92,135);
+        GroundTarget Sample(int ms,double heading=1)=>new("peer",1,"FSDT_Tug_AA",
+            FormationGeometry.Offset(p,0,ms*.005/1852),heading,MoveInterval:200,SampleAt:start.AddMilliseconds(ms));
+        var path=new VehicleMotion(Sample(0,359));
+        path.Add(Sample(300));
+        path.Add(Sample(200,180));
+        var half=path.At(start.AddMilliseconds(610));
+        check(Math.Abs(FormationGeometry.Angle(half.Heading))<.001 &&
+            Math.Abs(p.DistanceNm(half.Point)*1852-.75)<.005,
+            "Interpolate a tug across north and ignore a reordered sample");
+        var renderer=new MotionRenderer();
+        var replicas=new GroundReplicas(renderer);
+        replicas.Update([Sample(0)],start);
+        replicas.Created(1,123);
+        // 5 m/s, at the range of the two ESSA stands (0.53 NM). Uneven packet
+        // intervals, uneven transit delays, selection at 10 Hz, animation at 20 Hz.
+        int[] sent=[0,300,650,900,1200,1550,1800];
+        int[] received=[0,400,700,1000,1300,1600,1900];
+        int i=0;
+        for(int ms=50;ms<=2600;ms+=50)
+        {
+            var now=start.AddMilliseconds(ms);
+            if (i+1<sent.Length && ms>=received[i+1]) i++;
+            if (ms%100==0) replicas.Update([Sample(sent[i])],now);
+            else replicas.Animate(now);
+        }
+        var moves=renderer.Moves;
+        check(moves.Count==37 && moves.Zip(moves.Skip(1),(a,b)=>a.Point.DistanceNm(b.Point)*1852)
+            .All(step=>step is >0 and <.26) && moves[^1].Point==Sample(1800).Point,
+            "A moving tug advances smoothly between packets and stops at the last measured pose");
+        replicas.Update([Sample(2700)],start.AddMilliseconds(2700));
+        int before=moves.Count;
+        replicas.Update([Sample(2700) with {Held=true}],start.AddMilliseconds(2800));
+        replicas.Animate(start.AddMilliseconds(3100));
+        check(moves.Count==before,"A disconnect cancels queued movement immediately");
+        path.Add(Sample(600) with {Point=FormationGeometry.Offset(p,1,0)});
+        check(path.At(start.AddMilliseconds(700)).Point==FormationGeometry.Offset(p,1,0),
+            "Never draw a continuous path across an implausible vehicle relocation");
+        var idle=new VehicleMotion(Sample(0));
+        idle.Add(Sample(1500) with {Point=Sample(300).Point});
+        check(idle.At(start.AddMilliseconds(1550)).Point==Sample(0).Point &&
+            Math.Abs(p.DistanceNm(idle.At(start.AddMilliseconds(1800)).Point)*1852-.75)<.005,
+            "The first movement after a parked heartbeat uses a short transition");
+        renderer.Moves.Clear();
+        replicas.Update([Sample(1800)],start.AddMilliseconds(3200));
+        renderer.Moves.Clear();
+        for(int ms=3300;ms<=5300;ms+=100)
+            replicas.Update([Sample(1800) with {SampleAt=start.AddMilliseconds(ms)}],start.AddMilliseconds(ms));
+        check(renderer.Moves.Count==0,"Parked vehicles send no redundant simulator moves");
     }
 
     private static void CheckAirport(Action<bool,string> check)

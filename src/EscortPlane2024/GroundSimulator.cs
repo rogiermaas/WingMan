@@ -266,6 +266,7 @@ internal sealed class GroundSimulator : IGroundRenderer, IDisposable
             nextMove=now.AddMilliseconds(100);
             replicas.Update(GroundServices.DistinctVehicles(targets,nearby),now);
         }
+        else replicas.Animate(now);
         if (source==null) return null;
         var state=gsx.Current;
         var origin=new Position(source.Latitude,source.Longitude,source.AltitudeFeet);
