@@ -103,6 +103,13 @@ option{background:var(--panel);color:var(--ink)}
 .target-row[aria-disabled=true]{cursor:default}
 #tracking{display:flex;flex-direction:column}
 #target-detail{color:var(--sub);white-space:nowrap;text-overflow:ellipsis;overflow:hidden;font-size:12px}
+#target-detail[role=button]{cursor:pointer;text-decoration:underline dotted;text-underline-offset:3px}
+#target-detail[role=button]:hover{color:var(--cyan)}
+.exteriorLights{display:grid;grid-template-columns:repeat(4,1fr);gap:5px;margin:10px 0}
+.exteriorLights span{border:1px solid var(--rule);border-radius:5px;text-align:center;padding:5px 0;color:var(--sub);font-size:10px}
+.exteriorLights b{display:block;font-size:11px}
+.exteriorLights .lit{color:var(--ink);border-color:#24b883;background:#24b88320}
+#airframe .pair{font-variant-numeric:tabular-nums;font-size:12px;min-height:23px}
 #target-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex-shrink:0;max-width:45%}
 #presets{margin-left:auto;font-size:12px;border:1px solid var(--line);height:27px;min-height:0;padding:3px 7px}
 #presets svg:first-child{color:var(--blue)}

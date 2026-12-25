@@ -91,6 +91,17 @@ internal static class FlightMotionTests
         foreach (var tick in new[]{71,72,73}) lead.Observe(Fix(tick));
         check(lead.LastIssue==null && lead.Trail.Length>length && lead.GroundSpeedKnots is >249 and <251,
             "Four fresh consistent fixes rejoin the same route without reconstructing guidance from old positions");
+        length=lead.Trail.Length;
+        lead.InterruptRelay();
+        foreach (var tick in new[]{80,81,82}) lead.Observe(Fix(tick));
+        check(lead.LastIssue!=null && lead.Trail.Length==length,"Socket loss blocks the old leg until fresh motion is confirmed");
+        lead.Observe(Fix(83));
+        check(lead.LastIssue==null && lead.Trail.Length>length,"A reconnect on the same verified leg preserves route distance");
+        lead.InterruptRelay();
+        lead.Observe(Fix(140));
+        check(lead.Trail.Length==0 && lead.GroundSpeedKnots==null,"Long socket loss discards the old route and speed");
+        lead.ResetMotion();
+        for(int i=65;i<=73;i++) lead.Observe(Fix(i));
         lead.Observe(Fix(130));
         check(lead.Trail.Length==0 && lead.ComparisonSpeed==null,"A gap outside the hold window clears the route");
         lead.ResetMotion();

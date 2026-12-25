@@ -548,6 +548,8 @@ No motion data|Beweging onbekend|Keine Bewegungsdaten|Mouvement inconnu
 On ground|Op de grond|Am Boden|Au sol
 Ground services|Gronddiensten|Bodendienste|Services au sol
 Last known|Laatst bekend|Letzter Stand|Dernier état
+Estimated|Geschat|Geschätzt|Estimé
+Parked · held|Stil · bewaard|Parkt · Standbild|Garé · en attente
 Last known position. Waiting for new data.|Laatst bekende positie. Wachten op nieuwe gegevens.|Letzte bekannte Position. Warte auf neue Daten.|Dernière position connue. En attente de données.
 Ground speed|Grondsnelheid|Bodentempo|Vitesse sol
 Taxiing|Taxiën|Rollt|Roulage
@@ -593,6 +595,15 @@ Connecting|Aankoppelen|Andocken|Connexion
 Disconnecting|Afkoppelen|Abdocken|Déconnexion
 Door index|Deurindex|Türindex|Indice de porte
 Open doors|Open deuren|Offene Türen|Portes ouvertes
+Aircraft status|Toestelstatus|Flugzeugstatus|État de l’avion
+Gear · nose / left / right|Gestel · neus / links / rechts|Fahrwerk · Bug / links / rechts|Train · nez / gauche / droite
+Flaps · L / R|Flaps · L / R|Landeklappen · L / R|Volets · G / D
+Slats · L / R|Slats · L / R|Vorflügel · L / R|Becs · G / D
+Spoilers · L / R|Spoilers · L / R|Spoiler · L / R|Spoilers · G / D
+Ailerons · L / R|Rolroeren · L / R|Querruder · L / R|Ailerons · G / D
+Elevator|Hoogteroer|Höhenruder|Gouverne de profondeur
+Rudder|Richtingsroer|Seitenruder|Gouverne de direction
+Reported by MSFS. Some add-ons use custom systems.|MSFS-waarden. Sommige add-ons gebruiken eigen systemen.|MSFS-Werte. Einige Add-ons nutzen eigene Systeme.|Données MSFS. Certains modules utilisent leurs propres systèmes.
 Ground data unavailable.|Geen actuele grondgegevens.|Keine aktuellen Bodendaten.|Données au sol indisponibles.
 Show vehicles in MSFS|Voertuigen tonen in MSFS|Fahrzeuge in MSFS zeigen|Afficher les véhicules dans MSFS
 Not detected|Niet gevonden|Nicht erkannt|Non détecté

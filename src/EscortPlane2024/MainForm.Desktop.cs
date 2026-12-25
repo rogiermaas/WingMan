@@ -500,7 +500,7 @@ internal sealed partial class MainForm
         var type = row?.Model ?? "";
         var src = row?.WingMan == true ? "WingMan" : "MSFS";
         if (row?.Cached == true)
-            return new { name, type, src, label=true, cached=true, lastDistance=row.Distance };
+            return new { name, type, src, label=true, cached=true, lastDistance=row.Distance, cacheStatus=row.Status };
         if (row?.AppOnly == true && !Busy)
             return new { name, type, src, label = true, appOnly = true };
         if (Program.DemoMode && row?.Key == "demo:relay")
@@ -752,6 +752,9 @@ internal sealed partial class MainForm
                     r.Key,
                     olderVersion = member?.OlderVersion(currentWingMan),
                     ground = GroundDisplay(r.RelayId,now),
+                    exterior = r.RelayId is {} peer && relayTracks.Get(peer) is {} track && !r.Cached &&
+                        (now-track.At).TotalSeconds is >=-.25 and <=2 && AircraftExterior.Valid(track.Telemetry.Exterior)
+                        ? track.Telemetry.Exterior : null,
                     r.Cached,
                     r.Name,
                     r.Model,

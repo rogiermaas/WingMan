@@ -4,9 +4,19 @@ namespace EscortPlane2024;
 internal sealed class PilotDisplayCache
 {
     internal static readonly TimeSpan Lifetime = TimeSpan.FromSeconds(20);
+    private static readonly TimeSpan ParkedLifetime = TimeSpan.FromMinutes(2);
     internal sealed record Snapshot(RelayMember Pilot, RelayTelemetry Data, DateTimeOffset At)
     {
         internal Position Point => new(Data.Latitude, Data.Longitude, Data.AltitudeFeet);
+        internal Position? Estimate(DateTimeOffset now)
+        {
+            double age=(now-At).TotalSeconds;
+            if (Data.OnGround || Data.Paused || Data.SimRate!=1 || age is <=2 or >5 ||
+                Data.GroundSpeedKnots is <=40 or >750 || Data.AboveGroundFeet is <500) return null;
+            double track=Data.GroundTrackDegrees*Math.PI/180, nm=age*Data.GroundSpeedKnots/3600;
+            var estimate=FormationGeometry.Offset(Point,nm*Math.Cos(track),nm*Math.Sin(track));
+            return estimate.IsValid ? estimate : null;
+        }
     }
 
     private readonly Dictionary<string, Snapshot> fixes = [];
@@ -16,6 +26,11 @@ internal sealed class PilotDisplayCache
     internal int SceneCount => scenes.Count;
     internal GroundScene? Scene(string id) => scenes.GetValueOrDefault(id);
     internal Snapshot? Last(string id) => fixes.GetValueOrDefault(id);
+    internal TimeSpan Retention(string id) =>
+        Last(id)?.Data is { OnGround:true, GroundSpeedKnots:<.35, Paused:false, SimRate:1 } &&
+        Scene(id) is {} scene && (scene.Frame.Services & GroundFlags.Pushback)==0 &&
+        (scene.Frame.Services & (GroundFlags.Gate|GroundFlags.Parked|GroundFlags.Jetway))!=0
+        ? ParkedLifetime : Lifetime;
     internal void ClearScenes() => scenes.Clear();
     internal void Clear() { fixes.Clear(); scenes.Clear(); departed.Clear(); }
     internal void Forget(string id)
@@ -44,7 +59,7 @@ internal sealed class PilotDisplayCache
     }
 
     internal IEnumerable<RelayMember> Offline(DateTimeOffset now) =>
-        departed.Values.Where(d => now-d.At < Lifetime).Select(d => d.Pilot with { Online=false, Lead="" });
+        departed.Values.Where(d => now-d.At < Retention(d.Pilot.Id)).Select(d => d.Pilot with { Online=false, Lead="" });
 
     internal void Remember(RelayMember pilot, RelayTelemetry data, DateTimeOffset at)
     {
@@ -78,13 +93,13 @@ internal sealed class PilotDisplayCache
     internal void Prune(DateTimeOffset now, Position? own=null)
     {
         foreach (var (id,item) in departed.ToArray())
-            if (now-item.At>=Lifetime) departed.Remove(id);
+            if (now-item.At>=Retention(id)) departed.Remove(id);
         foreach (var (id,fix) in fixes.ToArray())
-            if (now-fix.At>=Lifetime) { fixes.Remove(id); scenes.Remove(id); }
+            if (now-fix.At>=Retention(id)) { fixes.Remove(id); scenes.Remove(id); }
         foreach (var (id,scene) in scenes.ToArray())
         {
             double range=fixes[id].Pilot.GroundDeltas ? GroundServices.RangeNm : GroundServices.LegacyRangeNm;
-            if (now-scene.At>=Lifetime || own!=null && (own.DistanceNm(scene.Origin)>range ||
+            if (now-scene.At>=Retention(id) || own!=null && (own.DistanceNm(scene.Origin)>range ||
                 own.DistanceNm(fixes[id].Point)>range)) scenes.Remove(id);
         }
     }

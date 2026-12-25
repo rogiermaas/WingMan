@@ -13,6 +13,14 @@ internal static class NetworkTests
         var sample = new RelayTelemetry(1, now.ToUnixTimeMilliseconds(), 0, 52, 5, 10000, 250, 90, 95, 0, "Boeing 787", false, false, 1,
             "Boeing", "B78X", "PH-TEST", "Test livery");
         check(tracks.Accept(id, "Lead", sample, now, now), "Relay accepts fresh GPS telemetry with aircraft details");
+        double[] actual=[577,100,100,100,0,0,0,0,0,0,-12.1,10.2,-2.74,double.NaN];
+        var exterior=AircraftExterior.Encode(i=>actual[i]);
+        check(AircraftExterior.Valid(exterior) && exterior.SequenceEqual(new[]{65,100,100,100,0,0,0,0,0,0,-121,102,-27,9999}),
+            "Share only external lights, measured gear, flaps, slats, spoilers and signed control angles");
+        var wireMotion=JsonSerializer.SerializeToElement(RelayClient.Motion(sample with {Exterior=exterior}),RelayClient.Json);
+        check(wireMotion.GetProperty("exterior").Deserialize<int[]>()!.SequenceEqual(exterior) &&
+            !AircraftExterior.Valid([1,2]) && !AircraftExterior.Valid([512,..exterior.Skip(1)]),
+            "Compact flight telemetry preserves valid visual data and rejects invalid light bits");
         var full = JsonSerializer.SerializeToUtf8Bytes(new { type = "telemetry", telemetry = sample }, RelayClient.Json);
         var compactBytes = JsonSerializer.SerializeToUtf8Bytes(new { type = "telemetry", sameAircraft = true, telemetry = RelayClient.Motion(sample) }, RelayClient.Json);
         check(compactBytes.Length < full.Length && RelayClient.SameAircraft(sample, sample with { GroundSpeedKnots = 222 }) &&

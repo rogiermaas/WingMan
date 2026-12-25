@@ -8,6 +8,22 @@ import (
 	"time"
 )
 
+// Optional visual data must not block a valid flight position.
+func validExterior(values []int) bool {
+	if len(values) != 14 {
+		return false
+	}
+	for i, v := range values {
+		if v == 9999 {
+			continue
+		}
+		if i == 0 && v & ^0x1df != 0 || i >= 1 && i < 10 && (v < 0 || v > 100) || i >= 10 && (v < -900 || v > 900) {
+			return false
+		}
+	}
+	return true
+}
+
 // No arbitrary object data, scripts, paths or model files. X and Y are decimetres
 // east and north of the matching aircraft sample. H is true heading in degrees.
 type groundObject struct {

@@ -40,10 +40,13 @@ internal sealed record NearbyAircraft(string Key, string Name, string Model, str
                 }
             }
             else if (member.Share && display?.Last(member.Id) is {} prior && prior.Pilot.PilotId==member.PilotId &&
-                now-prior.At<PilotDisplayCache.Lifetime && (member.Id==selectedRelay || InRange(prior.Point)))
+                now-prior.At<display.Retention(member.Id) && (member.Id==selectedRelay || InRange(prior.Point)))
             {
-                rows.Add(new(key,member.Name,prior.Data.Model,Distance(prior.Point),"Last known",true,false,member.Id,null,
-                    "Last known position. Waiting for new data.") {Cached=true,LastPosition=prior.Point});
+                var estimate=prior.Estimate(now);
+                var point=estimate??prior.Point;
+                string state=estimate!=null ? "Estimated" : display.Retention(member.Id)>PilotDisplayCache.Lifetime ? "Parked · held" : "Last known";
+                rows.Add(new(key,member.Name,prior.Data.Model,Distance(point),state,true,false,member.Id,null,
+                    "Last known position. Waiting for new data.") {Cached=true,LastPosition=point});
                 continue;
             }
             if (!present)

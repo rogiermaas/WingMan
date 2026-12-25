@@ -6,6 +6,7 @@ internal sealed class TargetEstimator(string targetName)
     public string Name => targetName;
     private readonly List<CoherentAircraft> history = [];
     private readonly List<CoherentAircraft> recovery = [];
+    private bool relayInterrupted;
     public int SampleLimit { get; set; } = 10;
     public RouteTrail Trail { get; } = new();
     public Position? ReferencePosition { get; set; }
@@ -72,6 +73,14 @@ internal sealed class TargetEstimator(string targetName)
         {
             var dt = (sample.SourceTime - previous.SourceTime).TotalSeconds;
             if (dt <= 0) return Reject("non-increasing timestamp");
+            if (relayInterrupted)
+            {
+                if (dt<=5 && !sample.IsOnGround && sample.ReportedGroundSpeedKnots is >40 and <=1500 &&
+                    sample.Model==previous.Model)
+                    return RejectMotion("confirming route after a short gap",sample);
+                ResetMotion();
+                return Observe(sample);
+            }
             if (dt > 2)
             {
                 ResetSpeeds();
@@ -234,7 +243,7 @@ internal sealed class TargetEstimator(string targetName)
                 if (continuous) Trail.Add(sample,verifiedRejoin:true);
                 else if (!TrustedGroundStatus || recovery.All(r => !r.IsOnGround))
                     foreach (var fix in recovery) Trail.Add(fix);
-                history.AddRange(recovery); recovery.Clear();
+                history.AddRange(recovery); recovery.Clear(); relayInterrupted=false;
                 Latest = sample; AcceptedSamples++; Estimate(); UpdateGroundOrbitTarget(sample); LastIssue = null; LastIssueAt = null;
                 return null;
             }
@@ -306,6 +315,7 @@ internal sealed class TargetEstimator(string targetName)
     }
     public void Reset()
     {
+        relayInterrupted=false;
         ClearHistory(); TargetId = null; MatchById = false; Latest = null; GroundSpeedKnots = null; GroundTrackDegrees = null;
         VerticalSpeedFpm = null; SmoothedPosition = null; GroundOrbitTarget = null; recovery.Clear(); LastIssue = null; LastIssueAt = null;
         AcceptedSamples = 0; RejectedSamples = 0;
@@ -314,6 +324,16 @@ internal sealed class TargetEstimator(string targetName)
     {
         var id = TargetId; var byId = MatchById;
         Reset(); TargetId = id; MatchById = byId;
+    }
+    // Keep an airborne leg only for the existing verified-rejoin test.
+    // LastIssue blocks guidance until four consistent new positions arrive.
+    internal void InterruptRelay()
+    {
+        if (!FastTelemetry || !TrustedGroundStatus || GroundTrackDegrees==null ||
+            Latest is not { IsOnGround:false, ReportedGroundSpeedKnots:>40 and <=1500 } last)
+        { ResetMotion(); return; }
+        relayInterrupted=true; recovery.Clear(); ResetSpeeds();
+        LastIssue="confirming route after a short gap"; LastIssueAt=last.SourceTime;
     }
     // A detached guidance model: never refresh the real feed's timestamps or list status.
     public TargetEstimator Snapshot() => new(Name)

@@ -34,6 +34,10 @@ internal sealed class SimConnectManager(Diagnostics log) : IDisposable, IFollowe
     public bool ScanPositions { get; set; } = true;
     public bool ShareTelemetry { get; set; }
     private DateTimeOffset nextShareRequest;
+    private DateTimeOffset exteriorAt,nextExterior;
+    private bool exteriorEnabled;
+    private int[]? exterior;
+    internal int[]? Exterior(DateTimeOffset now) => now-exteriorAt<TimeSpan.FromSeconds(1) ? exterior : null;
     private static readonly string[] IdentityFields = ["ATC ID", "ATC TYPE", "ATC MODEL", "CATEGORY"];
     private DateTimeOffset nextSmartScan, nextAddedProbe;
     private DateTimeOffset connectingAt;
@@ -252,6 +256,12 @@ internal sealed class SimConnectManager(Diagnostics log) : IDisposable, IFollowe
             Add(7, "FLAPS EFFECTIVE HANDLE INDEX", "number");
             Add(7, "AIRSPEED BARBER POLE", "knots");
             Add(7, "BARBER POLE MACH", "mach");
+            // Separate from the mandatory flight definition. An unsupported
+            // visual field must never interrupt the pilot's telemetry.
+            exteriorEnabled=true;
+            foreach(var (name,unit) in AircraftExterior.Fields)
+                if (SimConnect_AddToDataDefinition(handle,3501,name,unit,4,0,uint.MaxValue)<0)
+                { exteriorEnabled=false; break; }
             Check(SimConnect_RequestDataOnSimObject(handle, 7, 7, 0, 4, 0, 0, 0, 0), "Flight telemetry");
             Check(SimConnect_RequestDataOnSimObject(handle, 8, 2, 0, 4, 0, 0, 0, 0), "Own aircraft title");
             Pmdg.Initialize();
@@ -333,6 +343,11 @@ internal sealed class SimConnectManager(Diagnostics log) : IDisposable, IFollowe
             // Single scheduler at 1/10 Hz. Do not mix a SECOND subscription and
             // ONCE requests on the same IDs, which also duplicates samples.
             Check(SimConnect_RequestDataOnSimObject(handle, 1, 1, 0, 1, 0, 0, 0, 0), "Shared own telemetry");
+            if (ShareTelemetry && exteriorEnabled && now>=nextExterior)
+            {
+                nextExterior=now.AddMilliseconds(200);
+                if (SimConnect_RequestDataOnSimObject(handle,3501,3501,0,1,0,0,0,0)<0) exteriorEnabled=false;
+            }
             Check(SimConnect_RequestDataOnSimObject(handle, 9, 9, 0, 1, 0, 0, 0, 0), "Formation AP readback");
             airbus.Request(handle, Check);
         }
@@ -580,7 +595,13 @@ internal sealed class SimConnectManager(Diagnostics log) : IDisposable, IFollowe
                     // An object identity is still useful even when FakeSim omits its SimVar payload.
                     if (!known && size < (definition == 2 ? 296 : 48)) Traffic.Seen(objectId, "", envelopeKind);
                 }
-                if (definition is 3100 or 3200 && request == definition)
+                if (definition==3501 && request==definition && objectId==OwnObjectId &&
+                    size>=40+8*AircraftExterior.Fields.Length && U32(p,36)==AircraftExterior.Fields.Length)
+                {
+                    exterior=AircraftExterior.Encode(i=>F64(p,40+8*i));
+                    exteriorAt=DateTimeOffset.UtcNow;
+                }
+                else if (definition is 3100 or 3200 && request == definition)
                     airbus.Receive(definition, size, i => F64(p, i), DateTimeOffset.UtcNow, Recorder);
                 else if (definition == 3402 && request == 3402 && size >= 64 && MonitorHeading && !boeingUnavailable)
                     boeingHeading.Observe(F64(p, 40), F64(p, 48), F64(p, 56), DateTimeOffset.UtcNow);
@@ -633,6 +654,7 @@ internal sealed class SimConnectManager(Diagnostics log) : IDisposable, IFollowe
                 else if (definition is >= 30 and <= 33 && request == definition + 30 && size >= 296) OwnDetails[definition - 30] = Text(p, 40, 256);
                 else if (definition == 1 && request == 1 && size >= 104)
                 {
+                    if (OwnObjectId!=objectId) exterior=null;
                     OwnObjectId = objectId;
                     Traffic.Remove(objectId);
                     var position = new Position(F64(p, 40), F64(p, 48), F64(p, 56));
@@ -750,6 +772,7 @@ internal sealed class SimConnectManager(Diagnostics log) : IDisposable, IFollowe
         }
         camera = null;
         nextShareRequest = default;
+        exterior=null; exteriorAt=nextExterior=default;
         Connected = false; Own = null; OwnObjectId = null; Traffic.Clear(); scans.Clear(); sentPackets.Clear();
         SmartCamera.Clear(); smartRequests.Clear(); smartDefinitions.Clear(); addedObjects.Clear(); queuedObjects.Clear();
         identityProbed.Clear(); identityRequests.Clear(); positionRequests.Clear(); positionPolled.Clear(); nextPositionScan = default;

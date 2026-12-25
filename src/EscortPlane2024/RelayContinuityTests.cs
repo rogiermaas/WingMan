@@ -58,6 +58,26 @@ internal static class RelayContinuityTests
         memory.Roster(online.Values,offline,now);
         memory.Prune(now.AddSeconds(20),own);
         check(memory.SceneCount==0 && memory.Last(id)==null && Rows(20,false).Length==0,"Disconnected pilot expires completely");
+        Start();
+        var parked=scene with {At=now.AddMilliseconds(10),Frame=frame with {Services=GroundFlags.Gate|GroundFlags.Parked}};
+        memory.Store(parked);
+        memory.Roster(online.Values,offline,now.AddSeconds(1));
+        memory.Prune(now.AddSeconds(119),own);
+        check(memory.Scene(id)==parked && Rows(119,false).Single() is {Cached:true,CanFollow:false,Status:"Parked · held"},
+            "Preserve a stationary gate, aircraft and vehicles without turning them into live traffic");
+        memory.Prune(now.AddSeconds(120),own);
+        check(memory.SceneCount==0 && Rows(120,false).Length==0,"Expire a silent parked pilot after two minutes");
+        Start(); memory.Store(parked);
+        memory.Remember(pilot,t with {GroundSpeedKnots=5},now.AddSeconds(1));
+        memory.Prune(now.AddSeconds(22),own);
+        check(memory.SceneCount==0 && memory.Last(id)==null,"Taxiing no longer receives the parked grace period");
+        tracks.Clear();
+        memory.Remember(pilot,t with {OnGround=false,GroundTrackDegrees=90,GroundSpeedKnots=360,AltitudeFeet=9000},now);
+        var estimated=Rows(4).Single();
+        check(estimated is {Cached:true,CanFollow:false,Position:null,Status:"Estimated"} &&
+            estimated.LastPosition is {} predicted && Math.Abs(origin.DistanceNm(predicted)-.4)<.001 &&
+            Rows(6).Single().Status=="Last known" && tracks.Get(id)==null,
+            "Predict only the displayed range for at most five seconds, never pilot input");
         foreach (var other in new[]{pilot with {Share=false},pilot with {PilotId="different"}})
         {
             Start();

@@ -50,6 +50,7 @@ type telemetry struct {
 	Livery             string   `json:"livery,omitempty"`
 	AboveGroundFeet    *float64 `json:"aboveGroundFeet,omitempty"`
 	ThrottlePercent    *float64 `json:"throttlePercent,omitempty"`
+	Exterior           []int    `json:"exterior,omitempty"`
 }
 
 func (t telemetry) valid() bool {
@@ -369,6 +370,9 @@ func (h *hub) publishMotion(p *peer, m message) error {
 func (h *hub) positionSample(p *peer, t *telemetry, observer bool) error {
 	if t == nil || !t.valid() {
 		return errors.New("Invalid telemetry")
+	}
+	if observer || !validExterior(t.Exterior) {
+		t.Exterior = nil
 	}
 	now := time.Now()
 	if t.Sequence <= p.sequence || t.SampleTimeMs <= p.sample {

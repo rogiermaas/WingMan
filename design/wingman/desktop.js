@@ -59,7 +59,7 @@ const GroundView=(()=>{
     if(!s.ground)return;
     const {place,activities,stand}=describe(s.ground);
     const labels=el.querySelectorAll('small');
-    labels[1].textContent=tr(s.ground.held?'Last known':place);
+    labels[1].textContent=tr(s.ground.held?(s.cached?s.status:'Last known'):place);
     if(activities.length)labels[0].textContent=tr(activities[0])+(activities.length>1?' +'+(activities.length-1):'');
     el.title=[s.name,s.model,s.ground.held?tr('Last known'):'',tr(place),stand,...activities.map(tr)].filter(Boolean).join(' · ');
   }
@@ -114,6 +114,32 @@ const GroundView=(()=>{
       '<small>North up. Aircraft and jetways are schematic. Missing models appear here only.</small>';
   }
   const selected=()=>live?.rows.find(r=>r.key===live.selectedKey&&r.ground);
+  const aircraft=()=>live?.rows.find(r=>r.key===live.selectedKey);
+  function exterior(s){
+    const v=s?.exterior;
+    if(!Array.isArray(v)||v.length!==14||s.cached)return '<p>'+safe(tr('Waiting for data'))+'</p>';
+    const lamps=['NAV','BEACON','LANDING','TAXI','STROBE','RECOG','WING','LOGO'];
+    const lights=lamps.map((name,i)=>{
+      const on=(v[0]&(1<<(i<5?i:i+1)))!==0,known=v[0]!==9999;
+      return '<span class="'+(known&&on?'lit':'')+'">'+name+'<b>'+safe(known?tr(on?'On':'Off'):'—')+'</b></span>';
+    }).join('');
+    const reading=i=>v[i]===9999?'—':i<10?v[i]+'%':(v[i]/10).toFixed(1)+'°';
+    const row=(name,...indices)=>pair(safe(tr(name)),indices.map(reading).join(' / '));
+    return '<strong>'+safe(s.name)+'</strong><div class="exteriorLights">'+lights+'</div>'+
+      row('Gear · nose / left / right',1,2,3)+row('Flaps · L / R',4,5)+row('Slats · L / R',6,7)+
+      row('Spoilers · L / R',8,9)+row('Ailerons · L / R',10,11)+row('Elevator',12)+row('Rudder',13)+
+      '<small>'+safe(tr('Reported by MSFS. Some add-ons use custom systems.'))+'</small>';
+  }
+  const detail=$('target-detail');
+  function showExterior(){
+    const s=aircraft();
+    if(!s?.exterior||s.cached)return;
+    show('Aircraft status','<div id="airframe" data-verbatim>'+exterior(s)+'</div>');
+  }
+  detail.onclick=showExterior;
+  detail.onkeydown=e=>{
+    if((e.key==='Enter'||e.key===' ')&&detail.tabIndex===0){e.preventDefault();showExterior()}
+  };
   function open(){
     const s=selected();if(!s)return false;
     show('Ground services','<div id="ramp"></div><label class="rampToggle"><input type="checkbox" id="ramp3d">Show vehicles in MSFS</label><small id="rampHelp"></small>');
@@ -132,10 +158,21 @@ const GroundView=(()=>{
   }
   function render(){
     diagnostics();
+    const pilot=aircraft(),enabled=!!pilot?.exterior&&!pilot.cached;
+    if(enabled){
+      detail.setAttribute('role','button');detail.tabIndex=0;
+      detail.title=tr('Aircraft status');
+    }else if(detail.hasAttribute('role')){
+      detail.removeAttribute('role');detail.removeAttribute('tabindex');detail.removeAttribute('title');
+    }
+    if($('dialog').open&&$('airframe')){
+      const body=exterior(pilot);
+      if($('airframe').innerHTML!==body)$('airframe').innerHTML=body;
+    }
     if(live?.target?.cached){
-      text('target-detail',tr(live.target.lastDistance?'Last known':'Waiting for data'));
+      text('target-detail',tr(live.target.cacheStatus||(live.target.lastDistance?'Last known':'Waiting for data')));
       text('distance',live.target.lastDistance||'—');text('miniRange',live.target.lastDistance||'—');
-      text('miniEta',tr('Last known'));
+      text('miniEta',tr(live.target.cacheStatus||'Last known'));
     }
     if($('dialog').open&&$('ramp')&&!selected())$('ramp').innerHTML=diagram(null);
     const s=selected();refresh(s);
@@ -149,7 +186,7 @@ const GroundView=(()=>{
     $('vector').style.display='none';
     text('trendRate',tr(place)+(stand?' · '+stand:''));text('trendProjection','›');
     for(const id of ['times','trend','etaDetail'])$(id).title='Ground services';
-    text('miniEta',tr(g.held?'Last known':activities[0]||place));
+    text('miniEta',tr(g.held?(s.cached?s.status:'Last known'):activities[0]||place));
   }
   return {row,render,open,describe,diagram,showChecks,diagnostics};
 })();

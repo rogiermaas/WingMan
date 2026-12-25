@@ -368,6 +368,20 @@ func TestDoorBounds(t *testing.T) {
 	}
 }
 
+func TestExteriorBounds(t *testing.T) {
+	v := []int{65, 100, 100, 100, 0, 0, 0, 0, 0, 0, -121, 102, -27, 9999}
+	if !validExterior(v) || validExterior(v[:13]) {
+		t.Fatal("exterior length")
+	}
+	for i, bad := range map[int]int{0: 512, 1: 101, 9: -1, 10: 901, 13: -901} {
+		b := append([]int(nil), v...)
+		b[i] = bad
+		if validExterior(b) {
+			t.Fatal("invalid aircraft display sample", i)
+		}
+	}
+}
+
 func TestAnimatedApronSamples(t *testing.T) {
 	a := groundActor{groundObject: groundObject{I: 26456, M: "FSDT_Passenger_CASUAL_F_0002", X: -68, Y: 16, H: 330}, Z: 46, A: 340}
 	g := groundFrame{Items: []groundObject{{I: 1, M: "FSDT_Tug"}}, Sequence: 7, Actors: []groundActor{a}}

@@ -147,7 +147,8 @@ internal sealed partial class MainForm
     {
         if (sim.Focus.TargetId != RelayTracks.Contact(relayLead).TrackingId) return;
         if (!sim.Follower.WaitingForTelemetry) sim.Follower.TelemetryLost(reason);
-        sim.Focus.ResetMotion();
+        if (sim.Follower.WaitingForTelemetry && reason!="Lead stopped sharing") sim.Focus.InterruptRelay();
+        else sim.Focus.ResetMotion();
         if (!sim.Follower.ResumeWhenTelemetryReturns && resumeAfterUpdate == null) followSelectedAt = null;
         if (subscriptionLost) { confirmedLead = ""; nextLeadReacquire = default; }
         nextNearbyUi = default;
@@ -291,7 +292,8 @@ internal sealed partial class MainForm
                         FormationGeometry.Normalize(ownData.TrueTrack), FormationGeometry.Normalize(flight.TrueHeading), ownData.VerticalSpeedFpm,
                         LimitUtf8(AircraftIdentification.SharedTitle(sim.OwnTitle, sim.Pmdg737Identified), 160), false, flight.OnGround != 0, flight.SimRate,
                         LimitUtf8(sim.OwnDetails[0] ?? "", 160), LimitUtf8(sim.OwnDetails[1] ?? "", 160), LimitUtf8(sim.OwnDetails[2] ?? "", 160), LimitUtf8(sim.OwnDetails[3] ?? "", 160))
-                        { AboveGroundFeet = double.IsFinite(flight.AboveGround) ? flight.AboveGround : null, ThrottlePercent = flight.ThrottlePercent };
+                        { AboveGroundFeet = double.IsFinite(flight.AboveGround) ? flight.AboveGround : null, ThrottlePercent = flight.ThrottlePercent,
+                            Exterior=sharing && !accelerated ? sim.Exterior(now) : null };
                     if (telemetry.Valid && relay.Publish(telemetry,sharing && !accelerated))
                     {
                         lastPublished = ownData.ReceivedAt;
@@ -304,7 +306,7 @@ internal sealed partial class MainForm
         if ((sim.Follower.Active || sim.Follower.WaitingForTelemetry || followSelectedAt != null) && relay.Connected && confirmedLead != relayLead && relayLead.Length > 0
             && members.TryGetValue(relayLead, out var returningLead) && returningLead.Online && returningLead.Share && now >= nextLeadReacquire)
         {
-            nextLeadReacquire = now.AddSeconds(1);
+            nextLeadReacquire = now.AddMilliseconds(500);
             relay.Send(new { type = "configure", share = followable.Checked, lead = relayLead });
         }
         if (!sim.Follower.Active && !sim.Follower.WaitingForTelemetry && confirmedLead.Length > 0 && followSelectedAt == null)

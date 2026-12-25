@@ -33,7 +33,7 @@ internal sealed class GroundSimulator : IGroundRenderer, IDisposable
     private uint? ownId;
     private uint scan;
     private bool scanComplete,detailedScan;
-    private DateTimeOffset retryDetails;
+    private DateTimeOffset retryDetails,lastExchange;
     internal int Drawn => replicas.Count;
     internal int DrawnFor(string id) => replicas.DrawnFor(id);
     internal int Unavailable => replicas.Unavailable;
@@ -291,6 +291,14 @@ internal sealed class GroundSimulator : IGroundRenderer, IDisposable
         }
         else replicas.Animate(now);
         if (source==null) return null;
+        // No scan was requested while disconnected. On rejoin wait for a new
+        // scan instead of publishing an empty stand before MSFS can reply.
+        if (now-lastExchange>=TimeSpan.FromSeconds(1.5))
+        {
+            local.Clear(); scan=0; scanComplete=false; nextScan=default;
+            lastComplete=now;
+        }
+        lastExchange=now;
         var state=gsx.Current;
         var origin=new Position(source.Latitude,source.Longitude,source.AltitudeFeet);
         apron.Update(handle,ref request,origin,state.Airport,now);
@@ -326,13 +334,15 @@ internal sealed class GroundSimulator : IGroundRenderer, IDisposable
         var objects=complete ? GroundServices.Capture(origin,nearby,replicas.Owns,includeJet16) : [];
         // An older sim may reject a variable in the extended definition
         // asynchronously. Retry with the baseline scan before retiring vehicles.
-        if (detailedScan && !complete && now>=nextScan) retryDetails=now.AddSeconds(15);
+        if (detailedScan && scan!=0 && !complete && now>=nextScan) retryDetails=now.AddSeconds(15);
         bool detailed=close && actorSupport && now>=retryDetails;
         var actors=complete && detailedScan && detailed ? GroundActor.Capture(origin,nearby,replicas.Owns) : [];
         // A single missed scan is not an authoritative empty stand. MSFS also
         // returns no packet for a genuinely empty area, so bound this wait.
         bool skip=replicas.Waiting || !complete && now-lastComplete<TimeSpan.FromSeconds(2);
-        local.Clear(); scanComplete=false;
+        // A completed scan is consumed once. The idle tick that schedules its
+        // successor is not another failed scan of the same request.
+        local.Clear(); scanComplete=false; scan=0;
         if (now>=nextScan)
         {
             nextScan=now.AddMilliseconds(distant?750:275);
