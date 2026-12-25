@@ -284,6 +284,9 @@ func TestGroundNegotiationAndRecovery(t *testing.T) {
 		}
 		t.Cleanup(func() { c.Close() })
 		version := "1.1.19"
+		if id != 4 && id != 6 {
+			version = "1.1.21"
+		}
 		if id == 4 {
 			version = "1.1.18"
 		}
@@ -307,17 +310,23 @@ func TestGroundNegotiationAndRecovery(t *testing.T) {
 	}
 	a, b := dial(1, 0), dial(2, 3.8)
 	near, old, taxi := dial(3, .1), dial(4, .05), dial(5, .1)
+	legacy := dial(6, .1)
 	f := groundFrame{Sequence: 1, Stand: "Gate B12", Airport: "OMDB", Items: []groundObject{{I: 5, M: "FSDT_BaggageWagon_Closed", X: 100}},
 		Actors: []groundActor{{groundObject: groundObject{I: 91, M: "FSDT_Passenger_CASUAL_F_0002", H: 90}, Z: 46, A: 340}},
+		Doors:  []int{0, 0, -190, 91, 1277, 100, 9, 0, -190, 91, 388, -1},
 		Jets:   []groundJet{{Door: 1, Stage: 7, Parking: 592}}, Services: 32}
 	a.WriteJSON(message{Type: "ground", Ground: &f})
 	for _, c := range []*websocket.Conn{b, old, taxi} {
 		base := readType(t, c, "ground")["ground"].(map[string]any)
-		if base["airport"] != "OMDB" || base["actors"] != nil || len(base["items"].([]any)) != 1 {
+		if base["airport"] != "OMDB" || base["actors"] != nil || base["doors"] != nil || len(base["items"].([]any)) != 1 {
 			t.Fatal("wrong level of detail")
 		}
 	}
 	full := readType(t, near, "ground")["ground"].(map[string]any)
+	previous := readType(t, legacy, "ground")["ground"].(map[string]any)
+	if previous["doors"] != nil || previous["actors"] == nil || full["doors"].([]any)[5] != float64(100) {
+		t.Fatal("wrong ground detail negotiation")
+	}
 	if full["actors"].([]any)[0].(map[string]any)["a"] != float64(340) {
 		t.Fatal("passenger animation missing")
 	}
@@ -346,6 +355,16 @@ func TestGroundNegotiationAndRecovery(t *testing.T) {
 	a.WriteJSON(message{Type: "ground", Ground: &f})
 	if readType(t, b, "ground")["ground"].(map[string]any)["sequence"] != float64(3) {
 		t.Fatal("fresh frame missing on rejoin")
+	}
+}
+
+func TestDoorBounds(t *testing.T) {
+	for _, doors := range [][]int{{0}, {0, 0, 0, 0, 0, 0}, {1, 0, 1, 1, 1, 101}, {1, 1, 1, 1, 1, -2},
+		{0, 3, 1, 1, 1, 0}, {1, 0, 1, 2, -8001, 0}, {1, 1, 2, 3, 4, 0, 1, 1, 2, 3, 4, 0}, make([]int, 150)} {
+		g := groundFrame{Items: []groundObject{}, Sequence: 10, Doors: doors}
+		if g.valid() {
+			t.Fatal("invalid door array", doors)
+		}
 	}
 }
 

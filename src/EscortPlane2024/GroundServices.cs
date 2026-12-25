@@ -65,12 +65,14 @@ internal sealed record GroundFrame(long Sequence, GroundItem[] Items, GroundFlag
     public string? Airport {get;init;}
     [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)]
     public GroundActor[]? Actors {get;init;}
+    [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)]
+    public int[]? Doors {get;init;}
     [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingDefault)]
     public long Basis {get;init;}
     [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)]
     public int[]? Moves {get;init;}
     internal bool Valid => Basis==0 && Moves==null && Sequence > 0 && (int)Services is >= 0 and <= 262143 && Items is { Length: <= 44 }
-        && Items.All(o => o is { Valid:true }) && Items.Select(o=>o.I).Distinct().Count()==Items.Length
+        && ApronDoors.Valid(Doors) && Items.All(o => o is { Valid:true }) && Items.Select(o=>o.I).Distinct().Count()==Items.Length
         && (Actors==null || Actors.Length<=GroundActor.Limit && Actors.All(a=>a is {Valid:true}) &&
             Actors.Select(a=>a.I).Concat(Items.Select(o=>o.I)).Distinct().Count()==Actors.Length+Items.Length)
         && Jets is {Length: <=4} && Jets.All(j=>j is {Valid:true}) && GroundServices.SafeStand(Stand)
@@ -141,7 +143,7 @@ internal static class GroundServices
             items.Add(new(o.Id,o.Title,(int)Math.Round(east*18520),(int)Math.Round(north*18520),
                 (int)Math.Round(FormationGeometry.Normalize(o.Heading))%360));
         }
-        return items.OrderBy(i=>i.X*i.X+i.Y*i.Y).Take(44).OrderBy(i=>i.I).ToArray();
+        return items.OrderBy(i=>i.Kind=="Towbar").ThenBy(i=>i.X*i.X+i.Y*i.Y).Take(44).OrderBy(i=>i.I).ToArray();
     }
 
     internal static IEnumerable<GroundTarget> Targets(GroundScene scene, bool held=false)

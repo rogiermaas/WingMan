@@ -32,6 +32,7 @@ type groundJet struct {
 	Parking int `json:"parking"`
 }
 type groundFrame struct {
+	Doors    []int          `json:"doors,omitempty"`
 	Actors   []groundActor  `json:"actors,omitempty"`
 	Airport  string         `json:"airport,omitempty"`
 	Basis    int64          `json:"basis,omitempty"`
@@ -76,8 +77,19 @@ func (g *groundFrame) valid() bool {
 			return false
 		}
 	}
-	if len(g.Actors) > 12 {
+	if len(g.Actors) > 12 || len(g.Doors) > 24*6 || len(g.Doors)%6 != 0 {
 		return false
+	}
+	last := -1
+	for i := 0; i < len(g.Doors); i += 6 {
+		d := g.Doors[i : i+6]
+		if d[0] <= last || d[0] > 255 || d[1] < 0 || d[1] > 2 ||
+			d[2] < -1500 || d[2] > 1500 || d[3] < -1500 || d[3] > 1500 ||
+			d[4] < -8000 || d[4] > 8000 || d[5] < -1 || d[5] > 100 ||
+			(d[2] == 0 && d[3] == 0 && d[4] == 0) {
+			return false
+		}
+		last = d[0]
 	}
 	seen := make(map[uint32]bool, len(g.Items)+len(g.Actors))
 	for _, a := range g.Actors {
@@ -161,7 +173,7 @@ func (h *hub) ground(p *peer, g *groundFrame, now time.Time) {
 	p.nextGround = now.Add(200 * time.Millisecond)
 	p.groundSequence = g.Sequence
 	src := p.position
-	var full, basic *apronPacket
+	var full, animated, basic *apronPacket
 	for id, m := range r.members {
 		if id == p.id || !onApron(m, now) || (g.Basis != 0 && !m.GroundDeltas) || len(m.peer.send)*4 >= 3*cap(m.peer.send) || len(m.peer.apron) >= cap(m.peer.apron) {
 			continue
@@ -176,15 +188,24 @@ func (h *hub) ground(p *peer, g *groundFrame, now time.Time) {
 			continue
 		}
 		var out *apronPacket
-		if len(g.Actors) > 0 && p.acceptActors && m.peer.acceptActors && distance <= actorLimit && src.GroundSpeedKnots < 1.5 && dest.GroundSpeedKnots < 1.5 {
+		close := distance <= actorLimit && src.GroundSpeedKnots < 1.5 && dest.GroundSpeedKnots < 1.5
+		if close && len(g.Doors) > 0 && p.acceptDoors && m.peer.acceptDoors {
 			if full == nil {
 				full = newApronPacket(p, g)
 			}
 			out = full
+		} else if close && len(g.Actors) > 0 && p.acceptActors && m.peer.acceptActors {
+			if animated == nil {
+				base := *g
+				base.Doors = nil
+				animated = newApronPacket(p, &base)
+			}
+			out = animated
 		} else {
 			if basic == nil {
 				base := *g
 				base.Actors = nil
+				base.Doors = nil
 				basic = newApronPacket(p, &base)
 			}
 			out = basic

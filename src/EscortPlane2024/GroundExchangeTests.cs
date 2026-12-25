@@ -164,6 +164,26 @@ internal static class GroundExchangeTests
         check(JsonSerializer.SerializeToUtf8Bytes(new {type="ground",ground=busy},wire).Length<8192,
             "A 44-vehicle ramp with a full passenger sample stays within the relay budget");
         var demand=new JetwayDemand();
+        double[] readings=[0,100,-5.53,1.4,38.25,2,0,5.33,1.4,38.18,1,25,3,2,-31,
+            4,100,1,2,3,99,0,1,2,3,0,0,0,0,0,0,0,double.NaN,1,1];
+        var attached=new LocalJetway(origin,9,7,99,90079235,own){Side=-1.906,Up=.914,Forward=3.883};
+        var doors=ApronDoors.Read(readings,[attached],own)!;
+        check(doors.SequenceEqual(new[]{0,0,-169,43,1166,100,1,2,162,43,1164,0,2,1,91,61,-945,25,9,0,-191,91,388,-1}),
+            "Read own door positions in centimetres, with unknown opening for a jetway-only point");
+        check(ApronDoors.Read([], [attached with {Stage=0},attached with {Aircraft=0},attached with {Aircraft=1}],own)==null &&
+            ApronDoors.Read(readings,[attached with {Door=0}],own)![5]==100,
+            "Ignore stale or foreign jetways and never replace measured door opening");
+        var withDoors=busy with {Sequence=66,Doors=doors};
+        var decoded=JsonSerializer.Deserialize<GroundFrame>(JsonSerializer.Serialize(withDoors.Compress(busy),wire),wire)!.Expand(busy);
+        check(decoded is {Valid:true} && decoded.Doors!.SequenceEqual(doors) && decoded.Items.Length==44 &&
+            decoded.Actors?.Length==12 && (busy with {Sequence=67}).Compress(withDoors).Expand(withDoors)!.Doors==null,
+            "Door changes survive deltas with actors and vehicles and expire without a fresh reading");
+        check(!ApronDoors.Valid([0,0,1,2,3,101]) && !ApronDoors.Valid([0,0,0,0,0,0]) &&
+            !ApronDoors.Valid([..doors,..doors]) && !ApronDoors.Valid([1,1,2]) && !ApronDoors.Valid(new int[150]),
+            "Reject invalid, duplicate, truncated and oversized door tuples");
+        var dense=Enumerable.Range(1,44).Select(i=>new GroundReading((uint)i,"FSDT_BaggageWagon_towbar",origin,0,0));
+        check(GroundServices.Capture(origin,[..dense,new(50,"FSDT_BaggageWagon_Closed",FormationGeometry.Offset(origin,.01,0),0,0)],_=>false)
+            .Any(o=>o.I==50),"Keep a baggage cart ahead of removable towbar detail on a full apron");
         var fenix=t with {Model="FenixA321 CFM SL SC",GroundSpeedKnots=0};
         void Phase(int phase,int second,RelayTelemetry? peer=null)
         {
@@ -196,6 +216,7 @@ internal static class GroundExchangeTests
             File.WriteAllText(Path.Combine(dir.FullName,"sim.cfg"),"title=FSDT_TPX_100_E\ntitle=FSDT_TPX_100_E_DXB\n");
             var catalog=GroundCatalog.Load(temp.FullName,CancellationToken.None);
             check(catalog.Alternate("FSDT_TPX_100_E_AA")=="FSDT_TPX_100_E" &&
+                catalog.Alternate("FSDT_TPX_100_E_SK_WHITE")=="FSDT_TPX_100_E" &&
                 catalog.Alternate("FSDT_TPX_100_E_CARGO")==null && catalog.Alternate("FSDT_Tug_AA")==null,
                 "Only a locally known version of the same GSX vehicle can replace a missing operator variant");
         }

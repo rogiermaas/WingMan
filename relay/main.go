@@ -122,6 +122,7 @@ type peer struct {
 	send               chan any
 	apron              chan *apronPacket
 	acceptActors       bool
+	acceptDoors        bool
 	room               string
 	id                 string
 	done               chan struct{}
@@ -283,6 +284,7 @@ func (h *hub) join(p *peer, m message) error {
 	v.GroundDeltas = v.GroundSync && m.GroundDeltas
 	version, err := parseVersion(v.ClientVersion)
 	p.acceptActors = v.GroundDeltas && err == nil && compareVersions(version, [4]int{1, 1, 19}) >= 0
+	p.acceptDoors = p.acceptActors && compareVersions(version, [4]int{1, 1, 21}) >= 0
 	v.Share = m.Share
 	v.Online = true
 	v.peer = p

@@ -66,10 +66,20 @@ const GroundView=(()=>{
   function map(g){
     const d=Math.max(380,...g.objects.concat(g.jets).map(o=>Math.max(Math.abs(o.x),Math.abs(o.y))));
     const k=85/d;
+    const doors=g.doors||[],angle=g.heading*Math.PI/180;
+    const point=p=>[(p.side*Math.cos(angle)+p.forward*Math.sin(angle))*k/10,
+      (p.side*Math.sin(angle)-p.forward*Math.cos(angle))*k/10];
     const body=g.jets.map(j=>{
       const x=j.x*k,y=-j.y*k,connected=j.stage===7;
-      return '<path d="M'+x+' '+y+' L0 0" stroke="var(--cyan)" stroke-width="5" '+(connected?'':'stroke-dasharray="4 4"')+'/>'+
+      const door=doors.find(p=>p.index===j.door),end=door?point(door):[0,0];
+      return '<path d="M'+x+' '+y+' L'+end.join(' ')+'" stroke="var(--cyan)" stroke-width="5" '+(connected?'':'stroke-dasharray="4 4"')+'/>'+
         '<circle cx="'+x+'" cy="'+y+'" r="4" fill="var(--cyan)"/>';
+    }).join('');
+    const marks=doors.map(p=>{
+      const [x,y]=point(p),state=p.open<0?'?':p.open+'%';
+      const title=tr('Door index')+' '+p.index+' · '+state;
+      return '<circle cx="'+x+'" cy="'+y+'" r="'+(p.open>0?3.2:2.1)+'" stroke="var(--panel)" stroke-width=".8" fill="'+
+        (p.open>0?'#29ce86':p.open<0?'#e7ac39':'var(--sub)')+'"><title>'+safe(title)+'</title></circle>';
     }).join('');
     const dots=g.objects.map(o=>{
       const cart=o.kind==='Baggage carts';
@@ -82,7 +92,7 @@ const GroundView=(()=>{
     return '<svg class="rampMap" viewBox="-182 -99 364 198" aria-hidden="true">'+
       '<g fill="none" stroke="var(--rule)"><circle r="85"/><circle r="43" stroke-dasharray="2 3"/><path d="M-153 0H153 M0 -85V85"/></g>'+
       '<g font-size="10" fill="var(--sub)"><text x="-4" y="-87">N</text><text x="128" y="88">'+Math.round(d/10)+' m</text></g>'+body+
-      '<path transform="rotate('+g.heading+') scale('+Math.max(.38,Math.min(1.2,k*4))+')" fill="var(--ink)" stroke="var(--panel)" d="M0 -43 Q5 -40 4 -11 L36 7 V13 L4 5 L3 29 L13 35 V39 L0 36 L-13 39 V35 L-3 29 L-4 5 L-36 13 V7 L-4 -11 Q-5 -40 0 -43"/>'+dots+'</svg>';
+      '<path transform="rotate('+g.heading+') scale('+Math.max(.38,Math.min(1.2,k*4))+')" fill="var(--ink)" stroke="var(--panel)" d="M0 -43 Q5 -40 4 -11 L36 7 V13 L4 5 L3 29 L13 35 V39 L0 36 L-13 39 V35 L-3 29 L-4 5 L-36 13 V7 L-4 -11 Q-5 -40 0 -43"/>'+dots+marks+'</svg>';
   }
   function diagram(s){
     if(!s?.ground)return '<p>Ground data unavailable.</p>';
@@ -91,13 +101,16 @@ const GroundView=(()=>{
     for(const o of g.objects)counts.set(o.kind,(counts.get(o.kind)||0)+1);
     const badges=[...counts].map(([key,n])=>'<span><i style="background:'+colors[key]+'"></i>'+safe(tr(key))+' <b>'+n+'</b></span>').join('');
     const status=activities.slice();
+    const measured=(g.doors||[]).filter(p=>p.open>=0);
+    const doorBadge=measured.length?'<span><i style="background:#29ce86"></i>'+safe(tr('Open doors'))+' <b>'+
+      measured.filter(p=>p.open>0).length+'/'+measured.length+'</b></span>':'';
     if(g.flags&1)status.push('External power available');
     if(g.jets.length&&status.includes('Jetway attached'))status.splice(status.indexOf('Jetway attached'),1);
     const jets=g.jets.map(j=>'<span>'+safe(tr(j.stage===7?'Jetway attached at pilot':j.stage<=3?'Connecting':'Disconnecting'))+
       (j.door>=0?' · '+safe(tr('Door index'))+' '+j.door:'')+(j.local&&!g.held?' · '+safe(tr(j.local)):'')+'</span>').join('');
     return '<div class="pair"><b data-verbatim>'+safe(s.name)+'</b><span>'+safe(tr(g.held?'Last known':place))+(stand?' · '+safe(stand):'')+'</span></div>'+
       (status.length?'<p>'+status.map(k=>safe(tr(k))).join(' · ')+'</p>':'')+map(g)+
-      (badges||jets?'<div class="rampItems">'+badges+jets+'</div>':'')+
+      (badges||jets||doorBadge?'<div class="rampItems">'+doorBadge+badges+jets+'</div>':'')+
       '<small>North up. Aircraft and jetways are schematic. Missing models appear here only.</small>';
   }
   const selected=()=>live?.rows.find(r=>r.key===live.selectedKey&&r.ground);

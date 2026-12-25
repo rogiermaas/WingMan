@@ -592,6 +592,7 @@ Attached|Aangesloten|Angedockt|Connectée
 Connecting|Aankoppelen|Andocken|Connexion
 Disconnecting|Afkoppelen|Abdocken|Déconnexion
 Door index|Deurindex|Türindex|Indice de porte
+Open doors|Open deuren|Offene Türen|Portes ouvertes
 Ground data unavailable.|Geen actuele grondgegevens.|Keine aktuellen Bodendaten.|Données au sol indisponibles.
 Show vehicles in MSFS|Voertuigen tonen in MSFS|Fahrzeuge in MSFS zeigen|Afficher les véhicules dans MSFS
 Not detected|Niet gevonden|Nicht erkannt|Non détecté

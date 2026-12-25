@@ -20,6 +20,10 @@ internal sealed class GroundSimulator : IGroundRenderer, IDisposable
     private readonly Dictionary<uint,DateTimeOffset> verifyAfter=[];
     private readonly Dictionary<uint,double> groundFeet=[];
     private readonly bool actorSupport;
+    private readonly bool doorSupport;
+    private readonly double[] doorPoints=new double[ApronDoors.Points*5];
+    private DateTimeOffset doorAt;
+    private uint doorRequest;
     private readonly List<LocalJetway> jetways = [];
     private readonly GroundJetways.Receiver jetReceiver=new();
     private readonly ApronAirport apron=new();
@@ -139,6 +143,19 @@ internal sealed class GroundSimulator : IGroundRenderer, IDisposable
                 actorSupport=SimConnect_MapClientEventToSimEvent(handle,22,"FREEZE_ALTITUDE_SET")>=0;
             }
             catch(IOException) { actorSupport=false; }
+            try
+            {
+                for(int i=0;i<ApronDoors.Points;i++)
+                {
+                    Add(10,$"INTERACTIVE POINT TYPE:{i}","Enum");
+                    Add(10,$"INTERACTIVE POINT OPEN:{i}","percent");
+                    Add(10,$"INTERACTIVE POINT POSX:{i}","feet");
+                    Add(10,$"INTERACTIVE POINT POSY:{i}","feet");
+                    Add(10,$"INTERACTIVE POINT POSZ:{i}","feet");
+                }
+                doorSupport=true;
+            }
+            catch(IOException) { doorSupport=false; }
             Add(3,"ATC ON PARKING SPOT");
             Add(3,"EXTERNAL POWER AVAILABLE:1");
             Add(4,"L:FSDT_GSX_BOARDING_CARGO","Number");
@@ -195,15 +212,20 @@ internal sealed class GroundSimulator : IGroundRenderer, IDisposable
                 break;
             case 9 when size>=328 && U(p,12)==scan && (U(p,20)==1 || U(p,20)==5 && size>=352):
                 uint id=U(p,16);
-                if (!replicas.Owns(id) && id!=ownId && local.Count<256)
+                if (!replicas.Owns(id) && id!=ownId && local.Count<512)
                 {
                     var title=Marshal.PtrToStringAnsi(p+40,256)?.Split('\0')[0] ?? "";
                     if (GroundItem.Classify(title)!=null)
                         local[id]=new(id,title,new(D(p,296),D(p,304),0),D(p,312),D(p,320));
-                    else if (U(p,20)==5 && GroundActor.Kind(title)!=null && GroundItem.SafeTitle(title))
+                    else if (local.Count<256 && U(p,20)==5 && GroundActor.Kind(title)!=null && GroundItem.SafeTitle(title))
                         local[id]=new(id,title,new(D(p,296),D(p,304),0),D(p,312),D(p,320),D(p,328),D(p,336),D(p,344));
                 }
                 if (U(p,28)+1>=U(p,32)) scanComplete=true;
+                break;
+            case 8 when size>=40+ApronDoors.Points*40 && U(p,20)==10 &&
+                U(p,12)==doorRequest && U(p,16)==ownId && U(p,36)==doorPoints.Length:
+                Marshal.Copy(p+40,doorPoints,0,doorPoints.Length);
+                doorAt=now;
                 break;
             case 8 when size>=56 && U(p,20)==3:
                 systemAt=now;
@@ -239,6 +261,7 @@ internal sealed class GroundSimulator : IGroundRenderer, IDisposable
 
     internal GroundFrame? Step(RelayTelemetry? source, uint? ownObject, DateTimeOffset now, IEnumerable<GroundTarget> targets, bool distant=false, bool includeJet16=false, bool shareActors=false)
     {
+        if (ownId!=ownObject) { doorRequest=0; doorAt=default; }
         ownId=ownObject;
         for(int i=0;i<512;i++)
         {
@@ -282,11 +305,14 @@ internal sealed class GroundSimulator : IGroundRenderer, IDisposable
             nextGate=now.AddSeconds(2);
             SimConnect_RequestJetwayData(handle,airport,0,0);
         }
+        bool close=shareActors && source.GroundSpeedKnots<1.5;
         if (now>=nextSystems)
         {
             nextSystems=now.AddMilliseconds(500);
             SimConnect_RequestDataOnSimObject(handle,3,3,0,1,0,0,0,0);
             SimConnect_RequestDataOnSimObject(handle,4,4,0,1,0,0,0,0);
+            if (close && doorSupport && ownId is >0)
+                SimConnect_RequestDataOnSimObject(handle,doorRequest=++request,10,0,1,0,0,0,0);
         }
         if (!scanComplete && now<nextScan) return null;
         // No matches produces no data packet on some versions of SimConnect.
@@ -301,7 +327,7 @@ internal sealed class GroundSimulator : IGroundRenderer, IDisposable
         // An older sim may reject a variable in the extended definition
         // asynchronously. Retry with the baseline scan before retiring vehicles.
         if (detailedScan && !complete && now>=nextScan) retryDetails=now.AddSeconds(15);
-        bool detailed=shareActors && actorSupport && source.GroundSpeedKnots<1.5 && now>=retryDetails;
+        bool detailed=close && actorSupport && now>=retryDetails;
         var actors=complete && detailedScan && detailed ? GroundActor.Capture(origin,nearby,replicas.Owns) : [];
         // A single missed scan is not an authoritative empty stand. MSFS also
         // returns no packet for a genuinely empty area, so bound this wait.
@@ -312,7 +338,9 @@ internal sealed class GroundSimulator : IGroundRenderer, IDisposable
             nextScan=now.AddMilliseconds(distant?750:275);
             scanAt=now; scan=++request;
             detailedScan=detailed;
-            if (detailed && SimConnect_RequestDataOnSimObjectType(handle,scan,5,150,5)<0)
+            // Some GSX objects are not in the GROUND category. At nearby stands
+            // scan ALL types, still accepting only known FSDT vehicles and actors.
+            if (detailed && SimConnect_RequestDataOnSimObjectType(handle,scan,5,150,1)<0)
             {
                 retryDetails=now.AddSeconds(15);
                 detailedScan=false;
@@ -330,8 +358,10 @@ internal sealed class GroundSimulator : IGroundRenderer, IDisposable
         var spot=(state.Spot!=null ? origin.DistanceNm(state.Spot)*1852<75 : parked) ? state.Stand : "";
         var native=source.GroundSpeedKnots<1.5 && (parked || jets.Length!=0) ? apron.At(airport,origin,source.HeadingDegrees) : null;
         var place=ApronAirport.Describe(flags,spot,native,jets.Length!=0,source.GroundSpeedKnots);
+        var doors=close ? ApronDoors.Read(now-doorAt<TimeSpan.FromSeconds(1.5) ? doorPoints : [],
+            jets.Length>0 ? jetways : [],ownId) : null;
         return new(source.Sequence,objects,place.Flags,jets,place.Label)
-            {Airport=jets.Length>0 ? airport : null,Actors=actors.Length>0 ? actors : null};
+            {Airport=jets.Length>0 ? airport : null,Actors=actors.Length>0 ? actors : null,Doors=doors};
     }
 
     private static GroundPosition Initial(GroundTarget target) => new()

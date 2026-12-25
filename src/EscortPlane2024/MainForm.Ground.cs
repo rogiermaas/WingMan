@@ -165,13 +165,16 @@ internal sealed partial class MainForm
                     peers=pilotDisplay.SceneCount, reported=pilotDisplay.Scenes.Sum(s=>s.Frame.Items.Length),
                     jetways=pilotDisplay.Scenes.Sum(s=>s.Frame.Jets.Length),
                     localActors=(frame??lastGround)?.Actors?.Length??0,actors=pilotDisplay.Scenes.Sum(s=>s.Frame.Actors?.Length??0),
+                    localDoors=(frame??lastGround)?.Doors?.Length/ApronDoors.Width??0,
+                    remoteDoors=pilotDisplay.Scenes.Sum(s=>(s.Frame.Doors?.Length??0)/ApronDoors.Width),
                     drawn=groundSimulator.Drawn,rejected=groundSimulator.Unavailable,compact});
             }
             if (frame==null || frame.Sequence<=lastGroundSequence) return;
             if (relay.Backlogged || !frame.Valid) {if (TraceApron) apronTrace.Missed++;return;}
             if (now<nextGroundRefresh && lastGround!=null && lastGround.Airport==frame.Airport && lastGround.Services==frame.Services && lastGround.Stand==frame.Stand &&
                 lastGround.Items.SequenceEqual(frame.Items) && lastGround.Jets.SequenceEqual(frame.Jets) &&
-                (lastGround.Actors??[]).SequenceEqual(frame.Actors??[])) return;
+                (lastGround.Actors??[]).SequenceEqual(frame.Actors??[]) &&
+                (lastGround.Doors??[]).SequenceEqual(frame.Doors??[])) return;
             var send=compact && fullGround!=null && now<nextFullGround ? frame.Compress(fullGround) : frame;
             if (relay.SendGround(send,out bool included))
             {
@@ -222,6 +225,7 @@ internal sealed partial class MainForm
             Stand=localGate?.Label??f.Stand,
             drawn=groundSimulator?.DrawnFor(id)??0,
             distant=sim.Own is {} own && own.Position.DistanceNm(scene.Origin)>GroundServices.SpawnNm,
+            doors=ApronDoors.Display(f.Doors),
             jets=f.Jets.Select(j=>new {j.X,j.Y,j.Stage,j.Door,local=groundSimulator?.JetwayStatus(scene,j,now)}),
             held, speed=fix.Data.GroundSpeedKnots, heading=fix.Data.HeadingDegrees,
             objects=f.Items.Where(o=>o.Kind!="Towbar").Select(o=>new {o.Kind,o.X,o.Y,o.H})

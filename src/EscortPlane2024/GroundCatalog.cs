@@ -41,12 +41,16 @@ internal sealed class GroundCatalog
         return result;
     }
 
-    private static bool Operator(string id) => id.Length is >=2 and <=5 && id.All(char.IsAsciiLetterOrDigit) &&
-        id.Any(char.IsAsciiLetter) && id==id.ToUpperInvariant() && id is not ("OPEN" or "CARGO" or "SHORT" or "EMPTY");
+    private static bool Operator(string id)
+    {
+        if (id.EndsWith("_WHITE",StringComparison.Ordinal)) id=id[..^6];
+        return id.Length is >=2 and <=5 && id.All(char.IsAsciiLetterOrDigit) &&
+            id.Any(char.IsAsciiLetter) && id==id.ToUpperInvariant() && id is not ("OPEN" or "CARGO" or "SHORT" or "EMPTY" or "WHITE");
+    }
 
     internal string? Alternate(string title)
     {
-        int i=title.LastIndexOf('_');
+        int i=title.EndsWith("_WHITE",StringComparison.Ordinal) ? title[..^6].LastIndexOf('_') : title.LastIndexOf('_');
         if (i<5 || !Operator(title[(i+1)..])) return null;
         var model=title[..i];
         return families.TryGetValue(model,out var installed) && GroundItem.Classify(installed)==GroundItem.Classify(title)

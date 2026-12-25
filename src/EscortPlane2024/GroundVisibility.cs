@@ -23,7 +23,8 @@ internal sealed class GroundVisibility
             var targets=GroundServices.Targets(scene,frozen)
                 .Where(o=>own.DistanceNm(o.Point)*1852>12 && (o.Actor==null || nm<=.35))
                 .Select(o=>o with {MoveInterval=interval})
-                .OrderByDescending(o=>selected.Contains((o.Pilot,o.Number)))
+                .OrderBy(o=>o.Actor==null && GroundItem.Classify(o.Model)=="Towbar")
+                .ThenByDescending(o=>selected.Contains((o.Pilot,o.Number)))
                 .ThenBy(o=>scene.Origin.DistanceNm(o.Point)).ToArray();
             if (targets.Length!=0) candidates.Add((nm,frozen,targets));
         }
