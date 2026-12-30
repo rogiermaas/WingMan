@@ -1,0 +1,28 @@
+#include <winver.h>
+
+1 VERSIONINFO
+FILEVERSION 1,1,66,0
+PRODUCTVERSION 1,1,66,0
+FILEFLAGSMASK 0x3fL
+FILEFLAGS 0
+FILEOS VOS_NT_WINDOWS32
+FILETYPE VFT_APP
+FILESUBTYPE 0
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "040904b0"
+        BEGIN
+            VALUE "FileDescription", "WingMan public preview"
+            VALUE "FileVersion", "1.1.66.0"
+            VALUE "InternalName", "WingMan"
+            VALUE "OriginalFilename", "WingMan.exe"
+            VALUE "ProductName", "WingMan"
+            VALUE "ProductVersion", "1.1.66"
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x0409, 1200
+    END
+END
